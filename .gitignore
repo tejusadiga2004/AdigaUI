@@ -60,3 +60,17 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# ---- Adiga project ----
+
+# Prebuilt Skia: downloaded archives, extracted trees, and generated artifact-bundle contents.
+# Regenerate the bundle with scripts/skia/fetch-skia.sh. ThirdParty/skia/SHA256SUMS and the bundle's info.json stay tracked.
+ThirdParty/skia/*.zip
+ThirdParty/skia/m144/
+ThirdParty/skia/CSkiaBinary.artifactbundle/CSkiaBinary/
+
+# Golden-check failure output (actual and diff images written by Golden.check).
+Tests/**/Goldens/_failures/
+
+# SwiftPM local state. Package.resolved is intentionally NOT ignored (pins the dependency revisions).
+.swiftpm/
