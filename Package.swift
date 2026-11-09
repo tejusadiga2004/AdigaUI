@@ -3,8 +3,8 @@
 // Module layout follows Adiga-Design.md §3. Only the M0 modules are present;
 // AdigaText, AdigaFramework, AdigaWidgets, AdigaSkia and the embedders arrive in later milestones.
 //
-// Dependencies are the open-source Swift packages, pinned to the swift-6.4.0-RELEASE commits
-// (toolchain 6.4.0). Bump the revisions together with the toolchain.
+// Dependencies are the open-source Swift packages, pinned to the swift-6.4.2-RELEASE commits
+// (toolchain 6.4.2). Bump the revisions together with the toolchain.
 
 import PackageDescription
 
@@ -26,11 +26,11 @@ let package = Package(
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
         .package(
             url: "https://github.com/swiftlang/swift-foundation.git",
-            revision: "3b9d8f42b7923a7c1ae9ce20f3b05d1facac334e"),
+            revision: "e4049b2d77e2d5d70c4cfcc99fd5eca32e1bcb06"),
         // Open-source Swift Testing: test framework used by every test target.
         .package(
             url: "https://github.com/swiftlang/swift-testing.git",
-            revision: "efd8d65801f569d480de7ce0be9fd2ae42fc6b4d"),
+            revision: "288a2328ff846444543d58054a9dec00b1a91efc"),
     ],
     targets: [
         // Prebuilt Skia m144 (JetBrains skia-pack), packaged as a static-library artifact bundle.

@@ -8,7 +8,7 @@ on:
   pull_request:
 
 env:
-  SWIFT_VERSION: "6.4"
+  SWIFT_VERSION: "6.4.2"
 
 jobs:
   build-and-test:

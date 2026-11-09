@@ -13,7 +13,7 @@ swift test
 
 ## Dependencies
 
-- Open-source Swift packages, pinned by revision in `Package.swift` to the swift-6.4.0-RELEASE commits:
+- Open-source Swift packages, pinned by revision in `Package.swift` to the swift-6.4.2-RELEASE commits:
   `swift-foundation` (FoundationEssentials: Date, Data, URL, FileManager, ProcessInfo) and `swift-testing`.
 - Minimum platform is macOS 15. Apple platforms use the SDK's `Foundation`; `FoundationEssentials` from swift-foundation is linked only on Linux and Windows (its own minimum is macOS 26). Raising the minimum requires the same change to `Package.swift` platforms.
 - Bump both together, and only with the toolchain. Re-run the full test suite after a bump.
