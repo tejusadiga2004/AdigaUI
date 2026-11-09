@@ -1,0 +1,95 @@
+// swift-tools-version: 6.0
+// Adiga UI framework.
+// Module layout follows Adiga-Design.md §3. Only the M0 modules are present;
+// AdigaText, AdigaFramework, AdigaWidgets, AdigaSkia and the embedders arrive in later milestones.
+//
+// Dependencies are the open-source Swift packages, pinned to the swift-6.4.0-RELEASE commits
+// (toolchain 6.4.0). Bump the revisions together with the toolchain.
+
+import PackageDescription
+
+let package = Package(
+    name: "Adiga",
+    platforms: [
+        // Minimum set by swift-foundation (FoundationEssentials requires macOS 26).
+        .macOS("26"),
+    ],
+    products: [
+        .library(name: "AdigaFoundation", targets: ["AdigaFoundation"]),
+        .library(name: "AdigaGraphics", targets: ["AdigaGraphics"]),
+        .library(name: "AdigaRenderer", targets: ["AdigaRenderer"]),
+        .library(name: "AdigaSoftware", targets: ["AdigaSoftware"]),
+        .library(name: "AdigaPlatform", targets: ["AdigaPlatform"]),
+        .library(name: "AdigaTesting", targets: ["AdigaTesting"]),
+    ],
+    dependencies: [
+        // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
+        .package(
+            url: "https://github.com/swiftlang/swift-foundation.git",
+            revision: "3b9d8f42b7923a7c1ae9ce20f3b05d1facac334e"),
+        // Open-source Swift Testing: test framework used by every test target.
+        .package(
+            url: "https://github.com/swiftlang/swift-testing.git",
+            revision: "efd8d65801f569d480de7ce0be9fd2ae42fc6b4d"),
+    ],
+    targets: [
+        // Prebuilt Skia m144 (JetBrains skia-pack), packaged as a static-library artifact bundle.
+        // Apple platforms only for now; see ThirdParty/skia/README.md for provenance.
+        .binaryTarget(name: "CSkiaBinary", path: "ThirdParty/skia/CSkiaBinary.artifactbundle"),
+        .target(
+            name: "CSkia",
+            dependencies: [.target(name: "CSkiaBinary", condition: .when(platforms: [.macOS]))],
+            path: "Sources/CSkia",
+            // Skia headers live in the bundle as include/...; the bundle root must be on the search path.
+            cxxSettings: [.headerSearchPath("../../ThirdParty/skia/CSkiaBinary.artifactbundle/CSkiaBinary", .when(platforms: [.macOS]))],
+            linkerSettings: [
+                .linkedFramework("CoreFoundation", .when(platforms: [.macOS])),
+                .linkedFramework("CoreGraphics", .when(platforms: [.macOS])),
+                .linkedFramework("CoreText", .when(platforms: [.macOS])),
+                .linkedFramework("ApplicationServices", .when(platforms: [.macOS])),
+                .linkedLibrary("c++", .when(platforms: [.macOS])),
+            ]
+        ),
+        .target(
+            name: "AdigaFoundation",
+            dependencies: [.product(name: "FoundationEssentials", package: "swift-foundation")]
+        ),
+        .target(name: "AdigaGraphics", dependencies: ["AdigaFoundation"]),
+        .target(name: "AdigaRenderer", dependencies: ["AdigaFoundation", "AdigaGraphics"]),
+        .target(name: "AdigaSoftware", dependencies: ["AdigaFoundation", "AdigaGraphics", "AdigaRenderer"]),
+        .target(
+            name: "AdigaPlatform",
+            dependencies: ["AdigaFoundation"]
+        ),
+        .target(
+            name: "AdigaTesting",
+            dependencies: [
+                "AdigaFoundation", "AdigaGraphics", "AdigaRenderer", "AdigaSoftware", "AdigaPlatform",
+                .product(name: "FoundationEssentials", package: "swift-foundation"),
+            ]
+        ),
+
+        .testTarget(
+            name: "AdigaFoundationTests",
+            dependencies: ["AdigaFoundation", .product(name: "Testing", package: "swift-testing")]
+        ),
+        .testTarget(
+            name: "AdigaGraphicsTests",
+            dependencies: ["AdigaGraphics", .product(name: "Testing", package: "swift-testing")]
+        ),
+        .testTarget(
+            name: "AdigaSoftwareTests",
+            dependencies: ["AdigaSoftware", "AdigaTesting", "CSkia", .product(name: "Testing", package: "swift-testing")]
+        ),
+        .testTarget(
+            name: "AdigaTestingTests",
+            dependencies: [
+                "AdigaTesting", "AdigaSoftware", "AdigaPlatform",
+                .product(name: "Testing", package: "swift-testing"),
+            ],
+            exclude: ["Goldens"]
+        ),
+    ],
+    swiftLanguageModes: [.v6],
+    cxxLanguageStandard: .cxx17
+)

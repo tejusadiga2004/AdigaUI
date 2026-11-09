@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1.0",
+  "artifacts": {
+    "CSkiaBinary": {
+      "type": "staticLibrary",
+      "version": "1.0.0",
+      "variants": [
+        {
+          "path": "CSkiaBinary/macos-arm64/libSkiaAll.a",
+          "supportedTriples": ["arm64-apple-macosx"],
+          "headerPaths": ["CSkiaBinary"]
+        },
+        {
+          "path": "CSkiaBinary/macos-x64/libSkiaAll.a",
+          "supportedTriples": ["x86_64-apple-macosx"],
+          "headerPaths": ["CSkiaBinary"]
+        }
+      ]
+    }
+  }
+}

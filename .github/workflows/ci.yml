@@ -1,0 +1,51 @@
+# E0-S2 CI matrix: build and test on the three desktop hosts.
+# Not yet executed. Pinned Swift version is an assumption (E0-S2-T4): confirm the
+# supported release before relying on this workflow.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  SWIFT_VERSION: "6.4"
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Swift
+        uses: SwiftyLab/setup-swift@latest
+        with:
+          swift-version: ${{ env.SWIFT_VERSION }}
+
+      - name: Build
+        run: swift build
+
+      - name: Test (with coverage)
+        run: swift test --enable-code-coverage
+        env:
+          # Goldens are compared, never regenerated, in CI.
+          ADIGA_UPDATE_GOLDENS: "0"
+
+      - name: Upload golden-diff artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-diffs-${{ matrix.os }}
+          path: "**/Goldens/_failures/**"
+          if-no-files-found: ignore
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.os }}
+          path: ".build/**/codecov/*.json"
+          if-no-files-found: ignore

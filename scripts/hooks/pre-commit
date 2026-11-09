@@ -1,0 +1,8 @@
+#!/bin/sh
+# Lints staged Swift files with swift-format (config: .swift-format).
+# Install once per clone: git config core.hooksPath scripts/hooks
+set -e
+files=$(git diff --cached --name-only --diff-filter=ACM -- '*.swift')
+[ -z "$files" ] && exit 0
+# shellcheck disable=SC2086
+swift format lint --strict $files
