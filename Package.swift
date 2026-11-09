@@ -11,8 +11,8 @@ import PackageDescription
 let package = Package(
     name: "Adiga",
     platforms: [
-        // Minimum set by swift-foundation (FoundationEssentials requires macOS 26).
-        .macOS("26"),
+        // Apple platforms use the SDK Foundation; FoundationEssentials (open-source swift-foundation) is used on Linux and Windows only.
+        .macOS("15"),
     ],
     products: [
         .library(name: "AdigaFoundation", targets: ["AdigaFoundation"]),
@@ -52,7 +52,7 @@ let package = Package(
         ),
         .target(
             name: "AdigaFoundation",
-            dependencies: [.product(name: "FoundationEssentials", package: "swift-foundation")]
+            dependencies: [.product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows]))]
         ),
         .target(name: "AdigaGraphics", dependencies: ["AdigaFoundation"]),
         .target(name: "AdigaRenderer", dependencies: ["AdigaFoundation", "AdigaGraphics"]),
@@ -65,7 +65,7 @@ let package = Package(
             name: "AdigaTesting",
             dependencies: [
                 "AdigaFoundation", "AdigaGraphics", "AdigaRenderer", "AdigaSoftware", "AdigaPlatform",
-                .product(name: "FoundationEssentials", package: "swift-foundation"),
+                .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows])),
             ]
         ),
 

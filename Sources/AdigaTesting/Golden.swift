@@ -1,4 +1,8 @@
+#if canImport(Darwin)
+import Foundation
+#else
 import FoundationEssentials
+#endif
 import AdigaRenderer
 
 public enum GoldenResult: Equatable, Sendable {

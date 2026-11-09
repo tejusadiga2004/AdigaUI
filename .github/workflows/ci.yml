@@ -25,6 +25,11 @@ jobs:
         with:
           swift-version: ${{ env.SWIFT_VERSION }}
 
+      # The Skia bundle is gitignored; rebuild it from the pinned JetBrains skia-pack archives (macOS only for now).
+      - name: Fetch prebuilt Skia (macOS)
+        if: runner.os == 'macOS'
+        run: sh scripts/skia/fetch-skia.sh
+
       - name: Build
         run: swift build
 

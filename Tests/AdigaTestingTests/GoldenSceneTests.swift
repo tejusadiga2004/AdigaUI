@@ -1,5 +1,9 @@
 import Testing
+#if canImport(Darwin)
+import Foundation
+#else
 import FoundationEssentials
+#endif
 import AdigaFoundation
 import AdigaGraphics
 import AdigaRenderer

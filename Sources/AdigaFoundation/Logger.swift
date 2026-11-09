@@ -1,4 +1,8 @@
+#if canImport(Darwin)
+import Foundation
+#else
 import FoundationEssentials
+#endif
 
 public enum LogLevel: Int, Sendable, Comparable {
     case debug = 0
