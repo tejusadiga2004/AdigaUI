@@ -71,21 +71,22 @@ let package = Package(
 
         .testTarget(
             name: "AdigaFoundationTests",
-            dependencies: ["AdigaFoundation", .product(name: "Testing", package: "swift-testing")]
+            dependencies: ["AdigaFoundation", .product(name: "Testing", package: "swift-testing"), .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows]))]
         ),
         .testTarget(
             name: "AdigaGraphicsTests",
-            dependencies: ["AdigaGraphics", .product(name: "Testing", package: "swift-testing")]
+            dependencies: ["AdigaGraphics", .product(name: "Testing", package: "swift-testing"), .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows]))]
         ),
         .testTarget(
             name: "AdigaSoftwareTests",
-            dependencies: ["AdigaSoftware", "AdigaTesting", "CSkia", .product(name: "Testing", package: "swift-testing")]
+            dependencies: ["AdigaSoftware", "AdigaTesting", "CSkia", .product(name: "Testing", package: "swift-testing"), .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows]))]
         ),
         .testTarget(
             name: "AdigaTestingTests",
             dependencies: [
                 "AdigaTesting", "AdigaSoftware", "AdigaPlatform",
                 .product(name: "Testing", package: "swift-testing"),
+                .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows])),
             ],
             exclude: ["Goldens"]
         ),
