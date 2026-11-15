@@ -1,0 +1,88 @@
+import AdigaGraphics
+
+/// Runs the render pipeline over dirty nodes: layout, then paint, then (stubbed) compositing and semantics.
+///
+/// Nodes register themselves when they become dirty. Layout runs shallow first, paint runs deep first.
+/// Not yet: compositing bits, semantics, and a layer tree. `drawFrame()` returns one picture for the root.
+public final class PipelineOwner {
+    /// The root of the render tree, or nil.
+    public private(set) var rootNode: RenderBox?
+
+    /// The constraints the root is laid out with. Layout of the root is skipped until these are set.
+    public private(set) var rootConstraints: BoxConstraints?
+
+    private var nodesNeedingLayout: [ObjectIdentifier: RenderObject] = [:]
+    private var nodesNeedingPaint: [ObjectIdentifier: RenderObject] = [:]
+
+    /// Creates an owner with no root.
+    public init() {}
+
+    /// Sets the root of the tree. The previous root is detached.
+    public func setRootNode(_ node: RenderBox?) {
+        guard node !== rootNode else { return }
+        rootNode?.detach()
+        rootNode = node
+        node?.attach(to: self)
+    }
+
+    /// Sets the constraints for the root and schedules it for layout when they change.
+    public func setRootConstraints(_ constraints: BoxConstraints) {
+        guard constraints != rootConstraints else { return }
+        rootConstraints = constraints
+        rootNode?.markNeedsLayout()
+    }
+
+    /// Records a relayout boundary that needs layout. Called by `RenderObject`.
+    func scheduleLayout(_ node: RenderObject) {
+        nodesNeedingLayout[ObjectIdentifier(node)] = node
+    }
+
+    /// Records a repaint boundary that needs paint. Called by `RenderObject`.
+    func scheduleRepaint(_ node: RenderObject) {
+        nodesNeedingPaint[ObjectIdentifier(node)] = node
+    }
+
+    /// Lays out every scheduled boundary, shallow first. Layout may schedule more; those run too.
+    public func flushLayout() {
+        while !nodesNeedingLayout.isEmpty {
+            let pending = nodesNeedingLayout.values.sorted { $0.depth < $1.depth }
+            nodesNeedingLayout.removeAll()
+            for node in pending where node.owner === self && node.needsLayout {
+                if let root = rootNode, node === root {
+                    if let constraints = rootConstraints {
+                        root.layout(constraints)
+                    }
+                } else {
+                    node.relayoutBoundary()
+                }
+            }
+        }
+    }
+
+    /// Stub. Not yet: compositing bits (no layer tree in M1).
+    public func flushCompositingBits() {}
+
+    /// Records the picture of every scheduled repaint boundary, deepest first.
+    public func flushPaint() {
+        let pending = nodesNeedingPaint.values.sorted { $0.depth > $1.depth }
+        nodesNeedingPaint.removeAll()
+        for node in pending where node.owner === self {
+            node.recordIfNeeded()
+        }
+    }
+
+    /// Stub. Not yet: semantics tree.
+    public func flushSemantics() {}
+
+    /// Runs one frame: layout, compositing bits, paint, semantics. Returns the root's picture, or nil with no root.
+    public func drawFrame() -> Picture? {
+        flushLayout()
+        flushCompositingBits()
+        flushPaint()
+        flushSemantics()
+        guard let root = rootNode else { return nil }
+        var canvas = Canvas()
+        root.paintNode(into: &canvas, offset: .zero)
+        return canvas.finish()
+    }
+}

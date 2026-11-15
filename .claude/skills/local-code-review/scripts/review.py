@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+"""Commit-bound local review history and an explicit GitHub PR handoff."""
+
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import html
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlparse
+
+
+LEVELS = {
+    "developer": {
+        "label": "Level 1 - Developer / Peer Review",
+        "criteria": {
+            "functional_correctness": "Functional correctness",
+            "code_quality": "Code quality",
+            "unit_tests": "Unit tests",
+            "error_handling": "Error handling",
+            "coding_standards": "Coding standards",
+        },
+    },
+    "senior": {
+        "label": "Level 2 - Senior Engineer / Technical Lead Review",
+        "criteria": {
+            "design_quality": "Design quality",
+            "concurrency": "Concurrency",
+            "performance": "Performance",
+            "security": "Security",
+            "integration_impact": "Integration impact",
+            "regression_risks": "Regression risks",
+        },
+    },
+    "architect": {
+        "label": "Level 3 - Architect Review",
+        "criteria": {
+            "architectural_alignment": "Architectural alignment",
+            "api_module_boundaries": "API and module boundaries",
+            "cross_platform_compatibility": "Cross-platform compatibility",
+            "backward_compatibility": "Backward compatibility",
+            "scalability": "Scalability",
+            "long_term_maintainability": "Long-term maintainability",
+            "technical_debt": "Technical debt",
+        },
+    },
+}
+SEVERITIES = {"P0": "Critical", "P1": "High", "P2": "Medium", "P3": "Low"}
+LEGACY_SEVERITIES = {"critical": "P0", "high": "P1", "medium": "P2", "low": "P3"}
+FINDING_STATUSES = {"open", "resolved", "dismissed", "accepted"}
+ORIGINAL_FIELDS = (
+    "id", "severity", "level", "file", "line", "title", "detail", "evidence", "suggestion"
+)
+SKILL_DIR = Path(__file__).resolve().parents[1]
+
+
+class ReviewError(Exception):
+    pass
+
+
+def run(args, cwd=None, input_text=None):
+    result = subprocess.run(
+        args, cwd=cwd, input=input_text, text=True, capture_output=True, check=False
+    )
+    if result.returncode:
+        raise ReviewError(
+            "{} failed: {}".format(args[0], result.stderr.strip() or result.stdout.strip())
+        )
+    return result.stdout.strip()
+
+
+def read_json(path):
+    with path.open(encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def text(value, label):
+    if not isinstance(value, str) or not value.strip():
+        raise ReviewError("{} must be a nonempty string".format(label))
+
+
+def remote_name(value):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value):
+        raise ReviewError("Use a simple remote name, such as origin")
+    return value
+
+
+def render_text(value):
+    # Keep report text from becoming HTML or an invisible comment marker.
+    return html.escape(str(value), quote=False).replace("`", "&#96;")
+
+
+class Repository:
+    def __init__(self):
+        self.root = Path(run(["git", "rev-parse", "--show-toplevel"]))
+        self.branch = self.git("symbolic-ref", "--quiet", "--short", "HEAD")
+        if self.branch == "main":
+            raise ReviewError("Use a named feature branch, not main")
+        store = Path(self.git("rev-parse", "--git-path", "local-review"))
+        self.store = store if store.is_absolute() else self.root / store
+        branch_key = hashlib.sha256(self.branch.encode()).hexdigest()
+        self.path = self.store / (branch_key + ".json")
+        self.marker = "<!-- local-review:{} -->".format(branch_key)
+
+    def git(self, *args):
+        return run(["git", *args], cwd=self.root)
+
+    def history(self):
+        if not self.path.exists():
+            return []
+        data = read_json(self.path)
+        if not isinstance(data, dict) or data.get("schema_version") != 1:
+            raise ReviewError("Unsupported local history format")
+        rounds = data.get("rounds")
+        if not isinstance(rounds, list) or not rounds:
+            raise ReviewError("Invalid local history: expected nonempty rounds")
+        for item in rounds:
+            for finding in item["findings"]:
+                if finding["severity"] in LEGACY_SEVERITIES:
+                    finding["severity"] = LEGACY_SEVERITIES[finding["severity"]]
+        return rounds
+
+    def clean(self):
+        if self.git("status", "--porcelain", "--untracked-files=all"):
+            raise ReviewError("Commit or remove your own uncommitted/untracked changes first")
+
+    @contextmanager
+    def locked(self):
+        self.store.mkdir(parents=True, exist_ok=True)
+        lock = self.path.with_suffix(".lock")
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError as exc:
+            raise ReviewError(
+                "Another operation holds {}. If interrupted, verify no helper is running "
+                "before removing this specific lock file.".format(lock)
+            ) from exc
+        try:
+            with os.fdopen(fd, "w") as handle:
+                handle.write(str(os.getpid()))
+            yield
+        finally:
+            lock.unlink()
+
+    def save(self, rounds):
+        self.store.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(dir=self.store, prefix=".review-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump({"schema_version": 1, "rounds": rounds}, handle, indent=2)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(name, self.path)
+        finally:
+            if os.path.exists(name):
+                os.unlink(name)
+
+    def snapshot(self, base, previous_round):
+        self.clean()
+        if self.git("symbolic-ref", "--quiet", "--short", "HEAD") != self.branch:
+            raise ReviewError("Branch changed during the operation; retry on the intended branch")
+        if not base.endswith("/main"):
+            raise ReviewError("This bundle requires <remote>/main as the review base")
+        remote_name(base[:-5])
+        head = self.git("rev-parse", "--verify", "HEAD^{commit}")
+        base_tip = self.git("rev-parse", "--verify", "refs/remotes/" + base + "^{commit}")
+        merge_base = self.git("merge-base", head, base_tip)
+        if head == merge_base:
+            raise ReviewError("No feature commits to review against this base")
+        digest = hashlib.sha256()
+        for path, required in [
+            (SKILL_DIR / "references" / "criteria.md", True),
+            (self.root / ".github" / "local-review-criteria.md", False),
+        ]:
+            if path.is_symlink():
+                raise ReviewError("Review criteria must not be symbolic links: {}".format(path))
+            payload = path.read_bytes() if required or path.exists() else b""
+            digest.update(len(payload).to_bytes(8, "big"))
+            digest.update(payload)
+        return {
+            "branch": self.branch,
+            "head": head,
+            "base_ref": base,
+            "base_tip": base_tip,
+            "merge_base": merge_base,
+            "criteria_digest": digest.hexdigest(),
+            "previous_round": previous_round,
+        }
+
+    def require_fresh(self, rounds):
+        if not rounds:
+            raise ReviewError("No local review exists; run local-code-review first")
+        reviewed = rounds[-1]["snapshot"]
+        actual = self.snapshot(reviewed["base_ref"], len(rounds) - 1)
+        if actual != reviewed:
+            raise ReviewError("Review is stale: HEAD, branch, base, or criteria changed; review again")
+        validate_report(rounds[-1], None)
+        return actual
+
+    def record(self, report):
+        if not isinstance(report, dict):
+            raise ReviewError("Report must be a JSON object")
+        rounds = self.history()
+        snapshot = report.get("snapshot")
+        if not isinstance(snapshot, dict) or not isinstance(snapshot.get("base_ref"), str):
+            raise ReviewError("Report requires a snapshot object from the snapshot command")
+        if snapshot != self.snapshot(snapshot["base_ref"], len(rounds)):
+            raise ReviewError("Review snapshot or parent round changed; take a new snapshot")
+        validate_report(report, rounds[-1] if rounds else None)
+        # Never accept a model-supplied status or round number.
+        saved = {
+            key: report[key] for key in
+            ("snapshot", "summary", "reviewer", "levels", "findings", "checks", "limitations")
+        }
+        saved.update(round=len(rounds) + 1, recorded_at=timestamp(), status=gate(report))
+        self.save([*rounds, saved])
+        return saved
+
+    def stop(self, reason):
+        text(reason, "Stop reason")
+        rounds = self.history()
+        if not rounds:
+            raise ReviewError("No recorded review to stop")
+        # Stopping a stale review is allowed, but never makes it publishable.
+        rounds[-1]["status"] = "stopped"
+        rounds[-1]["stop_reason"] = reason
+        rounds[-1]["stopped_at"] = timestamp()
+        self.save(rounds)
+
+
+def validate_report(report, previous):
+    for key in ("summary", "reviewer"):
+        text(report.get(key), key)
+    levels = report.get("levels")
+    if not isinstance(levels, dict) or set(levels) != set(LEVELS):
+        raise ReviewError("Exactly developer, senior, and architect review levels are required")
+    for name, level in levels.items():
+        if not isinstance(level, dict) or level.get("status") not in {
+            "complete", "incomplete"
+        }:
+            raise ReviewError("Invalid review level status: {}".format(name))
+        text(level.get("reason"), name + " reason")
+        criteria = level.get("criteria")
+        if not isinstance(criteria, dict) or set(criteria) != set(LEVELS[name]["criteria"]):
+            raise ReviewError("All required criteria must be recorded for level " + name)
+        for key, result in criteria.items():
+            if not isinstance(result, dict) or result.get("status") not in {
+                "reviewed", "not_applicable", "incomplete"
+            }:
+                raise ReviewError("Invalid criterion status: {}.{}".format(name, key))
+            text(result.get("reason"), "{}.{} reason".format(name, key))
+            if result["status"] == "incomplete" and level["status"] != "incomplete":
+                raise ReviewError("Incomplete criteria require an incomplete review level: " + name)
+    for key in ("findings", "checks", "limitations"):
+        if not isinstance(report.get(key), list):
+            raise ReviewError("{} must be an array".format(key))
+    for limitation in report["limitations"]:
+        text(limitation, "limitation")
+    if not report["checks"] and not report["limitations"]:
+        raise ReviewError("Explain absent checks in limitations")
+    ids = set()
+    for finding in report["findings"]:
+        if not isinstance(finding, dict):
+            raise ReviewError("Each finding must be an object")
+        for key in ORIGINAL_FIELDS:
+            if key != "line":
+                text(finding.get(key), "Finding " + key)
+        if not re.fullmatch(r"LR-[0-9]{3,}", finding["id"]) or finding["id"] in ids:
+            raise ReviewError("Finding IDs must be unique LR-001-style identifiers")
+        ids.add(finding["id"])
+        if finding["severity"] not in SEVERITIES:
+            raise ReviewError("Finding severity must be P0, P1, P2, or P3")
+        if finding["level"] not in LEVELS or finding.get("status") not in FINDING_STATUSES:
+            raise ReviewError("Invalid finding level or status")
+        if type(finding.get("line")) is not int or finding["line"] < 1:
+            raise ReviewError("Finding line must be a positive integer")
+        if finding["status"] != "open":
+            text(finding.get("disposition_evidence"), "Finding disposition_evidence")
+    if previous:
+        current = {item["id"]: item for item in report["findings"]}
+        for old in previous["findings"]:
+            new = current.get(old["id"])
+            if new is None:
+                raise ReviewError("Previous finding {} was dropped".format(old["id"]))
+            # Retired Staff findings must move to a current level in the new round.
+            legacy_reassignment = old["level"] == "staff" and new["level"] in {"senior", "architect"}
+            preserved = [
+                key for key in ORIGINAL_FIELDS if key != "level" or not legacy_reassignment
+            ]
+            if any(new[key] != old[key] for key in preserved):
+                raise ReviewError(
+                    "Preserve original finding {}; add disposition evidence instead".format(old["id"])
+                )
+    for check in report["checks"]:
+        if not isinstance(check, dict) or check.get("status") not in {
+            "passed", "failed", "not_run"
+        }:
+            raise ReviewError("Invalid check status")
+        text(check.get("command"), "Check command")
+        text(check.get("detail"), "Check detail")
+
+
+def gate(report):
+    if any(check["status"] == "failed" for check in report["checks"]):
+        return "changes_requested"
+    if any(item["severity"] in {"P0", "P1", "P2"} and item["status"] in {"open", "accepted"}
+           for item in report["findings"]):
+        return "changes_requested"
+    if any(level["status"] == "incomplete" for level in report["levels"].values()):
+        return "incomplete"
+    return "passed"
+
+
+def summary(repo, rounds):
+    if not rounds:
+        raise ReviewError("No local review exists")
+    try:
+        repo.require_fresh(rounds)
+        freshness = "Matches current local HEAD, cached base, and criteria."
+    except ReviewError as exc:
+        freshness = "NOT CURRENT: " + str(exc)
+    lines = [
+        repo.marker, "## Local AI review", "",
+        "**Latest status: {}**".format(rounds[-1]["status"]), "",
+        render_text(freshness), "",
+        "Self-reported local AI review; not a human approval or signed attestation.",
+        "Publication checks the remote branch and refreshed main before posting.", "",
+    ]
+    for item in rounds:
+        snap = item["snapshot"]
+        lines += [
+            "### Round {}: {}".format(item["round"], item["status"]), "",
+            render_text(item["summary"]), "",
+            "- Reviewer: " + render_text(item["reviewer"]),
+            "- Recorded: " + render_text(item["recorded_at"]),
+            "- Branch: " + render_text(snap["branch"]),
+            "- HEAD: " + render_text(snap["head"]),
+            "- Base: {} at {}".format(render_text(snap["base_ref"]), snap["base_tip"]),
+            "- Merge base: " + snap["merge_base"],
+            "- Criteria SHA256: " + snap["criteria_digest"], "",
+        ]
+        for name in [*LEVELS, "staff"]:
+            if name not in item["levels"]:
+                continue
+            lens = item["levels"][name]
+            label = LEVELS[name]["label"] if name in LEVELS else "Staff Engineer (legacy)"
+            lines.append("- {}: {} - {}".format(
+                label, lens["status"], render_text(lens["reason"])
+            ))
+            if "criteria" not in lens:
+                lines.append(
+                    "  - Criterion coverage not recorded (legacy format; fresh review required)."
+                )
+            for key, result in lens.get("criteria", {}).items():
+                criterion = LEVELS[name]["criteria"].get(key, key) if name in LEVELS else key
+                lines.append("  - {}: {} - {}".format(
+                    render_text(criterion), result["status"], render_text(result["reason"])
+                ))
+        lines += ["", "**Findings**", ""]
+        if not item["findings"]:
+            lines += ["No findings recorded.", ""]
+        for finding in item["findings"]:
+            lines += [
+                "- {} [{} {} / {} / {}] {}:{} - {}".format(
+                    finding["id"], finding["severity"], SEVERITIES[finding["severity"]],
+                    finding["level"], finding["status"],
+                    render_text(finding["file"]), finding["line"], render_text(finding["title"])
+                ),
+                "  - Scenario: " + render_text(finding["detail"]),
+                "  - Evidence: " + render_text(finding["evidence"]),
+                "  - Suggested fix: " + render_text(finding["suggestion"]),
+            ]
+            if finding["status"] != "open":
+                lines.append("  - Disposition: " + render_text(finding["disposition_evidence"]))
+        lines += ["", "**Checks**", ""]
+        if not item["checks"]:
+            lines.append("No checks run; see limitations.")
+        for check in item["checks"]:
+            lines.append("- {}: {} - {}".format(
+                check["status"], render_text(check["command"]), render_text(check["detail"])
+            ))
+        lines += ["", "**Limitations**", ""]
+        lines += [("- " + render_text(value)) for value in item["limitations"]] or ["None recorded."]
+        if item.get("stop_reason"):
+            lines += ["", "**Developer stopped:** " + render_text(item["stop_reason"])]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def gh_json(args, cwd, payload=None):
+    output = run(
+        ["gh", *args], cwd=cwd,
+        input_text=json.dumps(payload) if payload is not None else None
+    )
+    return json.loads(output)
+
+
+def create_pr(repo, args):
+    rounds = repo.history()
+    reviewed = repo.require_fresh(rounds)
+    remote = remote_name(args.remote)
+    if reviewed["base_ref"] != remote + "/main":
+        raise ReviewError("PR remote must match the reviewed base remote")
+    if rounds[-1]["status"] != "passed" and not args.allow_incomplete:
+        raise ReviewError("Unfinished review: explicit approval and --allow-incomplete required")
+    text(args.title, "PR title")
+    body = Path(args.body_file).read_text(encoding="utf-8")
+    text(body, "PR body")
+    repo.git(
+        "fetch", "--no-tags", remote,
+        "+refs/heads/main:refs/remotes/{}/main".format(remote),
+        "+refs/heads/{}:refs/remotes/{}/{}".format(repo.branch, remote, repo.branch)
+    )
+    reviewed = repo.require_fresh(rounds)
+    pushed = repo.git(
+        "rev-parse", "--verify", "refs/remotes/{}/{}^{{commit}}".format(remote, repo.branch)
+    )
+    if pushed != reviewed["head"]:
+        raise ReviewError("Remote branch differs from reviewed HEAD; push the exact reviewed commit first")
+    comment = summary(repo, rounds)
+    if len(comment.encode("utf-8")) > 60000:
+        raise ReviewError("Review history exceeds comment budget; no PR was created or updated")
+    remote_url = repo.git("remote", "get-url", remote)
+    target = gh_json(
+        ["repo", "view", remote_url, "--json", "nameWithOwner,url"], repo.root
+    )
+    repo_url = target["url"]
+    parsed = urlparse(repo_url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ReviewError("GitHub CLI returned a non-HTTPS repository URL")
+    name = target["nameWithOwner"]
+    if parsed.path.strip("/") != name or not re.fullmatch(r"[\w.-]+/[\w.-]+", name):
+        raise ReviewError("Unexpected repository identity from GitHub CLI")
+    api_prefix = ["api", "--hostname", parsed.hostname]
+    account = gh_json([*api_prefix, "user"], repo.root)
+    prs = gh_json(
+        ["pr", "list", "--repo", repo_url, "--head", repo.branch, "--base", "main",
+         "--state", "open", "--json", "number,url,headRefOid,isCrossRepository"], repo.root
+    )
+    prs = [pr for pr in prs if not pr["isCrossRepository"]]
+    if len(prs) > 1:
+        raise ReviewError("Multiple matching PRs; resolve ambiguity before retrying")
+    repo.require_fresh(rounds)
+    if prs:
+        pr = prs[0]
+    else:
+        command = [
+            "gh", "pr", "create", "--repo", repo_url, "--head", repo.branch,
+            "--base", "main", "--title", args.title, "--body", body,
+        ]
+        if args.draft:
+            command.append("--draft")
+        created_url = run(command, cwd=repo.root)
+        # Surface the created PR even if the following read or comment fails.
+        print("PR created: " + created_url, file=sys.stderr)
+        pr = gh_json(
+            ["pr", "view", created_url, "--repo", repo_url,
+             "--json", "number,url,headRefOid"], repo.root
+        )
+    print("PR: " + pr["url"], file=sys.stderr)
+    if pr["headRefOid"] != reviewed["head"]:
+        raise ReviewError("PR head changed; PR exists, but review comment was not published")
+    repo.require_fresh(rounds)
+    endpoint = "repos/{}/issues/{}/comments".format(name, pr["number"])
+    pages = gh_json(
+        [*api_prefix, "--paginate", "--slurp", endpoint + "?per_page=100"], repo.root
+    )
+    existing = [
+        entry for page in pages for entry in page
+        if entry.get("user", {}).get("id") == account["id"]
+        and (entry.get("body") or "").startswith(repo.marker + "\n")
+    ]
+    if len(existing) > 1:
+        raise ReviewError("Duplicate owned review comments found; PR exists, resolve duplicates")
+    if existing:
+        endpoint = "repos/{}/issues/comments/{}".format(name, existing[0]["id"])
+    response = gh_json(
+        [*api_prefix, endpoint, "--method", "PATCH" if existing else "POST", "--input", "-"],
+        repo.root, {"body": comment}
+    )
+    return {
+        "pr_url": pr["url"], "comment_url": response["html_url"],
+        "review_status": rounds[-1]["status"], "reviewed_head": reviewed["head"],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    snapshot_parser = commands.add_parser("snapshot")
+    snapshot_parser.add_argument("--base", default="origin/main")
+    record_parser = commands.add_parser("record")
+    record_parser.add_argument("--input", required=True)
+    commands.add_parser("summary")
+    stop_parser = commands.add_parser("stop")
+    stop_parser.add_argument("--reason", required=True)
+    pr_parser = commands.add_parser("pr")
+    pr_parser.add_argument("--title", required=True)
+    pr_parser.add_argument("--body-file", required=True)
+    pr_parser.add_argument("--remote", default="origin")
+    pr_parser.add_argument("--allow-incomplete", action="store_true")
+    pr_parser.add_argument("--draft", action="store_true")
+    args = parser.parse_args()
+    try:
+        repo = Repository()
+        if args.command == "snapshot":
+            rounds = repo.history()
+            print(json.dumps({
+                "snapshot": repo.snapshot(args.base, len(rounds)),
+                "previous": rounds[-1] if rounds else None,
+            }, indent=2))
+        elif args.command == "summary":
+            print(summary(repo, repo.history()))
+        else:
+            with repo.locked():
+                if args.command == "record":
+                    print(json.dumps(repo.record(read_json(Path(args.input))), indent=2))
+                elif args.command == "stop":
+                    repo.stop(args.reason)
+                    print("Review stopped; findings preserved.")
+                else:
+                    print(json.dumps(create_pr(repo, args), indent=2))
+    except (ReviewError, OSError, ValueError, KeyError, TypeError) as exc:
+        print("ERROR: " + str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
