@@ -65,13 +65,14 @@ public struct SkiaBackend: RenderBackend {
             _ = adiga_skia_clip_rect(canvas, Float(r.left), Float(r.top), Float(r.right), Float(r.bottom))
         case .clipRRect(let rr):
             let polygons = PolygonArrays(roundedRectPath(rr))
-            _ = polygons.withPointers { points, counts, _, count in
-                adiga_skia_clip_polygons(canvas, points, counts, count, 0)
+            _ = polygons.withPointers { points, counts, _, count, pointCount in
+                adiga_skia_clip_polygons(canvas, points, counts, count, pointCount, 0)
             }
         case .clipPath(let path):
             let polygons = PolygonArrays(path)
-            _ = polygons.withPointers { points, counts, _, count in
-                adiga_skia_clip_polygons(canvas, points, counts, count, path.fillRule == .evenOdd ? 1 : 0)
+            _ = polygons.withPointers { points, counts, _, count, pointCount in
+                adiga_skia_clip_polygons(
+                    canvas, points, counts, count, pointCount, path.fillRule == .evenOdd ? 1 : 0)
             }
         case .drawColor(let color):
             _ = adiga_skia_draw_color(canvas, color.red, color.green, color.blue, color.alpha)
@@ -83,16 +84,16 @@ public struct SkiaBackend: RenderBackend {
             // Flattened like drawPath, so the geometry matches the software backend's (see `roundedRectPath`).
             let polygons = PolygonArrays(roundedRectPath(rr))
             withCPaint(paint) { cPaint in
-                polygons.withPointers { points, counts, closed, count in
-                    adiga_skia_draw_polygons(canvas, points, counts, closed, count, 0, cPaint)
+                polygons.withPointers { points, counts, closed, count, pointCount in
+                    adiga_skia_draw_polygons(canvas, points, counts, closed, count, pointCount, 0, cPaint)
                 }
             }
         case .drawPath(let path, let paint):
             let polygons = PolygonArrays(path)
             withCPaint(paint) { cPaint in
-                polygons.withPointers { points, counts, closed, count in
+                polygons.withPointers { points, counts, closed, count, pointCount in
                     adiga_skia_draw_polygons(
-                        canvas, points, counts, closed, count,
+                        canvas, points, counts, closed, count, pointCount,
                         path.fillRule == .evenOdd ? 1 : 0, cPaint)
                 }
             }
@@ -160,6 +161,8 @@ public struct SkiaBackend: RenderBackend {
         case .mirror: cPaint.tile_mode = Int32(ADIGA_SKIA_TILE_MIRROR)
         }
         cPaint.gradient_count = Int32(colors.count)
+        cPaint.gradient_colors_length = Int32(rgba.count)
+        cPaint.gradient_stops_length = Int32(positions.count)
         return rgba.withUnsafeBufferPointer { colorBuffer in
             positions.withUnsafeBufferPointer { stopBuffer -> Int32 in
                 cPaint.gradient_colors = colorBuffer.baseAddress
@@ -186,14 +189,15 @@ public struct SkiaBackend: RenderBackend {
             }
         }
 
-        /// Calls `body` with pointers valid for the call only. `closed` is nil-safe because the shim checks counts first.
+        /// Calls `body` with pointers valid for the call only, plus the contour and point counts the shim validates.
         func withPointers<R>(
-            _ body: (UnsafePointer<Float>?, UnsafePointer<Int32>?, UnsafePointer<Int32>?, Int32) -> R
+            _ body: (UnsafePointer<Float>?, UnsafePointer<Int32>?, UnsafePointer<Int32>?, Int32, Int32) -> R
         ) -> R {
-            points.withUnsafeBufferPointer { p in
+            let pointCount = Int32(points.count / 2)
+            return points.withUnsafeBufferPointer { p in
                 counts.withUnsafeBufferPointer { c in
                     closed.withUnsafeBufferPointer { cl in
-                        body(p.baseAddress, c.baseAddress, cl.baseAddress, Int32(counts.count))
+                        body(p.baseAddress, c.baseAddress, cl.baseAddress, Int32(counts.count), pointCount)
                     }
                 }
             }

@@ -30,7 +30,9 @@ open class RenderProxyBox: RenderBox {
 
     /// Sets `child` to the inserted box, detaching it from any previous parent. The index is ignored: a proxy has one slot.
     open override func insertChild(_ child: RenderObject, at index: Int) {
-        guard let box = child as? RenderBox else { return }
+        guard let box = child as? RenderBox else {
+            preconditionFailure("RenderProxyBox accepts only RenderBox children, got \(type(of: child))")
+        }
         if let previous = box.parent, previous !== self {
             previous.removeChild(box)
         }

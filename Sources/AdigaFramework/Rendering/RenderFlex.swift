@@ -85,7 +85,9 @@ public final class RenderFlex: RenderBox {
 
     /// Inserts `child` into `children` at `index` (clamped), adopting it. Moves it when it is already a child.
     public override func insertChild(_ child: RenderObject, at index: Int) {
-        guard let box = child as? RenderBox else { return }
+        guard let box = child as? RenderBox else {
+            preconditionFailure("RenderFlex accepts only RenderBox children, got \(type(of: child))")
+        }
         if children.contains(where: { $0 === box }) {
             moveChild(box, to: index)
             return

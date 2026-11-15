@@ -52,7 +52,8 @@ enum {
 /// When `shader` is ADIGA_SKIA_SHADER_LINEAR, the gradient runs from (from_x, from_y) to (to_x, to_y) in local
 /// space (the current matrix applies), with `gradient_count` stops. `gradient_colors` holds
 /// gradient_count * 4 bytes (RGBA) and `gradient_stops` holds gradient_count positions in [0, 1].
-/// Both arrays are read during the call only.
+/// `gradient_colors_length` (bytes) and `gradient_stops_length` (floats) give the actual array sizes; the shim
+/// rejects a paint whose arrays are shorter than gradient_count requires. Both arrays are read during the call only.
 typedef struct adiga_skia_paint {
     uint8_t red;
     uint8_t green;
@@ -72,6 +73,8 @@ typedef struct adiga_skia_paint {
     int32_t gradient_count;
     const uint8_t* gradient_colors;
     const float* gradient_stops;
+    int32_t gradient_colors_length;   /* bytes available at gradient_colors */
+    int32_t gradient_stops_length;    /* floats available at gradient_stops */
 } adiga_skia_paint;
 
 /// Creates a canvas over an RGBA8 straight-alpha buffer of width x height pixels. Returns NULL on failure.
@@ -109,10 +112,11 @@ int adiga_skia_clip_rrect(adiga_skia_canvas* canvas, float left, float top, floa
                           const float* radii);
 
 /// Intersects the clip with a hard-edged path given as polylines. Each contour is closed implicitly.
-/// `points` holds x,y pairs for all contours in order; `counts[i]` is the point count of contour i.
+/// `points` holds `point_count` x,y pairs for all contours in order; `counts[i]` is the point count of contour i.
+/// The shim rejects the call (returns -1) when a count is negative or the counts add up to more than `point_count`.
 /// `even_odd` is 0 for nonzero winding and 1 for even-odd.
 int adiga_skia_clip_polygons(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
-                             int32_t contour_count, int32_t even_odd);
+                             int32_t contour_count, int32_t point_count, int32_t even_odd);
 
 /// Fills the whole canvas (clipped) with a straight RGBA8 color, source-over.
 int adiga_skia_draw_color(adiga_skia_canvas* canvas, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha);
@@ -125,11 +129,11 @@ int adiga_skia_draw_rect(adiga_skia_canvas* canvas, float left, float top, float
 int adiga_skia_draw_rrect(adiga_skia_canvas* canvas, float left, float top, float right, float bottom,
                           const float* radii, const adiga_skia_paint* paint);
 
-/// Fills or strokes a path given as polylines (same layout as adiga_skia_clip_polygons).
+/// Fills or strokes a path given as polylines (same layout and validation as adiga_skia_clip_polygons).
 /// `closed[i]` is 1 when contour i is closed, 0 when open (open contours are only meaningful for strokes).
 int adiga_skia_draw_polygons(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
-                             const int32_t* closed, int32_t contour_count, int32_t even_odd,
-                             const adiga_skia_paint* paint);
+                             const int32_t* closed, int32_t contour_count, int32_t point_count,
+                             int32_t even_odd, const adiga_skia_paint* paint);
 
 #ifdef __cplusplus
 }

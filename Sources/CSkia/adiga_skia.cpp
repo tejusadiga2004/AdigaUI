@@ -66,6 +66,18 @@ SkRRect makeRRect(float left, float top, float right, float bottom, const float*
 }
 
 // Builds a path from flattened contours. A null `closed` array means every contour is closed.
+// True when every count is non-negative and the counts together fit in `point_count` points.
+bool countsFit(const int32_t* counts, int32_t contour_count, int32_t point_count) {
+    int64_t total = 0;
+    for (int32_t i = 0; i < contour_count; ++i) {
+        if (counts[i] < 0) {
+            return false;
+        }
+        total += counts[i];
+    }
+    return point_count >= 0 && total <= point_count;
+}
+
 SkPath makePath(const float* points, const int32_t* counts, const int32_t* closed,
                 int32_t contourCount, bool evenOdd) {
     SkPath path;
@@ -128,6 +140,9 @@ bool makePaint(const adiga_skia_paint* in, SkPaint* out) {
     }
     if (in->shader == ADIGA_SKIA_SHADER_LINEAR) {
         if (in->gradient_count < 1 || in->gradient_colors == nullptr || in->gradient_stops == nullptr) {
+            return false;
+        }
+        if (in->gradient_colors_length < 4 * in->gradient_count || in->gradient_stops_length < in->gradient_count) {
             return false;
         }
         std::vector<SkColor> colors(static_cast<size_t>(in->gradient_count));
@@ -233,8 +248,9 @@ int adiga_skia_clip_rrect(adiga_skia_canvas* c, float left, float top, float rig
 }
 
 int adiga_skia_clip_polygons(adiga_skia_canvas* c, const float* points, const int32_t* counts,
-                             int32_t contour_count, int32_t even_odd) {
+                             int32_t contour_count, int32_t point_count, int32_t even_odd) {
     if (c == nullptr || (contour_count > 0 && (points == nullptr || counts == nullptr))) return -1;
+    if (contour_count > 0 && !countsFit(counts, contour_count, point_count)) return -1;
     c->canvas->clipPath(makePath(points, counts, nullptr, contour_count, even_odd != 0), false);
     return 0;
 }
@@ -268,11 +284,12 @@ int adiga_skia_draw_rrect(adiga_skia_canvas* c, float left, float top, float rig
 }
 
 int adiga_skia_draw_polygons(adiga_skia_canvas* c, const float* points, const int32_t* counts,
-                             const int32_t* closed, int32_t contour_count, int32_t even_odd,
-                             const adiga_skia_paint* paint) {
+                             const int32_t* closed, int32_t contour_count, int32_t point_count,
+                             int32_t even_odd, const adiga_skia_paint* paint) {
     if (c == nullptr || paint == nullptr || (contour_count > 0 && (points == nullptr || counts == nullptr || closed == nullptr))) {
         return -1;
     }
+    if (contour_count > 0 && !countsFit(counts, contour_count, point_count)) return -1;
     SkPaint p;
     if (!makePaint(paint, &p)) return -1;
     c->canvas->drawPath(makePath(points, counts, closed, contour_count, even_odd != 0), p);
@@ -309,8 +326,8 @@ int adiga_skia_clip_rrect(adiga_skia_canvas* canvas, float l, float t, float r, 
     return -1;
 }
 int adiga_skia_clip_polygons(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
-                             int32_t contour_count, int32_t even_odd) {
-    (void)canvas; (void)points; (void)counts; (void)contour_count; (void)even_odd;
+                             int32_t contour_count, int32_t point_count, int32_t even_odd) {
+    (void)canvas; (void)points; (void)counts; (void)contour_count; (void)point_count; (void)even_odd;
     return -1;
 }
 int adiga_skia_draw_color(adiga_skia_canvas* canvas, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
@@ -327,9 +344,10 @@ int adiga_skia_draw_rrect(adiga_skia_canvas* canvas, float l, float t, float r, 
     return -1;
 }
 int adiga_skia_draw_polygons(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
-                             const int32_t* closed, int32_t contour_count, int32_t even_odd,
-                             const adiga_skia_paint* paint) {
-    (void)canvas; (void)points; (void)counts; (void)closed; (void)contour_count; (void)even_odd; (void)paint;
+                             const int32_t* closed, int32_t contour_count, int32_t point_count,
+                             int32_t even_odd, const adiga_skia_paint* paint) {
+    (void)canvas; (void)points; (void)counts; (void)closed; (void)contour_count; (void)point_count;
+    (void)even_odd; (void)paint;
     return -1;
 }
 

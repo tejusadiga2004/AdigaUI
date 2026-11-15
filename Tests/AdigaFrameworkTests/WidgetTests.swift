@@ -3,8 +3,9 @@ import Testing
 @testable import AdigaFramework
 
 /// Render object used by the widget tests. Records a tag so updates are observable.
+/// It is a `RenderBox` because the tests mount it under proxy boxes, which accept only boxes.
 @MainActor
-final class TestRenderObject: RenderObject {
+final class TestRenderObject: RenderBox {
     var tag: Int
 
     init(tag: Int) {

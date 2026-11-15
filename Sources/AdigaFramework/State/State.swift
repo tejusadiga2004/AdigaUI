@@ -41,8 +41,15 @@ public struct State<Value>: DynamicProperty {
 internal final class StateBox<Value>: DynamicBox {
     private var stored: Value
     private var forwardedTo: StateBox<Value>?
+    /// Set once an element adopts this box. A box that was never adopted is one the framework does not own
+    /// (for example `@State` nested in another type), so its writes would be lost silently.
+    private var adopted = false
 
-    weak var owner: Element?
+    weak var owner: Element? {
+        didSet {
+            if owner != nil { adopted = true }
+        }
+    }
 
     init(_ value: Value) {
         stored = value
@@ -53,6 +60,10 @@ internal final class StateBox<Value>: DynamicBox {
         get { resolved.stored }
         set {
             let target = resolved
+            precondition(
+                target.adopted,
+                "@State was written but no element owns it. Declare @State directly on a ComponentWidget's stored properties; state nested in other types is not persisted."
+            )
             target.stored = newValue
             target.owner?.markNeedsBuild()
         }
