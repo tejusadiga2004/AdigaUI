@@ -14,6 +14,10 @@ public final class PipelineOwner {
     private var nodesNeedingLayout: [ObjectIdentifier: RenderObject] = [:]
     private var nodesNeedingPaint: [ObjectIdentifier: RenderObject] = [:]
 
+    /// Called each time a render object schedules layout or paint, including changes made during a frame.
+    /// The embedder decides whether that needs a frame. `AppRuntime` sets it.
+    public var onNeedsFrame: (() -> Void)?
+
     /// Creates an owner with no root.
     public init() {}
 
@@ -35,11 +39,13 @@ public final class PipelineOwner {
     /// Records a relayout boundary that needs layout. Called by `RenderObject`.
     func scheduleLayout(_ node: RenderObject) {
         nodesNeedingLayout[ObjectIdentifier(node)] = node
+        onNeedsFrame?()
     }
 
     /// Records a repaint boundary that needs paint. Called by `RenderObject`.
     func scheduleRepaint(_ node: RenderObject) {
         nodesNeedingPaint[ObjectIdentifier(node)] = node
+        onNeedsFrame?()
     }
 
     /// Lays out every scheduled boundary, shallow first. Layout may schedule more; those run too.

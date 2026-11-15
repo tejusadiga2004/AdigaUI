@@ -39,7 +39,8 @@ final class RenderTestProxy: RenderProxyBox {
     }
 }
 
-/// Sets up an owner with `root` under `constraints` and runs layout. Keep the returned owner alive.
+/// Sets up an owner with `root` under `constraints` and runs layout. Keep the returned owner alive: `RenderObject.owner`
+/// is weak, so once the owner is released, later layout and paint requests on the tree are dropped silently.
 func layoutRoot(_ root: RenderBox, _ constraints: BoxConstraints) -> PipelineOwner {
     let owner = PipelineOwner()
     owner.setRootNode(root)

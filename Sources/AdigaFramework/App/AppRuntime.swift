@@ -26,9 +26,9 @@ import AdigaRenderer
 /// `HeadlessPlatform`. Each pumped frame advances a fake frame clock by 16 ms.
 ///
 /// Not yet: the real vsync loop per platform, gesture dispatch (E10), frame timing reports, a
-/// paint-only frame path, and removal of the root on shutdown. A render-object change made outside a
-/// build (for example a `RenderObject` property set by the embedder) does not request a frame, because
-/// `PipelineOwner` has no frame-request hook. Call `pumpFrame()` or `resize` after such a change.
+/// paint-only frame path, and removal of the root on shutdown. A render-object change made outside a frame
+/// (for example a `RenderObject` property set by the embedder) requests a frame through
+/// `PipelineOwner.onNeedsFrame`. A change made during a frame is drawn by that frame and requests none.
 @MainActor
 public final class AppRuntime {
     /// The binding that holds the frame scheduler for this app.
@@ -63,6 +63,8 @@ public final class AppRuntime {
     private var pumpTime: Duration = .zero
     private var lastFramebuffer: Framebuffer?
     private var inputTask: Task<Void, Never>?
+    /// `true` from the begin-frame phase until `drawFrame()` returns. Render changes in this window need no extra frame.
+    private var inFrame = false
 
     /// Creates the runtime for `widget` and requests the first frame.
     /// - Parameters:
@@ -97,10 +99,18 @@ public final class AppRuntime {
 
         // Begin-frame callbacks run before the persistent ones, so the root is mounted before BuildOwner builds.
         binding.scheduler.addBeginFrameCallback { [weak self] _ in
+            self?.inFrame = true
             self?.attachRootIfNeeded()
         }
         binding.scheduler.addPersistentFrameCallback { [weak self] _ in
             self?.drawFrame()
+        }
+        // A render change outside a frame requests one. Inside a frame, the frame draws it.
+        pipelineOwner.onNeedsFrame = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.inFrame else { return }
+                self.binding.scheduleFrame()
+            }
         }
 
         let events = host.inputEvents
@@ -195,6 +205,7 @@ public final class AppRuntime {
 
     /// Lays out and paints the tree, then rasterizes and presents. Runs in the persistent phase, after builds.
     private func drawFrame() {
+        defer { inFrame = false }
         guard let picture = pipelineOwner.drawFrame() else { return }
         lastPicture = picture
         var canvas = Canvas()

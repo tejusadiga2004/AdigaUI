@@ -59,8 +59,10 @@ final class FrameRunLoop: RunLoop, Sendable {
         forward.postAfter(delay, work)
     }
 
-    /// Runs `body`, then runs all work it posted, in order, before returning.
+    /// Runs `body`, then runs all work it posted, in order, before returning. Not re-entrant: a nested call would
+    /// reset the queue of the outer call, so it is a programming error.
     func runSynchronously(_ body: () -> Void) {
+        precondition(synchronousQueue.withLock { $0 == nil }, "runSynchronously is not re-entrant")
         synchronousQueue.withLock { $0 = [] }
         body()
         while let work = synchronousQueue.withLock({ state -> (@Sendable () -> Void)? in

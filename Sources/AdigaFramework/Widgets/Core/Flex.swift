@@ -2,9 +2,9 @@ import AdigaFoundation
 
 /// Lays its children out along `direction` (Flutter's Flex).
 ///
-/// Children are added through the render tree. The element layer does not yet call `RenderFlex.setChildren`,
-/// so a mounted `Flex` has no render children. Not yet: flex factors (`Expanded`, `Flexible`), main and
-/// cross alignment.
+/// The element layer reconciles the children: `MultiChildRenderObjectElement` inserts, moves and removes their
+/// render objects. `RenderFlex.setChildren(_:)` is a direct render-tree API for code without elements.
+/// Not yet: flex factors on the widget (`Expanded`, `Flexible`), main and cross alignment.
 public struct Flex: MultiChildRenderObjectWidget {
     /// Identity among siblings.
     public var key: Key?

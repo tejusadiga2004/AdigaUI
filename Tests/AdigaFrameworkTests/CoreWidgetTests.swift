@@ -10,6 +10,9 @@ func coreRenderObject(of element: Element?) -> RenderObject? {
     (element as? RenderObjectElement)?.renderObject
 }
 
+// Tests that lay out or paint a tree keep the returned `PipelineOwner` alive with `_ = owner` at the end.
+// `RenderObject.owner` is weak, so a released owner silently drops later layout requests.
+
 /// Runs a frame with `root` under `constraints` and returns the recorded picture.
 @MainActor
 func coreFrame(_ root: RenderBox, _ constraints: BoxConstraints) -> (PipelineOwner, Picture?) {

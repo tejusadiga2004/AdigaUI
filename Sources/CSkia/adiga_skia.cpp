@@ -65,7 +65,6 @@ SkRRect makeRRect(float left, float top, float right, float bottom, const float*
     return rrect;
 }
 
-// Builds a path from flattened contours. A null `closed` array means every contour is closed.
 // True when every count is non-negative and the counts together fit in `point_count` points.
 bool countsFit(const int32_t* counts, int32_t contour_count, int32_t point_count) {
     int64_t total = 0;
@@ -78,6 +77,7 @@ bool countsFit(const int32_t* counts, int32_t contour_count, int32_t point_count
     return point_count >= 0 && total <= point_count;
 }
 
+// Builds a path from flattened contours. A null `closed` array means every contour is closed.
 SkPath makePath(const float* points, const int32_t* counts, const int32_t* closed,
                 int32_t contourCount, bool evenOdd) {
     SkPath path;
@@ -142,7 +142,9 @@ bool makePaint(const adiga_skia_paint* in, SkPaint* out) {
         if (in->gradient_count < 1 || in->gradient_colors == nullptr || in->gradient_stops == nullptr) {
             return false;
         }
-        if (in->gradient_colors_length < 4 * in->gradient_count || in->gradient_stops_length < in->gradient_count) {
+        // 64-bit product: a 32-bit `4 * count` overflows for large counts and could pass this check.
+        if (static_cast<int64_t>(in->gradient_colors_length) < 4 * static_cast<int64_t>(in->gradient_count) ||
+            in->gradient_stops_length < in->gradient_count) {
             return false;
         }
         std::vector<SkColor> colors(static_cast<size_t>(in->gradient_count));

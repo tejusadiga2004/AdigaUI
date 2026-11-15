@@ -158,6 +158,22 @@ private func pictureDrawsRect(_ picture: Picture?, color: Color) -> Bool {
         #expect(!runtime.hasScheduledFrame)
     }
 
+    @Test func renderChangeOutsideFrameRequestsFrame() {
+        let (runtime, _, surface) = makeRuntime(ColoredBox(color: red), width: 50, height: 50)
+        runtime.pumpFrame()
+        #expect(!runtime.hasScheduledFrame)
+
+        // The embedder changes a render object directly. No build runs, so only the pipeline hook can request a frame.
+        let box = runtime.renderView?.child as? RenderColoredBox
+        #expect(box != nil)
+        box?.color = green
+        #expect(runtime.hasScheduledFrame)
+
+        runtime.pumpFrame()
+        #expect(surface.lastFrame?.color(x: 25, y: 25) == green)
+        #expect(!runtime.hasScheduledFrame)
+    }
+
     @Test func inputEventsFromHostResizeAndHitTest() async {
         let app = Center(child: SizedBox(width: 40, height: 20, child: ColoredBox(color: red)))
         let (runtime, platform, _) = makeRuntime(app, width: 100, height: 100)

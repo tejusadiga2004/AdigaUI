@@ -49,55 +49,63 @@ public struct SkiaBackend: RenderBackend {
     private static func execute(_ command: DrawCommand, on canvas: OpaquePointer) {
         switch command {
         case .save:
-            _ = adiga_skia_save(canvas)
+            check(adiga_skia_save(canvas))
         case .restore:
-            _ = adiga_skia_restore(canvas)
+            check(adiga_skia_restore(canvas))
         case .saveLayer(let effects):
-            _ = adiga_skia_save_layer(canvas, Float(effects.opacity))
+            check(adiga_skia_save_layer(canvas, Float(effects.opacity)))
         case .translate(let offset):
-            _ = adiga_skia_translate(canvas, Float(offset.dx), Float(offset.dy))
+            check(adiga_skia_translate(canvas, Float(offset.dx), Float(offset.dy)))
         case .transform(let m):
-            _ = adiga_skia_concat_affine(
+            check(adiga_skia_concat_affine(
                 canvas,
                 Float(m[0, 0]), Float(m[0, 1]), Float(m[0, 3]),
-                Float(m[1, 0]), Float(m[1, 1]), Float(m[1, 3]))
+                Float(m[1, 0]), Float(m[1, 1]), Float(m[1, 3])))
         case .clipRect(let r):
-            _ = adiga_skia_clip_rect(canvas, Float(r.left), Float(r.top), Float(r.right), Float(r.bottom))
+            check(adiga_skia_clip_rect(canvas, Float(r.left), Float(r.top), Float(r.right), Float(r.bottom)))
         case .clipRRect(let rr):
             let polygons = PolygonArrays(roundedRectPath(rr))
-            _ = polygons.withPointers { points, counts, _, count, pointCount in
+            check(polygons.withPointers { points, counts, _, count, pointCount in
                 adiga_skia_clip_polygons(canvas, points, counts, count, pointCount, 0)
-            }
+            })
         case .clipPath(let path):
             let polygons = PolygonArrays(path)
-            _ = polygons.withPointers { points, counts, _, count, pointCount in
+            check(polygons.withPointers { points, counts, _, count, pointCount in
                 adiga_skia_clip_polygons(
                     canvas, points, counts, count, pointCount, path.fillRule == .evenOdd ? 1 : 0)
-            }
+            })
         case .drawColor(let color):
-            _ = adiga_skia_draw_color(canvas, color.red, color.green, color.blue, color.alpha)
+            check(adiga_skia_draw_color(canvas, color.red, color.green, color.blue, color.alpha))
         case .drawRect(let r, let paint):
-            withCPaint(paint) { cPaint in
+            check(withCPaint(paint) { cPaint in
                 adiga_skia_draw_rect(canvas, Float(r.left), Float(r.top), Float(r.right), Float(r.bottom), cPaint)
-            }
+            })
         case .drawRRect(let rr, let paint):
             // Flattened like drawPath, so the geometry matches the software backend's (see `roundedRectPath`).
             let polygons = PolygonArrays(roundedRectPath(rr))
-            withCPaint(paint) { cPaint in
+            check(withCPaint(paint) { cPaint in
                 polygons.withPointers { points, counts, closed, count, pointCount in
                     adiga_skia_draw_polygons(canvas, points, counts, closed, count, pointCount, 0, cPaint)
                 }
-            }
+            })
         case .drawPath(let path, let paint):
             let polygons = PolygonArrays(path)
-            withCPaint(paint) { cPaint in
+            check(withCPaint(paint) { cPaint in
                 polygons.withPointers { points, counts, closed, count, pointCount in
                     adiga_skia_draw_polygons(
                         canvas, points, counts, closed, count, pointCount,
                         path.fillRule == .evenOdd ? 1 : 0, cPaint)
                 }
-            }
+            })
         }
+    }
+
+    /// Returns `code` unchanged. Debug builds assert that the shim call succeeded, so a rejected call (a malformed
+    /// path or paint) fails loudly in tests. Release builds keep drawing the rest of the picture, as before.
+    @discardableResult
+    private static func check(_ code: Int32, _ operation: StaticString = #function) -> Int32 {
+        assert(code == 0, "CSkia call \(operation) returned \(code)")
+        return code
     }
 
     /// Rounded rectangles are flattened in Swift, like every other path, instead of using Skia's native
