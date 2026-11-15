@@ -17,7 +17,9 @@ public struct BoxConstraints: Hashable, Sendable {
     public var maxHeight: Double
 
     /// Creates constraints. The defaults are unbounded above and zero below.
-    public init(minWidth: Double = 0, maxWidth: Double = .infinity, minHeight: Double = 0, maxHeight: Double = .infinity) {
+    public init(
+        minWidth: Double = 0, maxWidth: Double = .infinity, minHeight: Double = 0, maxHeight: Double = .infinity
+    ) {
         self.minWidth = minWidth
         self.maxWidth = maxWidth
         self.minHeight = minHeight

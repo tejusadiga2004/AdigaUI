@@ -156,16 +156,20 @@ public struct ThreadRasterExecutor: RasterExecutor {
         let box = Unmanaged.passRetained(RasterJobBox(job: job)).toOpaque()
         #if canImport(Glibc)
         var thread: pthread_t = 0
-        let started = pthread_create(&thread, nil, { arg in
-            rasterThreadEntry(arg!)
-            return nil
-        }, box)
+        let started = pthread_create(
+            &thread, nil,
+            { arg in
+                rasterThreadEntry(arg!)
+                return nil
+            }, box)
         #else
         var thread: pthread_t? = nil
-        let started = pthread_create(&thread, nil, { arg in
-            rasterThreadEntry(arg)
-            return nil
-        }, box)
+        let started = pthread_create(
+            &thread, nil,
+            { arg in
+                rasterThreadEntry(arg)
+                return nil
+            }, box)
         #endif
         if started != 0 {
             Unmanaged<RasterJobBox>.fromOpaque(box).release()

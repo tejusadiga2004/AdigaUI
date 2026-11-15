@@ -1,6 +1,7 @@
 import AdigaFoundation
 import AdigaGraphics
 import Testing
+
 @testable import AdigaFramework
 
 /// Repaint boundary that counts its paints.
@@ -22,7 +23,8 @@ final class RenderTestOverlap: RenderBox {
         for case let child as RenderBox in renderChildren {
             child.layout(constraints.loosened, parentUsesSize: true)
             setBoxOffset(.zero, for: child)
-            largest = Size(width: Swift.max(largest.width, child.size.width), height: Swift.max(largest.height, child.size.height))
+            largest = Size(
+                width: Swift.max(largest.width, child.size.width), height: Swift.max(largest.height, child.size.height))
         }
         return constraints.constrain(largest)
     }
@@ -107,7 +109,8 @@ final class RenderTestOverlap: RenderBox {
 
         // Moving the topmost child to the bottom changes which child is hit first.
         stack.moveChild(second, to: 0)
-        #expect(stack.renderChildren.map { ObjectIdentifier($0) } == [ObjectIdentifier(second), ObjectIdentifier(first)])
+        #expect(
+            stack.renderChildren.map { ObjectIdentifier($0) } == [ObjectIdentifier(second), ObjectIdentifier(first)])
 
         // A duplicate insert of an existing child is a move, not a second entry.
         stack.insertChild(first, at: 0)

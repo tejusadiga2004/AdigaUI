@@ -1,5 +1,6 @@
 import Synchronization
 import Testing
+
 @testable import AdigaFramework
 
 /// Records values from raster jobs. A class so jobs can share it across threads.

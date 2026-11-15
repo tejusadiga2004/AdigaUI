@@ -92,7 +92,8 @@ private func rectPaint(_ color: Color, style: PaintStyle = .fill, width: Double 
 
     @Test func strokesMatchSoftware() {
         var canvas = Canvas()
-        canvas.drawRect(Rect(left: 8, top: 8, right: 40, bottom: 40), rectPaint(.init(value: 0xFF800080), style: .stroke, width: 4))
+        canvas.drawRect(
+            Rect(left: 8, top: 8, right: 40, bottom: 40), rectPaint(.init(value: 0xFF800080), style: .stroke, width: 4))
         var path = Path()
         path.moveTo(Offset(dx: 10, dy: 56))
         path.lineTo(Offset(dx: 30, dy: 46))

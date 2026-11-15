@@ -1,6 +1,7 @@
 import AdigaFoundation
 import AdigaGraphics
 import AdigaRenderer
+
 #if os(macOS)
 import CSkia
 #endif
@@ -57,46 +58,52 @@ public struct SkiaBackend: RenderBackend {
         case .translate(let offset):
             check(adiga_skia_translate(canvas, Float(offset.dx), Float(offset.dy)))
         case .transform(let m):
-            check(adiga_skia_concat_affine(
-                canvas,
-                Float(m[0, 0]), Float(m[0, 1]), Float(m[0, 3]),
-                Float(m[1, 0]), Float(m[1, 1]), Float(m[1, 3])))
+            check(
+                adiga_skia_concat_affine(
+                    canvas,
+                    Float(m[0, 0]), Float(m[0, 1]), Float(m[0, 3]),
+                    Float(m[1, 0]), Float(m[1, 1]), Float(m[1, 3])))
         case .clipRect(let r):
             check(adiga_skia_clip_rect(canvas, Float(r.left), Float(r.top), Float(r.right), Float(r.bottom)))
         case .clipRRect(let rr):
             let polygons = PolygonArrays(roundedRectPath(rr))
-            check(polygons.withPointers { points, counts, _, count, pointCount in
-                adiga_skia_clip_polygons(canvas, points, counts, count, pointCount, 0)
-            })
+            check(
+                polygons.withPointers { points, counts, _, count, pointCount in
+                    adiga_skia_clip_polygons(canvas, points, counts, count, pointCount, 0)
+                })
         case .clipPath(let path):
             let polygons = PolygonArrays(path)
-            check(polygons.withPointers { points, counts, _, count, pointCount in
-                adiga_skia_clip_polygons(
-                    canvas, points, counts, count, pointCount, path.fillRule == .evenOdd ? 1 : 0)
-            })
+            check(
+                polygons.withPointers { points, counts, _, count, pointCount in
+                    adiga_skia_clip_polygons(
+                        canvas, points, counts, count, pointCount, path.fillRule == .evenOdd ? 1 : 0)
+                })
         case .drawColor(let color):
             check(adiga_skia_draw_color(canvas, color.red, color.green, color.blue, color.alpha))
         case .drawRect(let r, let paint):
-            check(withCPaint(paint) { cPaint in
-                adiga_skia_draw_rect(canvas, Float(r.left), Float(r.top), Float(r.right), Float(r.bottom), cPaint)
-            })
+            check(
+                withCPaint(paint) { cPaint in
+                    adiga_skia_draw_rect(canvas, Float(r.left), Float(r.top), Float(r.right), Float(r.bottom), cPaint)
+                })
         case .drawRRect(let rr, let paint):
             // Flattened like drawPath, so the geometry matches the software backend's (see `roundedRectPath`).
             let polygons = PolygonArrays(roundedRectPath(rr))
-            check(withCPaint(paint) { cPaint in
-                polygons.withPointers { points, counts, closed, count, pointCount in
-                    adiga_skia_draw_polygons(canvas, points, counts, closed, count, pointCount, 0, cPaint)
-                }
-            })
+            check(
+                withCPaint(paint) { cPaint in
+                    polygons.withPointers { points, counts, closed, count, pointCount in
+                        adiga_skia_draw_polygons(canvas, points, counts, closed, count, pointCount, 0, cPaint)
+                    }
+                })
         case .drawPath(let path, let paint):
             let polygons = PolygonArrays(path)
-            check(withCPaint(paint) { cPaint in
-                polygons.withPointers { points, counts, closed, count, pointCount in
-                    adiga_skia_draw_polygons(
-                        canvas, points, counts, closed, count, pointCount,
-                        path.fillRule == .evenOdd ? 1 : 0, cPaint)
-                }
-            })
+            check(
+                withCPaint(paint) { cPaint in
+                    polygons.withPointers { points, counts, closed, count, pointCount in
+                        adiga_skia_draw_polygons(
+                            canvas, points, counts, closed, count, pointCount,
+                            path.fillRule == .evenOdd ? 1 : 0, cPaint)
+                    }
+                })
         }
     }
 
@@ -149,7 +156,7 @@ public struct SkiaBackend: RenderBackend {
         cPaint.anti_alias = paint.isAntiAlias ? 1 : 0
         cPaint.shader = Int32(ADIGA_SKIA_SHADER_NONE)
 
-        guard case let .linearGradient(from, to, colors, stops, tile)? = paint.shader else {
+        guard case .linearGradient(let from, let to, let colors, let stops, let tile)? = paint.shader else {
             return withUnsafePointer(to: cPaint) { body($0) }
         }
         var rgba: [UInt8] = []

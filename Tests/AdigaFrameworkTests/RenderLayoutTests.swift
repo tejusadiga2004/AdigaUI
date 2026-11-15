@@ -1,6 +1,7 @@
 import AdigaFoundation
 import AdigaGraphics
 import Testing
+
 @testable import AdigaFramework
 
 /// Leaf box with a fixed desired size. Counts layouts and paints a rect with its color.

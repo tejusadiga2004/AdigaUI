@@ -212,7 +212,8 @@ public final class RenderFlex: RenderBox {
         }
 
         let mainSize = boundedMain ? maxMain : position
-        let size = horizontal
+        let size =
+            horizontal
             ? Size(width: mainSize, height: maxChildCross)
             : Size(width: maxChildCross, height: mainSize)
         return constraints.constrain(size)

@@ -2,6 +2,7 @@ import AdigaFoundation
 import AdigaPlatform
 import Synchronization
 import Testing
+
 @testable import AdigaFramework
 
 /// Vsync source that holds callbacks until the test fires them.

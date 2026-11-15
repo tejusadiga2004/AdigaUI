@@ -1,4 +1,5 @@
 import Testing
+
 #if os(macOS)
 import CSkia
 
@@ -19,7 +20,7 @@ import CSkia
     @Test func clipRejectsContourCountsLargerThanPointCount() {
         withCanvas { canvas in
             let points: [Float] = [0, 0, 1, 1]  // two points
-            let counts: [Int32] = [5]            // claims five
+            let counts: [Int32] = [5]  // claims five
             points.withUnsafeBufferPointer { p in
                 counts.withUnsafeBufferPointer { c in
                     #expect(adiga_skia_clip_polygons(canvas, p.baseAddress, c.baseAddress, 1, 2, 0) == -1)
@@ -52,8 +53,10 @@ import CSkia
             points.withUnsafeBufferPointer { p in
                 counts.withUnsafeBufferPointer { c in
                     closed.withUnsafeBufferPointer { cl in
-                        #expect(adiga_skia_draw_polygons(canvas, p.baseAddress, c.baseAddress, cl.baseAddress,
-                                                         1, 3, 0, &paint) == -1)
+                        #expect(
+                            adiga_skia_draw_polygons(
+                                canvas, p.baseAddress, c.baseAddress, cl.baseAddress,
+                                1, 3, 0, &paint) == -1)
                     }
                 }
             }

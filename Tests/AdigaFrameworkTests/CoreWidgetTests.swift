@@ -37,7 +37,8 @@ func coreFrame(_ root: RenderBox, _ constraints: BoxConstraints) -> (PipelineOwn
     }
 
     @Test func paddingLaysOutChildWithInsets() throws {
-        let root = mountRoot(Padding(padding: EdgeInsets(top: 1, left: 2, bottom: 3, right: 4), child: LeafWidget(tag: 1)))
+        let root = mountRoot(
+            Padding(padding: EdgeInsets(top: 1, left: 2, bottom: 3, right: 4), child: LeafWidget(tag: 1)))
         let padding = try #require(coreRenderObject(of: root) as? RenderPadding)
         let child = RenderTestBox(width: 10, height: 10)
         padding.child = child
@@ -71,7 +72,8 @@ func coreFrame(_ root: RenderBox, _ constraints: BoxConstraints) -> (PipelineOwn
     }
 
     @Test func tightSizedBoxWithoutChildTakesItsSize() throws {
-        let box = try #require(coreRenderObject(of: mountRoot(SizedBox(width: 40, height: 30))) as? RenderConstrainedBox)
+        let box = try #require(
+            coreRenderObject(of: mountRoot(SizedBox(width: 40, height: 30))) as? RenderConstrainedBox)
         let owner = layoutRoot(box, BoxConstraints(maxWidth: 300, maxHeight: 300))
         #expect(box.size == Size(width: 40, height: 30))
         _ = owner
@@ -193,7 +195,8 @@ func coreFrame(_ root: RenderBox, _ constraints: BoxConstraints) -> (PipelineOwn
 
     @Test func rowAndColumnCreateFlexOnTheirAxis() throws {
         let row = try #require(coreRenderObject(of: mountRoot(Row(children: [LeafWidget(tag: 1)]))) as? RenderFlex)
-        let column = try #require(coreRenderObject(of: mountRoot(Column(children: [LeafWidget(tag: 2)]))) as? RenderFlex)
+        let column = try #require(
+            coreRenderObject(of: mountRoot(Column(children: [LeafWidget(tag: 2)]))) as? RenderFlex)
         #expect(row.direction == .horizontal)
         #expect(column.direction == .vertical)
     }

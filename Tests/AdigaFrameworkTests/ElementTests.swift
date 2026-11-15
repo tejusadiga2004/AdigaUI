@@ -36,9 +36,11 @@ import Testing
     @Test func componentWidgetPassesRenderParentThroughToLeaf() throws {
         let root = mountRoot(RowWidget(children: [CountingWidget(inner: LeafWidget(tag: 3))]))
         let rowObject = try #require(testRenderObject(of: root))
-        let leafObject = try #require(testRenderObject(of: (root as? MultiChildRenderObjectElement)?.children.first.flatMap {
-            ($0 as? ComponentElement)?.child
-        }))
+        let leafObject = try #require(
+            testRenderObject(
+                of: (root as? MultiChildRenderObjectElement)?.children.first.flatMap {
+                    ($0 as? ComponentElement)?.child
+                }))
 
         #expect(leafObject.parent === rowObject)
     }
