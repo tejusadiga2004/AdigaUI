@@ -214,6 +214,28 @@ func coreFrame(_ root: RenderBox, _ constraints: BoxConstraints) -> (PipelineOwn
         #expect(a.parent == nil)
     }
 
+    @Test func genericAndFlexReorderGiveTheSameChildren() {
+        // The base implementation (a generic container) and the RenderFlex override share one contract: afterwards
+        // the children are exactly the ordered list, and omitted children are removed. Returns the indices of the
+        // remaining children, in order.
+        func order(after container: RenderBox) -> [Int] {
+            let boxes = (0..<3).map { _ in RenderTestBox(width: 10, height: 10) }
+            for (index, box) in boxes.enumerated() {
+                container.insertChild(box, at: index)
+            }
+            container.reorderChildren([boxes[2], boxes[0]])
+            var result: [Int] = []
+            container.visitChildren { child in
+                if let index = boxes.firstIndex(where: { $0 === child }) {
+                    result.append(index)
+                }
+            }
+            return result
+        }
+        #expect(order(after: RenderTestBox(width: 0, height: 0)) == [2, 0])
+        #expect(order(after: RenderFlex(direction: .horizontal)) == [2, 0])
+    }
+
     @Test func flexWidgetUpdatesDirection() throws {
         let root = mountRoot(Flex(direction: .horizontal))
         let flex = try #require(coreRenderObject(of: root) as? RenderFlex)

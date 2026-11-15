@@ -117,11 +117,13 @@ open class RenderObject {
         markNeedsPaint()
     }
 
-    /// Puts the children in `ordered` order. An object that is not a child yet is inserted at its position, and a
-    /// child missing from `ordered` is left alone (the element layer removes children on unmount).
-    /// This default uses `insertChild` and `moveChild` for each out-of-place child, so it costs O(n) per move. A
-    /// container with its own storage overrides it to reorder in one pass.
+    /// Makes the children exactly `ordered`, in that order. An object that is not a child yet is inserted at its
+    /// position, and a child missing from `ordered` is removed. `ordered` must not repeat an object.
+    /// This default uses `insertChild`, `moveChild` and `removeChild`, so each move costs O(n). A container with its
+    /// own storage overrides it to reorder in one pass, and must keep this postcondition.
     open func reorderChildren(_ ordered: [RenderObject]) {
+        let wanted = Set(ordered.map { ObjectIdentifier($0) })
+        precondition(wanted.count == ordered.count, "reorderChildren received the same child twice")
         var current: [RenderObject] = []
         visitChildren { current.append($0) }
         for (index, object) in ordered.enumerated() {
@@ -135,6 +137,9 @@ open class RenderObject {
                 insertChild(object, at: index)
             }
             current.insert(object, at: Swift.min(index, current.count))
+        }
+        for object in current where !wanted.contains(ObjectIdentifier(object)) {
+            removeChild(object)
         }
     }
 
