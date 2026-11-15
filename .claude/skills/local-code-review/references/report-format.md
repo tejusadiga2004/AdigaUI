@@ -1,0 +1,139 @@
+# Report protocol
+
+The helper is Python 3.9+ standard library only. Run it from the repository root.
+Both skill directories must be installed as siblings.
+
+```bash
+python3 <skill-directory>/scripts/review.py snapshot --base origin/main
+python3 <skill-directory>/scripts/review.py record --input /absolute/temp/report.json
+python3 <skill-directory>/scripts/review.py summary
+python3 <skill-directory>/scripts/review.py stop --reason "Developer chose to stop"
+```
+
+`snapshot` returns `snapshot` and `previous`. Copy the former unchanged into the
+report. `previous` contains the most recent report, or null. Use the actual JSON
+values returned, never literal placeholders from this example:
+
+```json
+{
+  "snapshot": {
+    "branch": "feature/example",
+    "head": "<full SHA>",
+    "base_ref": "origin/main",
+    "base_tip": "<full SHA>",
+    "merge_base": "<full SHA>",
+    "criteria_digest": "<SHA256>",
+    "previous_round": 0
+  },
+  "summary": "What changed and what was reviewed.",
+  "reviewer": "Assistant/client name; model only if actually known",
+  "levels": {
+    "developer": {
+      "status": "complete",
+      "reason": "Inspected changed parser and edge-case tests.",
+      "criteria": {
+        "functional_correctness": {"status": "reviewed", "reason": "Inspected supported parser inputs; see LR-001."},
+        "code_quality": {"status": "reviewed", "reason": "Compared parser implementation with existing helpers."},
+        "unit_tests": {"status": "reviewed", "reason": "Inspected parser tests; exact execution is recorded in checks."},
+        "error_handling": {"status": "reviewed", "reason": "Traced invalid-input handling; see LR-001."},
+        "coding_standards": {"status": "reviewed", "reason": "Compared names and formatting with repository conventions."}
+      }
+    },
+    "senior": {
+      "status": "complete",
+      "reason": "Checked design, resource use, and caller integration.",
+      "criteria": {
+        "design_quality": {"status": "reviewed", "reason": "Inspected parser responsibilities and dependencies."},
+        "concurrency": {"status": "not_applicable", "reason": "Changed parser is synchronous and has no shared mutable state."},
+        "performance": {"status": "reviewed", "reason": "Inspected input traversal and allocation bounds."},
+        "security": {"status": "reviewed", "reason": "Traced untrusted input handling and checked sensitive data exposure."},
+        "integration_impact": {"status": "reviewed", "reason": "Read request-handler callers and their error contracts."},
+        "regression_risks": {"status": "reviewed", "reason": "Compared supported input behavior with existing tests."}
+      }
+    },
+    "architect": {
+      "status": "complete",
+      "reason": "Checked contracts, platform support, and long-term impact.",
+      "criteria": {
+        "architectural_alignment": {"status": "reviewed", "reason": "Compared parser placement with current module architecture."},
+        "api_module_boundaries": {"status": "reviewed", "reason": "Inspected public parser signature and caller contracts."},
+        "cross_platform_compatibility": {"status": "reviewed", "reason": "Checked changed APIs against supported runtime versions."},
+        "backward_compatibility": {"status": "reviewed", "reason": "Compared parser outputs and errors with existing clients."},
+        "scalability": {"status": "reviewed", "reason": "Considered parser memory and runtime growth with supported input sizes."},
+        "long_term_maintainability": {"status": "reviewed", "reason": "Checked ownership, extension points, and diagnostic clarity."},
+        "technical_debt": {"status": "reviewed", "reason": "Identified no new debt outside the defect recorded in LR-001."}
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "LR-001",
+      "severity": "P2",
+      "level": "developer",
+      "status": "open",
+      "file": "src/parser.py",
+      "line": 42,
+      "title": "Empty payload raises unexpectedly",
+      "detail": "An empty supported payload reaches an unchecked index and fails the request.",
+      "evidence": "parse([]) reaches items[0] without a guard.",
+      "suggestion": "Handle empty payloads using the existing validation error."
+    }
+  ],
+  "checks": [
+    {"command": "python3 -m unittest tests.test_parser", "status": "passed", "detail": "12 tests passed"}
+  ],
+  "limitations": []
+}
+```
+
+`levels` must contain exactly `developer` (Level 1 - Developer / Peer Review),
+`senior` (Level 2 - Senior Engineer / Technical Lead Review), and `architect`
+(Level 3 - Architect Review). Every level is mandatory. Level status is
+`complete` or `incomplete`, with a nonempty reason; an entire level cannot be
+not applicable.
+
+Each level requires a `criteria` object containing exactly its keys shown above:
+5 for developer, 6 for senior, and 7 for architect. Every criterion requires
+`status` (`reviewed`, `not_applicable`, or `incomplete`) and a nonempty `reason`
+with evidence or a scope explanation. Unknown or missing criteria are rejected.
+An incomplete criterion requires its level to be incomplete and blocks a pass.
+Use not applicable only for genuinely irrelevant criteria, never missing context.
+The helper validates recorded coverage, not whether the reasoning is true.
+
+Findings and checks may be empty arrays. An empty checks array requires a
+limitation explaining why checks were unnecessary or unavailable. In the latter
+case, use an incomplete criterion and level if the gap is important.
+
+For `resolved`, `dismissed`, or `accepted` findings, also supply a nonempty
+`disposition_evidence`, e.g. `"Fixed in <SHA>, src/parser.py:42; empty-input test passed"`.
+Include all finding IDs from the preceding round; never silently drop one.
+
+Every finding requires `severity` set to exactly `P0` (Critical), `P1` (High),
+`P2` (Medium), or `P3` (Low), following the definitions in `criteria.md`.
+New reports reject P4, labels without codes,
+lowercase codes, and the previous severity names. Chat and PR summaries show both
+code and label. Open or accepted P0/P1/P2 findings block; P3 is advisory.
+
+Existing history using `critical`, `high`, `medium`, or `low` is normalized on
+load to P0, P1, P2, or P3 respectively, preserving finding IDs, dispositions, and
+gate outcomes. Updated history is written on the next record/stop operation.
+The original snapshot digests are retained; changed criteria still require a
+fresh review before publication.
+
+Historical rounds from the old Developer/Architect/Staff policy retain their
+original levels and lack of criterion coverage; they are not relabeled as having
+completed the new levels. They remain readable, but a fresh round covering all
+18 criteria is required before publication. When carrying forward old `staff`
+findings, assign `senior` or `architect` according to the subject while preserving
+the finding ID and all other original details. Historical rounds are unchanged.
+
+Reports are stored atomically under `git rev-parse --git-path local-review`,
+separated by branch. They are outside the tracked working tree, do not dirty it,
+and are local to this checkout/worktree. Do not commit raw reports or credentials.
+`summary` renders all rounds, level and criterion coverage, dispositions, checks,
+limitations, and stop reasons.
+It labels stale HEAD/base/criteria explicitly. A PR comment uses that same summary.
+
+For a stopped/unfinished review, PR creation requires the developer's explicit
+approval and `--allow-incomplete`. A missing or stale report cannot be overridden.
+The history is editable local data, not a signed attestation or enforced policy.

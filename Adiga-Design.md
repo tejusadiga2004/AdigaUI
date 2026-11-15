@@ -350,7 +350,7 @@ Core never calls OS APIs; use `FoundationEssentials` + `swift-system`. OS-specif
 
 ## 10. Input, Hit Testing, Gestures
 
-- Embedder converts OS events → `PointerEvent` (device kind, physical-px position, pressure, buttons, timestamp), applying device pixel ratio.
+- Embedder converts OS events → `PointerEvent` (device kind, logical-point position, pressure, buttons, timestamp). Positions are logical points: the embedder divides device pixels by the device pixel ratio, so hit tests and layout share one coordinate space on scaled displays.
 - `GestureBinding` hit-tests from the root `RenderView`; each `RenderObject.hitTest` appends `HitTestEntry`s with transforms; dispatch goes leaf→root.
 - **Gesture Arena**: recognizers (`Tap`, `DoubleTap`, `LongPress`, `Pan`, `Drag`, `Scale`) join an arena per pointer; winner = first to accept / last remaining / sweep on pointer-up. Widgets: `GestureDetector`, `Listener`, `MouseRegion`, `Focus`.
 - Keyboard: `FocusManager` + `FocusScope`, `Shortcuts`/`Actions`. Text input via `TextInputClient` (IME composition per platform).

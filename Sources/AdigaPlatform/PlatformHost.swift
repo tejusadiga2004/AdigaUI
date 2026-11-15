@@ -21,6 +21,8 @@ public enum PointerPhase: Hashable, Sendable {
 
 public struct PointerEvent: Hashable, Sendable {
     public var phase: PointerPhase
+    /// Position in logical points, origin at the top left of the surface. The embedder divides device pixels by the
+    /// surface scale before creating the event.
     public var position: Offset
     /// Scroll delta in logical pixels; zero for non-scroll phases.
     public var scrollDelta: Offset

@@ -1,0 +1,233 @@
+import AdigaFoundation
+import AdigaGraphics
+import AdigaPlatform
+import AdigaRenderer
+
+/// Runs one app: owns the build owner, pipeline owner, frame scheduler, element tree and render tree,
+/// and drives one frame per vsync when something is dirty (Design §4.5, §5.3, §6, §9, §10).
+///
+/// Lifecycle:
+/// - `init` requests the first frame. The root element is mounted at the start of that frame, so the
+///   app widget is built during the frame, not in `init`.
+/// - Each frame runs in this order: mount the root (first frame only), rebuild dirty elements
+///   (`BuildOwner`), then `PipelineOwner.drawFrame()` (layout and paint), then rasterize the picture with
+///   the backend into a framebuffer the size of the surface, then `surface.present(_:)`.
+/// - A frame runs only when requested. Element rebuilds (`@State` writes) and `resize` request one. An
+///   idle app runs no frames.
+///
+/// Coordinates: layout and pointer positions use logical points. The surface size is in device pixels.
+/// The picture is scaled by the surface scale when it is rasterized.
+///
+/// Input: the runtime reads `host.inputEvents` in a main-actor task. `.resized` calls `resize`,
+/// `.pointer` calls `handlePointerEvent`, and `.key` is ignored for now. The task ends when the stream ends
+/// or when `stop()` is called. Pointer handlers are not yet dispatched; only the hit path is returned.
+///
+/// Headless: `pumpFrame()` runs one frame synchronously, without waiting for vsync. Tests use it with
+/// `HeadlessPlatform`. Each pumped frame advances a fake frame clock by 16 ms.
+///
+/// Not yet: the real vsync loop per platform, gesture dispatch (E10), frame timing reports, a
+/// paint-only frame path, and removal of the root on shutdown. A render-object change made outside a frame
+/// (for example a `RenderObject` property set by the embedder) requests a frame through
+/// `PipelineOwner.onNeedsFrame`. A change made during a frame is drawn by that frame and requests none.
+@MainActor
+public final class AppRuntime {
+    /// The binding that holds the frame scheduler for this app.
+    public let binding: Binding
+    /// Rebuilds dirty elements in the build phase.
+    public let buildOwner: BuildOwner
+    /// Lays out and paints the render tree.
+    public let pipelineOwner: PipelineOwner
+    /// The root element, or `nil` until the first frame mounts it.
+    public private(set) var rootElement: Element?
+    /// The root render object, or `nil` until the first frame mounts the root.
+    public private(set) var renderView: RenderView?
+    /// The picture recorded by the most recent frame, before the surface scale is applied.
+    public private(set) var lastPicture: Picture?
+    /// The hit path of the most recent pointer event, or `nil` if none has arrived.
+    public private(set) var lastPointerHit: HitTestResult?
+    /// Number of frames presented to the surface.
+    public private(set) var presentCount = 0
+
+    /// `true` while a frame is waiting for its vsync.
+    public var hasScheduledFrame: Bool { binding.hasScheduledFrame }
+
+    private let rootWidget: RootWidget
+    private let surface: any RenderSurface
+    private let backend: any RenderBackend
+    private let background: Color
+    private let vsync: FrameVsync
+    private let runLoop: FrameRunLoop
+    private var pixelWidth: Int
+    private var pixelHeight: Int
+    private var pixelScale: Double
+    private var pumpTime: Duration = .zero
+    private var lastFramebuffer: Framebuffer?
+    private var inputTask: Task<Void, Never>?
+    /// `true` from the begin-frame phase until `drawFrame()` returns. Render changes in this window need no extra frame.
+    private var inFrame = false
+
+    /// Creates the runtime for `widget` and requests the first frame.
+    /// - Parameters:
+    ///   - widget: The app widget. It becomes the child of a `RootWidget`.
+    ///   - host: Source of vsync, the run loop and input events.
+    ///   - surface: Where frames are presented. Its descriptor gives the initial size and scale.
+    ///   - backend: Rasterizes each picture into a framebuffer.
+    ///   - background: The color the framebuffer is cleared to before each frame.
+    public init(
+        widget: any Widget,
+        host: any PlatformHost,
+        surface: any RenderSurface,
+        backend: any RenderBackend,
+        background: Color = .white
+    ) {
+        let vsync = FrameVsync(forward: host.vsync)
+        let runLoop = FrameRunLoop(forward: host.runLoop)
+        let binding = Binding(scheduler: FrameScheduler(vsync: vsync, runLoop: runLoop, clock: SystemClock()))
+        self.binding = binding
+        self.buildOwner = BuildOwner(scheduler: binding.scheduler)
+        self.pipelineOwner = PipelineOwner()
+        self.rootWidget = RootWidget(child: widget)
+        self.surface = surface
+        self.backend = backend
+        self.background = background
+        self.vsync = vsync
+        self.runLoop = runLoop
+        let descriptor = surface.descriptor
+        self.pixelWidth = descriptor.width
+        self.pixelHeight = descriptor.height
+        self.pixelScale = descriptor.scale
+
+        // Begin-frame callbacks run before the persistent ones, so the root is mounted before BuildOwner builds.
+        binding.scheduler.addBeginFrameCallback { [weak self] _ in
+            self?.inFrame = true
+            self?.attachRootIfNeeded()
+        }
+        binding.scheduler.addPersistentFrameCallback { [weak self] _ in
+            self?.drawFrame()
+        }
+        // A render change outside a frame requests one. Inside a frame, the frame draws it.
+        pipelineOwner.onNeedsFrame = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.inFrame else { return }
+                self.binding.scheduleFrame()
+            }
+        }
+
+        let events = host.inputEvents
+        inputTask = Task { @MainActor [weak self] in
+            for await event in events {
+                guard let self else { return }
+                self.handleInput(event)
+            }
+        }
+
+        binding.scheduleFrame()
+    }
+
+    /// Changes the surface size and requests a frame. Sizes are in device pixels; `scale` defaults to the current scale.
+    /// Layout uses the surface size divided by the scale. Does nothing when nothing changed.
+    public func resize(width: Int, height: Int, scale: Double? = nil) {
+        precondition(width >= 0 && height >= 0, "Surface size must be non-negative")
+        let newScale = scale ?? pixelScale
+        precondition(newScale > 0, "Surface scale must be positive")
+        guard width != pixelWidth || height != pixelHeight || newScale != pixelScale else { return }
+        pixelWidth = width
+        pixelHeight = height
+        pixelScale = newScale
+        applyViewport()
+        binding.scheduleFrame()
+    }
+
+    /// Runs one frame now, without waiting for vsync. Returns the presented framebuffer, or `nil` if the frame presented nothing.
+    @discardableResult
+    public func pumpFrame() -> Framebuffer? {
+        let before = presentCount
+        binding.scheduleFrame()
+        pumpTime += .milliseconds(16)
+        let time = pumpTime
+        runLoop.runSynchronously {
+            vsync.fire(time)
+        }
+        return presentCount > before ? lastFramebuffer : nil
+    }
+
+    /// The render path under `position` (logical points), topmost first, as of the last laid-out frame.
+    /// The path is empty when nothing is hit or before the first frame.
+    public func hitTest(_ position: Offset) -> HitTestResult {
+        var result = HitTestResult()
+        if let renderView {
+            _ = renderView.hitTest(&result, position: position)
+        }
+        return result
+    }
+
+    /// Hit tests `event.position` and records the path in `lastPointerHit`. Handlers are not yet dispatched.
+    @discardableResult
+    public func handlePointerEvent(_ event: PointerEvent) -> HitTestResult {
+        let result = hitTest(event.position)
+        lastPointerHit = result
+        return result
+    }
+
+    /// Cancels the input task. The runtime keeps its last frame and stops reacting to host input.
+    public func stop() {
+        inputTask?.cancel()
+        inputTask = nil
+    }
+
+    // MARK: Frame phases
+
+    /// Logical size of the surface: device pixels divided by the scale.
+    private var logicalSize: Size {
+        Size(width: Double(pixelWidth) / pixelScale, height: Double(pixelHeight) / pixelScale)
+    }
+
+    /// Mounts the root element and attaches its render view to the pipeline. Runs once, in the first frame.
+    private func attachRootIfNeeded() {
+        guard rootElement == nil else { return }
+        let element = rootWidget.createElement()
+        element.mount(parent: nil, slot: nil, owner: buildOwner)
+        rootElement = element
+        guard let view = (element as? RenderObjectElement)?.renderObject as? RenderView else {
+            preconditionFailure("RootWidget must create a RenderView")
+        }
+        renderView = view
+        pipelineOwner.setRootNode(view)
+        applyViewport()
+    }
+
+    /// Sets the view's viewport and the pipeline's root constraints to the current surface size.
+    private func applyViewport() {
+        let size = logicalSize
+        renderView?.viewportSize = size
+        pipelineOwner.setRootConstraints(BoxConstraints.tight(size))
+    }
+
+    /// Lays out and paints the tree, then rasterizes and presents. Runs in the persistent phase, after builds.
+    private func drawFrame() {
+        defer { inFrame = false }
+        guard let picture = pipelineOwner.drawFrame() else { return }
+        lastPicture = picture
+        var canvas = Canvas()
+        canvas.save()
+        canvas.transform(Matrix4.scale(pixelScale, pixelScale))
+        canvas.draw(picture)
+        canvas.restore()
+        var framebuffer = Framebuffer(width: pixelWidth, height: pixelHeight, fill: background)
+        backend.render(canvas.finish(), into: &framebuffer)
+        surface.present(framebuffer)
+        lastFramebuffer = framebuffer
+        presentCount += 1
+    }
+
+    private func handleInput(_ event: PlatformEvent) {
+        switch event {
+        case .resized(let width, let height, let scale):
+            resize(width: width, height: height, scale: scale)
+        case .pointer(let pointer):
+            handlePointerEvent(pointer)
+        case .key:
+            break
+        }
+    }
+}

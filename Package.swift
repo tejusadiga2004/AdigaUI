@@ -21,6 +21,8 @@ let package = Package(
         .library(name: "AdigaSoftware", targets: ["AdigaSoftware"]),
         .library(name: "AdigaPlatform", targets: ["AdigaPlatform"]),
         .library(name: "AdigaTesting", targets: ["AdigaTesting"]),
+        .library(name: "AdigaFramework", targets: ["AdigaFramework"]),
+        .library(name: "AdigaSkia", targets: ["AdigaSkia"]),
     ],
     dependencies: [
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
@@ -69,6 +71,32 @@ let package = Package(
             ]
         ),
 
+        .target(
+            name: "AdigaFramework",
+            dependencies: ["AdigaFoundation", "AdigaGraphics", "AdigaRenderer", "AdigaPlatform"]
+        ),
+        .target(
+            name: "AdigaSkia",
+            dependencies: [
+                "AdigaFoundation", "AdigaGraphics", "AdigaRenderer",
+                .target(name: "CSkia", condition: .when(platforms: [.macOS])),
+            ]
+        ),
+
+        .testTarget(
+            name: "AdigaFrameworkTests",
+            dependencies: [
+                "AdigaFramework", "AdigaTesting", "AdigaPlatform", "AdigaRenderer", "AdigaSoftware",
+                .product(name: "Testing", package: "swift-testing"),
+            ]
+        ),
+        .testTarget(
+            name: "AdigaSkiaTests",
+            dependencies: [
+                "AdigaSkia", "AdigaSoftware", "AdigaGraphics", "AdigaRenderer",
+                .product(name: "Testing", package: "swift-testing"),
+            ]
+        ),
         .testTarget(
             name: "AdigaFoundationTests",
             dependencies: ["AdigaFoundation", .product(name: "Testing", package: "swift-testing"), .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows]))]

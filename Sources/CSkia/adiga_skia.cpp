@@ -1,13 +1,20 @@
 #include "adiga_skia.h"
 
 #if defined(__APPLE__)
+#include <vector>
+
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkImageInfo.h"
+#include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
+#include "include/core/SkPath.h"
 #include "include/core/SkPixmap.h"
+#include "include/core/SkPoint.h"
+#include "include/core/SkRRect.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkSurface.h"
+#include "include/effects/SkGradientShader.h"
 #endif
 
 extern "C" int adiga_skia_probe_green(int width, int height, float x, float y, float w, float h, int px, int py) {
@@ -36,3 +43,316 @@ extern "C" int adiga_skia_probe_green(int width, int height, float x, float y, f
     return -1;
 #endif
 }
+
+#if defined(__APPLE__)
+
+struct adiga_skia_canvas {
+    uint8_t* pixels;
+    int width;
+    int height;
+    sk_sp<SkSurface> surface;  // premultiplied N32 raster surface
+    SkCanvas* canvas;          // owned by surface
+};
+
+namespace {
+
+SkRRect makeRRect(float left, float top, float right, float bottom, const float* radii) {
+    SkVector corners[4] = {
+        {radii[0], radii[1]}, {radii[2], radii[3]}, {radii[4], radii[5]}, {radii[6], radii[7]},
+    };
+    SkRRect rrect;
+    rrect.setRectRadii(SkRect::MakeLTRB(left, top, right, bottom), corners);
+    return rrect;
+}
+
+// True when every count is non-negative and the counts together fit in `point_count` points.
+bool countsFit(const int32_t* counts, int32_t contour_count, int32_t point_count) {
+    int64_t total = 0;
+    for (int32_t i = 0; i < contour_count; ++i) {
+        if (counts[i] < 0) {
+            return false;
+        }
+        total += counts[i];
+    }
+    return point_count >= 0 && total <= point_count;
+}
+
+// Builds a path from flattened contours. A null `closed` array means every contour is closed.
+SkPath makePath(const float* points, const int32_t* counts, const int32_t* closed,
+                int32_t contourCount, bool evenOdd) {
+    SkPath path;
+    path.setFillType(evenOdd ? SkPathFillType::kEvenOdd : SkPathFillType::kWinding);
+    size_t p = 0;
+    for (int32_t i = 0; i < contourCount; ++i) {
+        int32_t count = counts[i];
+        for (int32_t j = 0; j < count; ++j) {
+            float x = points[2 * p];
+            float y = points[2 * p + 1];
+            ++p;
+            if (j == 0) {
+                path.moveTo(x, y);
+            } else {
+                path.lineTo(x, y);
+            }
+        }
+        if (count > 0 && (closed == nullptr || closed[i] != 0)) {
+            path.close();
+        }
+    }
+    return path;
+}
+
+SkPaint::Cap mapCap(int32_t cap) {
+    switch (cap) {
+        case ADIGA_SKIA_CAP_ROUND: return SkPaint::kRound_Cap;
+        case ADIGA_SKIA_CAP_SQUARE: return SkPaint::kSquare_Cap;
+        default: return SkPaint::kButt_Cap;
+    }
+}
+
+SkPaint::Join mapJoin(int32_t join) {
+    switch (join) {
+        case ADIGA_SKIA_JOIN_ROUND: return SkPaint::kRound_Join;
+        case ADIGA_SKIA_JOIN_BEVEL: return SkPaint::kBevel_Join;
+        default: return SkPaint::kMiter_Join;
+    }
+}
+
+SkTileMode mapTile(int32_t tile) {
+    switch (tile) {
+        case ADIGA_SKIA_TILE_REPEAT: return SkTileMode::kRepeat;
+        case ADIGA_SKIA_TILE_MIRROR: return SkTileMode::kMirror;
+        default: return SkTileMode::kClamp;
+    }
+}
+
+// Converts an adiga paint to an SkPaint. Returns false when the paint is invalid.
+bool makePaint(const adiga_skia_paint* in, SkPaint* out) {
+    out->setAntiAlias(in->anti_alias != 0);
+    out->setColor(SkColorSetARGB(in->alpha, in->red, in->green, in->blue));
+    if (in->style == ADIGA_SKIA_STYLE_STROKE) {
+        out->setStyle(SkPaint::kStroke_Style);
+        out->setStrokeWidth(in->stroke_width);
+        out->setStrokeCap(mapCap(in->cap));
+        out->setStrokeJoin(mapJoin(in->join));
+    } else {
+        out->setStyle(SkPaint::kFill_Style);
+    }
+    if (in->shader == ADIGA_SKIA_SHADER_LINEAR) {
+        if (in->gradient_count < 1 || in->gradient_colors == nullptr || in->gradient_stops == nullptr) {
+            return false;
+        }
+        // 64-bit product: a 32-bit `4 * count` overflows for large counts and could pass this check.
+        if (static_cast<int64_t>(in->gradient_colors_length) < 4 * static_cast<int64_t>(in->gradient_count) ||
+            in->gradient_stops_length < in->gradient_count) {
+            return false;
+        }
+        std::vector<SkColor> colors(static_cast<size_t>(in->gradient_count));
+        std::vector<SkScalar> stops(static_cast<size_t>(in->gradient_count));
+        for (int32_t i = 0; i < in->gradient_count; ++i) {
+            const uint8_t* c = in->gradient_colors + 4 * i;
+            colors[i] = SkColorSetARGB(c[3], c[0], c[1], c[2]);
+            stops[i] = in->gradient_stops[i];
+        }
+        if (in->gradient_count == 1) {
+            out->setColor(colors[0]);
+            return true;
+        }
+        SkPoint pts[2] = {SkPoint::Make(in->from_x, in->from_y), SkPoint::Make(in->to_x, in->to_y)};
+        sk_sp<SkShader> shader = SkGradientShader::MakeLinear(
+            pts, colors.data(), stops.data(), in->gradient_count, mapTile(in->tile_mode));
+        if (!shader) {
+            return false;
+        }
+        out->setShader(shader);
+    }
+    return true;
+}
+
+}  // namespace
+
+extern "C" {
+
+adiga_skia_canvas* adiga_skia_canvas_create(uint8_t* rgba, int width, int height) {
+    if (rgba == nullptr || width <= 0 || height <= 0) {
+        return nullptr;
+    }
+    sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(width, height));
+    if (!surface) {
+        return nullptr;
+    }
+    // Load the caller's straight-alpha pixels into the premultiplied surface.
+    SkPixmap source(SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType),
+                    rgba, static_cast<size_t>(width) * 4);
+    surface->writePixels(source, 0, 0);
+
+    adiga_skia_canvas* canvas = new adiga_skia_canvas{rgba, width, height, surface, surface->getCanvas()};
+    return canvas;
+}
+
+int adiga_skia_canvas_flush(adiga_skia_canvas* c) {
+    if (c == nullptr) {
+        return -1;
+    }
+    SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType),
+                         c->pixels, static_cast<size_t>(c->width) * 4);
+    return c->surface->readPixels(destination, 0, 0) ? 0 : -1;
+}
+
+void adiga_skia_canvas_destroy(adiga_skia_canvas* c) {
+    delete c;
+}
+
+int adiga_skia_save(adiga_skia_canvas* c) {
+    if (c == nullptr) return -1;
+    c->canvas->save();
+    return 0;
+}
+
+int adiga_skia_save_layer(adiga_skia_canvas* c, float opacity) {
+    if (c == nullptr) return -1;
+    float clamped = opacity < 0 ? 0 : (opacity > 1 ? 1 : opacity);
+    c->canvas->saveLayerAlphaf(nullptr, clamped);
+    return 0;
+}
+
+int adiga_skia_restore(adiga_skia_canvas* c) {
+    if (c == nullptr) return -1;
+    c->canvas->restore();
+    return 0;
+}
+
+int adiga_skia_translate(adiga_skia_canvas* c, float dx, float dy) {
+    if (c == nullptr) return -1;
+    c->canvas->translate(dx, dy);
+    return 0;
+}
+
+int adiga_skia_concat_affine(adiga_skia_canvas* c,
+                             float scale_x, float skew_x, float trans_x,
+                             float skew_y, float scale_y, float trans_y) {
+    if (c == nullptr) return -1;
+    c->canvas->concat(SkMatrix::MakeAll(scale_x, skew_x, trans_x, skew_y, scale_y, trans_y, 0, 0, 1));
+    return 0;
+}
+
+int adiga_skia_clip_rect(adiga_skia_canvas* c, float left, float top, float right, float bottom) {
+    if (c == nullptr) return -1;
+    c->canvas->clipRect(SkRect::MakeLTRB(left, top, right, bottom), false);
+    return 0;
+}
+
+int adiga_skia_clip_rrect(adiga_skia_canvas* c, float left, float top, float right, float bottom,
+                          const float* radii) {
+    if (c == nullptr || radii == nullptr) return -1;
+    c->canvas->clipRRect(makeRRect(left, top, right, bottom, radii), false);
+    return 0;
+}
+
+int adiga_skia_clip_polygons(adiga_skia_canvas* c, const float* points, const int32_t* counts,
+                             int32_t contour_count, int32_t point_count, int32_t even_odd) {
+    if (c == nullptr || (contour_count > 0 && (points == nullptr || counts == nullptr))) return -1;
+    if (contour_count > 0 && !countsFit(counts, contour_count, point_count)) return -1;
+    c->canvas->clipPath(makePath(points, counts, nullptr, contour_count, even_odd != 0), false);
+    return 0;
+}
+
+int adiga_skia_draw_color(adiga_skia_canvas* c, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha) {
+    if (c == nullptr) return -1;
+    c->canvas->drawColor(SkColor4f{red / 255.0f, green / 255.0f, blue / 255.0f, alpha / 255.0f});
+    return 0;
+}
+
+int adiga_skia_draw_rect(adiga_skia_canvas* c, float left, float top, float right, float bottom,
+                         const adiga_skia_paint* paint) {
+    if (c == nullptr || paint == nullptr) return -1;
+    SkPaint p;
+    if (!makePaint(paint, &p)) return -1;
+    c->canvas->drawRect(SkRect::MakeLTRB(left, top, right, bottom), p);
+    return 0;
+}
+
+int adiga_skia_draw_rrect(adiga_skia_canvas* c, float left, float top, float right, float bottom,
+                          const float* radii, const adiga_skia_paint* paint) {
+    if (c == nullptr || radii == nullptr || paint == nullptr) return -1;
+    SkPaint p;
+    if (!makePaint(paint, &p)) return -1;
+    // Drawn as a path: Skia's analytic rrect fast path gives noticeably lower edge coverage at corners
+    // than its path rasterizer, which the software backend's coverage matches more closely.
+    SkPath path;
+    path.addRRect(makeRRect(left, top, right, bottom, radii));
+    c->canvas->drawPath(path, p);
+    return 0;
+}
+
+int adiga_skia_draw_polygons(adiga_skia_canvas* c, const float* points, const int32_t* counts,
+                             const int32_t* closed, int32_t contour_count, int32_t point_count,
+                             int32_t even_odd, const adiga_skia_paint* paint) {
+    if (c == nullptr || paint == nullptr || (contour_count > 0 && (points == nullptr || counts == nullptr || closed == nullptr))) {
+        return -1;
+    }
+    if (contour_count > 0 && !countsFit(counts, contour_count, point_count)) return -1;
+    SkPaint p;
+    if (!makePaint(paint, &p)) return -1;
+    c->canvas->drawPath(makePath(points, counts, closed, contour_count, even_odd != 0), p);
+    return 0;
+}
+
+}  // extern "C"
+
+#else  // !defined(__APPLE__)
+
+// Stubs: Skia is not linked on other platforms. Canvas creation fails, so no drawing happens.
+extern "C" {
+
+adiga_skia_canvas* adiga_skia_canvas_create(uint8_t* rgba, int width, int height) {
+    (void)rgba; (void)width; (void)height;
+    return nullptr;
+}
+int adiga_skia_canvas_flush(adiga_skia_canvas* canvas) { (void)canvas; return -1; }
+void adiga_skia_canvas_destroy(adiga_skia_canvas* canvas) { (void)canvas; }
+int adiga_skia_save(adiga_skia_canvas* canvas) { (void)canvas; return -1; }
+int adiga_skia_save_layer(adiga_skia_canvas* canvas, float opacity) { (void)canvas; (void)opacity; return -1; }
+int adiga_skia_restore(adiga_skia_canvas* canvas) { (void)canvas; return -1; }
+int adiga_skia_translate(adiga_skia_canvas* canvas, float dx, float dy) { (void)canvas; (void)dx; (void)dy; return -1; }
+int adiga_skia_concat_affine(adiga_skia_canvas* canvas, float a, float b, float c, float d, float e, float f) {
+    (void)canvas; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
+    return -1;
+}
+int adiga_skia_clip_rect(adiga_skia_canvas* canvas, float l, float t, float r, float b) {
+    (void)canvas; (void)l; (void)t; (void)r; (void)b;
+    return -1;
+}
+int adiga_skia_clip_rrect(adiga_skia_canvas* canvas, float l, float t, float r, float b, const float* radii) {
+    (void)canvas; (void)l; (void)t; (void)r; (void)b; (void)radii;
+    return -1;
+}
+int adiga_skia_clip_polygons(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
+                             int32_t contour_count, int32_t point_count, int32_t even_odd) {
+    (void)canvas; (void)points; (void)counts; (void)contour_count; (void)point_count; (void)even_odd;
+    return -1;
+}
+int adiga_skia_draw_color(adiga_skia_canvas* canvas, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    (void)canvas; (void)r; (void)g; (void)b; (void)a;
+    return -1;
+}
+int adiga_skia_draw_rect(adiga_skia_canvas* canvas, float l, float t, float r, float b, const adiga_skia_paint* paint) {
+    (void)canvas; (void)l; (void)t; (void)r; (void)b; (void)paint;
+    return -1;
+}
+int adiga_skia_draw_rrect(adiga_skia_canvas* canvas, float l, float t, float r, float b, const float* radii,
+                          const adiga_skia_paint* paint) {
+    (void)canvas; (void)l; (void)t; (void)r; (void)b; (void)radii; (void)paint;
+    return -1;
+}
+int adiga_skia_draw_polygons(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
+                             const int32_t* closed, int32_t contour_count, int32_t point_count,
+                             int32_t even_odd, const adiga_skia_paint* paint) {
+    (void)canvas; (void)points; (void)counts; (void)closed; (void)contour_count; (void)point_count;
+    (void)even_odd; (void)paint;
+    return -1;
+}
+
+}  // extern "C"
+
+#endif  // defined(__APPLE__)
