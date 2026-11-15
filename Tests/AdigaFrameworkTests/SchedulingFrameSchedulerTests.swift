@@ -60,7 +60,7 @@ private func makeScheduler() -> (FrameScheduler, SchedulingFakeVsync, ManualRunL
 
     @Test func frameIsRequestedOnceEvenWhenScheduledManyTimes() {
         let (scheduler, vsync, loop, _) = makeScheduler()
-        let binding = Binding(scheduler: scheduler)
+        let binding = AdigaBinding(scheduler: scheduler)
         var frames = 0
         scheduler.addPersistentFrameCallback { _ in frames += 1 }
 
@@ -182,7 +182,7 @@ private func makeScheduler() -> (FrameScheduler, SchedulingFakeVsync, ManualRunL
         let vsync = SchedulingFakeVsync()
         let loop = ManualRunLoop()
         let scheduler = FrameScheduler(vsync: vsync, runLoop: loop, clock: FakeClock())
-        let binding = Binding(scheduler: scheduler)
+        let binding = AdigaBinding(scheduler: scheduler)
         #expect(binding.scheduler === scheduler)
         binding.scheduleFrame()
         #expect(vsync.requestCount == 1)

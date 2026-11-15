@@ -1,0 +1,241 @@
+import AdigaFoundation
+import AdigaGraphics
+
+/// Paints its child with `opacity` in a layer (Flutter's RenderOpacity). Zero hides the child, one paints it as is.
+public final class RenderOpacity: RenderProxyBox {
+    /// The opacity, from 0 (transparent) to 1 (opaque).
+    public var opacity: Double {
+        didSet {
+            if oldValue != opacity {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Creates an opacity box with an optional child.
+    public init(opacity: Double, child: RenderBox? = nil) {
+        precondition((0...1).contains(opacity), "opacity must be between 0 and 1")
+        self.opacity = opacity
+        super.init()
+        self.child = child
+    }
+
+    public override func paint(into canvas: inout Canvas, offset: Offset) {
+        guard let child else { return }
+        if opacity <= 0 { return }
+        if opacity >= 1 {
+            super.paint(into: &canvas, offset: offset)
+            return
+        }
+        canvas.saveLayer(LayerEffects(opacity: opacity))
+        child.paintNode(into: &canvas, offset: offset + boxOffset(of: child))
+        canvas.restore()
+    }
+}
+
+/// Clips its child to its own rectangle (Flutter's RenderClipRect).
+public final class RenderClipRect: RenderProxyBox {
+    /// Creates a clip box with an optional child.
+    public init(child: RenderBox? = nil) {
+        super.init()
+        self.child = child
+    }
+
+    public override func paint(into canvas: inout Canvas, offset: Offset) {
+        canvas.save()
+        canvas.clipRect(Rect.fromOriginSize(offset, size))
+        super.paint(into: &canvas, offset: offset)
+        canvas.restore()
+    }
+}
+
+/// Clips its child to its own rectangle with rounded corners of `radius` (Flutter's RenderClipRRect).
+public final class RenderClipRRect: RenderProxyBox {
+    /// Corner radius in logical points.
+    public var radius: Double {
+        didSet {
+            if oldValue != radius {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Creates a rounded clip box with an optional child.
+    public init(radius: Double, child: RenderBox? = nil) {
+        precondition(radius >= 0, "radius must not be negative")
+        self.radius = radius
+        super.init()
+        self.child = child
+    }
+
+    public override func paint(into canvas: inout Canvas, offset: Offset) {
+        canvas.save()
+        canvas.clipRRect(RRect(rect: Rect.fromOriginSize(offset, size), radius: radius))
+        super.paint(into: &canvas, offset: offset)
+        canvas.restore()
+    }
+}
+
+/// Paints its child with a matrix applied about its top-left corner (Flutter's RenderTransform).
+/// Hit tests use the inverse matrix. A matrix with no inverse hits nothing.
+public final class RenderTransform: RenderProxyBox {
+    /// The transform, applied to the child in the box's coordinates.
+    public var matrix: Matrix4 {
+        didSet {
+            if oldValue != matrix {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Creates a transform box with an optional child.
+    public init(matrix: Matrix4, child: RenderBox? = nil) {
+        self.matrix = matrix
+        super.init()
+        self.child = child
+    }
+
+    public override func paint(into canvas: inout Canvas, offset: Offset) {
+        canvas.save()
+        canvas.translate(offset)
+        canvas.transform(matrix)
+        super.paint(into: &canvas, offset: .zero)
+        canvas.restore()
+    }
+
+    public override func hitTest(_ result: inout HitTestResult, position: Offset) -> Bool {
+        guard let inverse = matrix.inverted() else { return false }
+        return super.hitTest(&result, position: inverse.transformPoint(position))
+    }
+}
+
+/// Fills its rectangle with `color` and strokes a border of `borderWidth` in `borderColor`, with rounded corners of
+/// `cornerRadius` (Flutter's BoxDecoration on a RenderDecoratedBox, M1 subset: solid color and border only).
+///
+/// Not yet: gradients, shadows and per-side borders.
+public final class RenderDecoratedBox: RenderProxyBox {
+    /// Fill color, or nil for none.
+    public var color: Color? {
+        didSet {
+            if oldValue != color {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Corner radius in logical points.
+    public var cornerRadius: Double {
+        didSet {
+            if oldValue != cornerRadius {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Border width in logical points. Zero draws no border.
+    public var borderWidth: Double {
+        didSet {
+            if oldValue != borderWidth {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Border color.
+    public var borderColor: Color {
+        didSet {
+            if oldValue != borderColor {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Creates a decorated box with an optional child.
+    public init(
+        color: Color? = nil,
+        cornerRadius: Double = 0,
+        borderWidth: Double = 0,
+        borderColor: Color = .black,
+        child: RenderBox? = nil
+    ) {
+        self.color = color
+        self.cornerRadius = cornerRadius
+        self.borderWidth = borderWidth
+        self.borderColor = borderColor
+        super.init()
+        self.child = child
+    }
+
+    public override func paint(into canvas: inout Canvas, offset: Offset) {
+        let rect = Rect.fromOriginSize(offset, size)
+        if let color {
+            if cornerRadius > 0 {
+                canvas.drawRRect(RRect(rect: rect, radius: cornerRadius), Paint(color: color))
+            } else {
+                canvas.drawRect(rect, Paint(color: color))
+            }
+        }
+        if borderWidth > 0 {
+            // The stroke is centered on its path, so the path is inset by half the width to stay inside the box.
+            let inset = borderWidth / 2
+            let path = rect.inflated(by: -inset)
+            canvas.drawRRect(
+                RRect(rect: path, radius: Swift.max(0, cornerRadius - inset)),
+                Paint(color: borderColor, style: .stroke, strokeWidth: borderWidth))
+        }
+        super.paint(into: &canvas, offset: offset)
+    }
+}
+
+/// Clips its child to `path`, given in the box's coordinates (Flutter's RenderClipPath). Hit tests are not clipped yet.
+public final class RenderClipPath: RenderProxyBox {
+    /// The clip path, relative to the box's top-left corner.
+    public var path: Path {
+        didSet {
+            if oldValue != path {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Creates a path clip with an optional child.
+    public init(path: Path, child: RenderBox? = nil) {
+        self.path = path
+        super.init()
+        self.child = child
+    }
+
+    public override func paint(into canvas: inout Canvas, offset: Offset) {
+        canvas.save()
+        canvas.translate(offset)
+        canvas.clipPath(path)
+        super.paint(into: &canvas, offset: .zero)
+        canvas.restore()
+    }
+}
+
+/// Filters what is already painted behind its child (Flutter's RenderBackdropFilter). The filter is recorded in the
+/// layer. Backends without backdrop support, such as Skia in M1, draw the child without the filter.
+public final class RenderBackdropFilter: RenderProxyBox {
+    /// The filter applied to the backdrop.
+    public var filter: ImageFilter {
+        didSet {
+            if oldValue != filter {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Creates a backdrop filter with an optional child.
+    public init(filter: ImageFilter, child: RenderBox? = nil) {
+        self.filter = filter
+        super.init()
+        self.child = child
+    }
+
+    public override func paint(into canvas: inout Canvas, offset: Offset) {
+        canvas.saveLayer(LayerEffects(backdropFilter: filter))
+        super.paint(into: &canvas, offset: offset)
+        canvas.restore()
+    }
+}

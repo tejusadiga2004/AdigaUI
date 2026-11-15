@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Debug Counter",
+            "target": "Counter",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug Counter"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Release Counter",
+            "target": "Counter",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release Counter"
+        }
+    ]
+}

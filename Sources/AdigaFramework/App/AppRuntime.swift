@@ -20,7 +20,7 @@ import AdigaRenderer
 ///
 /// Input: the runtime reads `host.inputEvents` in a main-actor task. `.resized` calls `resize`,
 /// `.pointer` calls `handlePointerEvent`, and `.key` is ignored for now. The task ends when the stream ends
-/// or when `stop()` is called. Pointer handlers are not yet dispatched; only the hit path is returned.
+/// or when `stop()` is called. Pointer-down events reach `RenderPointerListener`s in the hit path.
 ///
 /// Headless: `pumpFrame()` runs one frame synchronously, without waiting for vsync. Tests use it with
 /// `HeadlessPlatform`. Each pumped frame advances a fake frame clock by 16 ms.
@@ -32,7 +32,7 @@ import AdigaRenderer
 @MainActor
 public final class AppRuntime {
     /// The binding that holds the frame scheduler for this app.
-    public let binding: Binding
+    public let binding: AdigaBinding
     /// Rebuilds dirty elements in the build phase.
     public let buildOwner: BuildOwner
     /// Lays out and paints the render tree.
@@ -82,7 +82,7 @@ public final class AppRuntime {
     ) {
         let vsync = FrameVsync(forward: host.vsync)
         let runLoop = FrameRunLoop(forward: host.runLoop)
-        let binding = Binding(scheduler: FrameScheduler(vsync: vsync, runLoop: runLoop, clock: SystemClock()))
+        let binding = AdigaBinding(scheduler: FrameScheduler(vsync: vsync, runLoop: runLoop, clock: SystemClock()))
         self.binding = binding
         self.buildOwner = BuildOwner(scheduler: binding.scheduler)
         self.pipelineOwner = PipelineOwner()
@@ -161,11 +161,15 @@ public final class AppRuntime {
         return result
     }
 
-    /// Hit tests `event.position` and records the path in `lastPointerHit`. Handlers are not yet dispatched.
+    /// Hit tests `event.position`, records the path in `lastPointerHit`, and delivers the event to every
+    /// `RenderPointerListener` in the path, topmost first.
     @discardableResult
     public func handlePointerEvent(_ event: PointerEvent) -> HitTestResult {
         let result = hitTest(event.position)
         lastPointerHit = result
+        for entry in result.path {
+            (entry.target as? RenderPointerListener)?.handle(event)
+        }
         return result
     }
 

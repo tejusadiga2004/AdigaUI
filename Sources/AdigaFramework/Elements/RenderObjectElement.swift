@@ -35,6 +35,18 @@ open class RenderObjectElement: Element {
         renderObject = nil
     }
 
+    public override func performDeactivate() {
+        if let object = renderObject {
+            detachRenderObject(object)
+        }
+    }
+
+    public override func performActivate() {
+        if let object = renderObject {
+            attachRenderObject(object)
+        }
+    }
+
     public override func performSlotChanged() {
         guard let object = renderObject, let container = object.parent else { return }
         container.moveChild(object, to: slot ?? 0)

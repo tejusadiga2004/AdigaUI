@@ -9,14 +9,30 @@ import AdigaPlatform
 /// children. A parent that rebuilds a child updates it in place, which clears the child's dirty flag,
 /// so the child is not rebuilt a second time in the same frame.
 ///
-/// Not yet: `finalizeTree` and the inactive list (elements unmount immediately, Element.swift),
-/// build-scope profiling, and GlobalKey reparenting.
+/// Global keys: `element(for:)` finds the mounted or deactivated element that holds a global key. Deactivated
+/// elements wait in the inactive list until the end of the build scope. `finalizeTree()` unmounts the ones
+/// that were not reinserted.
+///
+/// Not yet: build-scope profiling.
 @MainActor
 public final class BuildOwner {
+    private struct WeakElement {
+        weak var element: Element?
+    }
+
     private let scheduler: FrameScheduler
     /// Dirty elements grouped by depth. The shallowest group is found without scanning every element.
     private var dirtyByDepth: [Int: DirtyQueue] = [:]
     private var rebuilding: Element?
+    /// Elements with a global key that are mounted and active, by key.
+    private var globalElements: [Key: WeakElement] = [:]
+    /// Deactivated elements with a global key, waiting for reinsertion in this build scope.
+    private var inactive: [Key: Element] = [:]
+
+    /// The active element that holds the global key `key`, or `nil`.
+    public func element(for key: Key) -> Element? {
+        globalElements[key]?.element
+    }
 
     /// Creates an owner that builds during the persistent phase of `scheduler`'s frames.
     public init(scheduler: FrameScheduler) {
@@ -52,6 +68,44 @@ public final class BuildOwner {
             next.rebuild()
             rebuilding = nil
         }
+        finalizeTree()
+    }
+
+    /// Unmounts every deactivated element that was not reinserted during the build scope.
+    func finalizeTree() {
+        let stale = Array(inactive.values)
+        inactive.removeAll()
+        for element in stale {
+            element.unmount()
+        }
+    }
+
+    /// Records an active element with a global key.
+    func register(_ element: Element, key: Key) {
+        globalElements[key] = WeakElement(element: element)
+    }
+
+    /// Forgets `element` if it is still the registered holder of `key`.
+    func unregister(_ element: Element, key: Key) {
+        if globalElements[key]?.element === element {
+            globalElements[key] = nil
+        }
+    }
+
+    /// Moves `element` to the inactive list. An older inactive element with the same key is unmounted.
+    func deactivate(_ element: Element, key: Key) {
+        if let previous = inactive[key], previous !== element {
+            previous.unmount()
+        }
+        inactive[key] = element
+        element.deactivate()
+    }
+
+    /// Removes and returns the inactive element for `key` when `widget` can update it. Otherwise `nil`.
+    func takeInactive(key: Key, matching widget: any Widget) -> Element? {
+        guard let element = inactive[key], canUpdate(element.widget, widget) else { return nil }
+        inactive[key] = nil
+        return element
     }
 
     /// Removes and returns the shallowest live dirty element, or `nil` when none remain.

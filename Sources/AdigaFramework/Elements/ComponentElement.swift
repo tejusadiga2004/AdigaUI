@@ -19,6 +19,7 @@ open class ComponentElement: Element {
 
     public override func performMount() {
         dynamicProperties.adopt(widget, owner: self)
+        (widget as? any ComponentWidget)?.initState(context: self)
         performRebuild()
     }
 
@@ -46,6 +47,7 @@ open class ComponentElement: Element {
     }
 
     public override func performUnmount() {
+        (widget as? any ComponentWidget)?.dispose(context: self)
         dynamicProperties.release()
         child = nil
     }
