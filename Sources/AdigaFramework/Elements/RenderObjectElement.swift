@@ -110,22 +110,7 @@ open class MultiChildRenderObjectElement: RenderObjectElement {
         for child in children {
             collectRenderObjects(child, into: &desired)
         }
-        // Read the container's children once. Each move or insert below is mirrored in `current`, so the loop
-        // does not walk the container again for every child.
-        var current: [RenderObject] = []
-        container.visitChildren { current.append($0) }
-        for (index, object) in desired.enumerated() {
-            if index < current.count, current[index] === object {
-                continue
-            }
-            if let from = current.firstIndex(where: { $0 === object }) {
-                current.remove(at: from)
-                container.moveChild(object, to: index)
-            } else {
-                container.insertChild(object, at: index)
-            }
-            current.insert(object, at: Swift.min(index, current.count))
-        }
+        container.reorderChildren(desired)
     }
 
     /// Appends the topmost render objects under `element`, skipping through non-render elements.

@@ -108,6 +108,37 @@ public final class RenderFlex: RenderBox {
         markNeedsLayout()
     }
 
+    /// Puts `children` in `ordered` order in one pass. Objects that are not children yet are adopted, and children
+    /// missing from `ordered` are dropped. Costs O(n), unlike the per-child moves of the generic default.
+    public override func reorderChildren(_ ordered: [RenderObject]) {
+        var boxes: [RenderBox] = []
+        boxes.reserveCapacity(ordered.count)
+        for object in ordered {
+            guard let box = object as? RenderBox else {
+                preconditionFailure("RenderFlex accepts only RenderBox children, got \(type(of: object))")
+            }
+            boxes.append(box)
+        }
+        let wanted = Set(boxes.map { ObjectIdentifier($0) })
+        precondition(wanted.count == boxes.count, "RenderFlex.reorderChildren received the same child twice")
+        if boxes.count == children.count, zip(boxes, children).allSatisfy({ $0 === $1 }) {
+            return
+        }
+        let current = Set(children.map { ObjectIdentifier($0) })
+        for box in boxes where !current.contains(ObjectIdentifier(box)) {
+            if let previous = box.parent, previous !== self {
+                previous.removeChild(box)
+            }
+            adoptChild(box)
+        }
+        for old in children where !wanted.contains(ObjectIdentifier(old)) {
+            dropChild(old)
+        }
+        children = boxes
+        markNeedsLayout()
+        markNeedsPaint()
+    }
+
     /// Moves an existing child to `index` in `children` (clamped).
     public override func moveChild(_ child: RenderObject, to index: Int) {
         guard let current = children.firstIndex(where: { $0 === child }) else { return }

@@ -198,6 +198,22 @@ func coreFrame(_ root: RenderBox, _ constraints: BoxConstraints) -> (PipelineOwn
         #expect(column.direction == .vertical)
     }
 
+    @Test func reorderChildrenPutsFlexChildrenInOrderAndDropsOmittedOnes() throws {
+        let flex = RenderFlex(direction: .horizontal)
+        let a = RenderTestBox(width: 10, height: 10)
+        let b = RenderTestBox(width: 10, height: 10)
+        let c = RenderTestBox(width: 10, height: 10)
+        flex.setChildren([a, b, c])
+
+        flex.reorderChildren([c, a, b])
+        #expect(flex.children.map { ObjectIdentifier($0) } == [c, a, b].map { ObjectIdentifier($0) })
+
+        // A child missing from the ordered list is dropped; the rest keep their order.
+        flex.reorderChildren([b, c])
+        #expect(flex.children.map { ObjectIdentifier($0) } == [b, c].map { ObjectIdentifier($0) })
+        #expect(a.parent == nil)
+    }
+
     @Test func flexWidgetUpdatesDirection() throws {
         let root = mountRoot(Flex(direction: .horizontal))
         let flex = try #require(coreRenderObject(of: root) as? RenderFlex)

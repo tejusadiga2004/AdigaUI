@@ -117,6 +117,27 @@ open class RenderObject {
         markNeedsPaint()
     }
 
+    /// Puts the children in `ordered` order. An object that is not a child yet is inserted at its position, and a
+    /// child missing from `ordered` is left alone (the element layer removes children on unmount).
+    /// This default uses `insertChild` and `moveChild` for each out-of-place child, so it costs O(n) per move. A
+    /// container with its own storage overrides it to reorder in one pass.
+    open func reorderChildren(_ ordered: [RenderObject]) {
+        var current: [RenderObject] = []
+        visitChildren { current.append($0) }
+        for (index, object) in ordered.enumerated() {
+            if index < current.count, current[index] === object {
+                continue
+            }
+            if let from = current.firstIndex(where: { $0 === object }) {
+                current.remove(at: from)
+                moveChild(object, to: index)
+            } else {
+                insertChild(object, at: index)
+            }
+            current.insert(object, at: Swift.min(index, current.count))
+        }
+    }
+
     /// Lets the parent set up `child.parentData` before adoption. Containers override this.
     open func setupParentData(_ child: RenderObject) {}
 
