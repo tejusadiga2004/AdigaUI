@@ -29,10 +29,13 @@ necessarily inherit the coordinator's skill or conversation.
 ```text
 Perform one read-only local code review for <level title>, report key <key>.
 Repository: <absolute root>. Pinned snapshot: <complete snapshot JSON>.
-Review the FULL diff from <merge_base SHA> to <head SHA>:
-git diff --no-ext-diff --no-textconv <merge_base SHA> <head SHA>
-Read relevant files, callers, tests and patterns at the pinned HEAD.
-Use git show <head SHA>:<repository-relative-path> when revision identity matters.
+Review target: <snapshot.tree for working-tree mode; snapshot.head otherwise>.
+Review the FULL diff from <merge_base SHA> to <review_target>:
+git diff --no-ext-diff --no-textconv <merge_base SHA> <review_target>
+Read relevant files, callers, tests and patterns at that pinned revision.
+Use git show <review_target>:<repository-relative-path>, not mutable live files.
+In working-tree mode the starting HEAD does not contain the reviewed changes.
+Explicitly included/excluded new files: <snapshot selection lists, if any>.
 
 Review criteria and severity policy: <criteria.md absolute path or full contents>.
 Report schema: <report-format.md absolute path or relevant contents>.
@@ -70,6 +73,10 @@ and evidence centrally. Read-only inspection may overlap checks that merely
 produce ignored build artifacts, but do not overlap with generators or checks
 that modify reviewed source/configuration. Such commands need separate handling;
 never restore or discard developer changes to hide a dirty tree.
+For working-tree reviews, use the isolated `export` directory under
+`working-tree.md` for checks, not the mutable developer checkout. Missing Git
+metadata, ignored files, or dependencies are limitations, not permission to
+claim live-tree results as snapshot evidence.
 
 Independent checks may overlap only when they do not conflict on output paths,
 caches, ports, services, databases, resource limits, or other shared state.

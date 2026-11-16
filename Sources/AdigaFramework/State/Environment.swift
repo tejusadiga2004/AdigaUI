@@ -22,7 +22,9 @@ public struct EnvironmentValues: Hashable {
     }
 }
 
-/// Makes `values` available to its subtree (Flutter's InheritedWidget for environment data).
+/// Makes `values` available to its subtree (Flutter's InheritedWidget for environment data). The scope replaces the whole
+/// value set for its subtree: a nested scope does not inherit the keys that it does not set. Set every key the subtree
+/// needs in the nested scope, or pass the outer values through.
 /// Descendants read a value with `@Environment(\.keyPath)`. A changed set rebuilds them.
 public struct EnvironmentScope: InheritedWidget {
     /// Identity among siblings.

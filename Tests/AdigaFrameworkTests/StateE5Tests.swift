@@ -190,6 +190,19 @@ private struct AccentReader: ComponentWidget {
         #expect(reader.accent == Color.black)
     }
 
+    @Test func nestedEnvironmentScopeReplacesTheOuterValues() {
+        let probe = Probe()
+        var outer = EnvironmentValues()
+        outer.accent = red
+        let root = EnvironmentScope(
+            values: outer,
+            child: EnvironmentScope(values: EnvironmentValues(), child: AccentReader(probe: probe))
+        ).createElement()
+        root.mount(parent: nil, slot: nil, owner: makeOwner())
+        // The inner scope sets no accent, so the reader gets the key default and not the outer red.
+        #expect(probe.seenAccent == Color.black)
+    }
+
     @Test func changedEnvironmentValueRebuildsReaders() {
         let probe = Probe()
         var first = EnvironmentValues()

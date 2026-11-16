@@ -54,6 +54,34 @@ private struct Passthrough: ProxyWidget {
     var child: (any Widget)?
 }
 
+/// A keyed component whose build returns its child, so the child is its only element child.
+@MainActor
+private struct Holder: ComponentWidget {
+    var key: Key? = nil
+    var child: any Widget
+
+    func build(context: any BuildContext) -> any Widget {
+        child
+    }
+}
+
+/// Chooses between a keyed leaf and a sized box. Flipping it changes the child on the next rebuild.
+@MainActor
+private final class LeafSwitch {
+    var showsLeaf = false
+}
+
+@MainActor
+private struct LeafOrBox: ComponentWidget {
+    var key: Key? = nil
+    let probe: LeafSwitch
+    let leafKey: Key
+
+    func build(context: any BuildContext) -> any Widget {
+        probe.showsLeaf ? LeafWidget(key: leafKey, tag: 1) : SizedBox(width: 1, height: 1)
+    }
+}
+
 /// A keyed component whose child is a single render leaf. Used to test moves of non-render elements.
 @MainActor
 private struct KeyedWrapper: ComponentWidget {
@@ -244,6 +272,239 @@ private struct KeyedWrapper: ComponentWidget {
         #expect(leaf.mounted)
         #expect(!leaf.deactivated)
         #expect(owner.element(for: key) === leaf)
+    }
+
+    @Test func globalKeyStolenFromAProxyParentKeepsItsElement() {
+        let owner = makeOwner()
+        let key = Key.global()
+        let root = RowWidget(children: [
+            Passthrough(child: LeafWidget(key: key, tag: 1)),
+            RowWidget(children: []),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = (children(root)[0] as? ProxyElement)?.child
+
+        root.update(
+            RowWidget(children: [
+                RowWidget(children: [LeafWidget(key: key, tag: 1)]),
+                Passthrough(child: nil),
+            ]))
+        owner.buildScope()
+
+        #expect(leaf != nil)
+        #expect(children(children(root)[0]).first === leaf)
+        #expect(leaf?.mounted == true)
+        #expect(leaf?.deactivated == false)
+        #expect(owner.element(for: key) === leaf)
+    }
+
+    @Test func globalKeyStolenFromAComponentParentKeepsItsElement() {
+        let owner = makeOwner()
+        let key = Key.global()
+        let root = RowWidget(children: [
+            Holder(child: LeafWidget(key: key, tag: 1)),
+            RowWidget(children: []),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = (children(root)[0] as? ComponentElement)?.child
+
+        root.update(
+            RowWidget(children: [
+                RowWidget(children: [LeafWidget(key: key, tag: 1)]),
+                Holder(child: SizedBox(width: 1, height: 1)),
+            ]))
+        owner.buildScope()
+
+        #expect(leaf != nil)
+        #expect(children(children(root)[0]).first === leaf)
+        #expect(leaf?.mounted == true)
+        #expect(leaf?.deactivated == false)
+        #expect(owner.element(for: key) === leaf)
+    }
+
+    @Test func globalKeyStolenFromASingleChildParentKeepsItsElement() {
+        let owner = makeOwner()
+        let key = Key.global()
+        let root = RowWidget(children: [
+            SizedBox(width: 10, height: 10, child: LeafWidget(key: key, tag: 1)),
+            RowWidget(children: []),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = (children(root)[0] as? SingleChildRenderObjectElement)?.child
+
+        root.update(
+            RowWidget(children: [
+                RowWidget(children: [LeafWidget(key: key, tag: 1)]),
+                SizedBox(width: 10, height: 10),
+            ]))
+        owner.buildScope()
+
+        #expect(leaf != nil)
+        #expect(children(children(root)[0]).first === leaf)
+        #expect(leaf?.mounted == true)
+        #expect(leaf?.deactivated == false)
+        #expect(owner.element(for: key) === leaf)
+    }
+
+    @Test func globalKeyStolenFromALayoutBuilderParentKeepsItsElement() {
+        let owner = makeOwner()
+        let key = Key.global()
+        let root = RowWidget(children: [
+            LayoutBuilder { _, _ in LeafWidget(key: key, tag: 1) },
+            RowWidget(children: []),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let builder = children(root)[0]
+        guard let box = (builder as? RenderObjectElement)?.renderObject as? RenderLayoutBuilder else {
+            Issue.record("root must be a RenderLayoutBuilder")
+            return
+        }
+        // The builder only builds its child after it is laid out with constraints.
+        box.layout(.tight(Size(width: 100, height: 50)))
+        owner.buildScope()
+        var leaf: Element?
+        builder.visitChildren { leaf = $0 }
+        #expect(leaf != nil)
+
+        root.update(
+            RowWidget(children: [
+                RowWidget(children: [LeafWidget(key: key, tag: 1)]),
+                RowWidget(children: []),
+            ]))
+        owner.buildScope()
+
+        #expect(children(children(root)[0]).first === leaf)
+        #expect(leaf?.mounted == true)
+        #expect(leaf?.deactivated == false)
+        #expect(owner.element(for: key) === leaf)
+    }
+
+    @Test func reactivatedRenderObjectTakesItsPositionAmongSiblings() {
+        let owner = makeOwner()
+        let leafKey = Key.global()
+        let first = LeafSwitch()
+        first.showsLeaf = true
+        let second = LeafSwitch()
+        let root = RowWidget(children: [
+            LeafWidget(tag: 9),
+            LeafOrBox(probe: first, leafKey: leafKey),
+            LeafOrBox(probe: second, leafKey: leafKey),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let firstComponent = children(root)[1]
+        let secondComponent = children(root)[2]
+        let leafObject = testRenderObject(of: (firstComponent as? ComponentElement)?.child)
+
+        // The first component drops the leaf and the second takes it. Only the two components rebuild.
+        first.showsLeaf = false
+        second.showsLeaf = true
+        firstComponent.markNeedsBuild()
+        secondComponent.markNeedsBuild()
+        owner.buildScope()
+
+        let order = (root as? RenderObjectElement)?.renderObject?.renderChildren ?? []
+        let firstChild = (firstComponent as? ComponentElement)?.child as? RenderObjectElement
+        #expect(order.count == 3)
+        #expect(order.first === testRenderObject(of: children(root)[0]))
+        #expect(order.count == 3 && order[1] === firstChild?.renderObject)
+        #expect(order.count == 3 && order[2] === leafObject)
+    }
+
+    @Test func reactivatedRenderObjectCountsRenderSiblingsNotElementSiblings() {
+        let owner = makeOwner()
+        let leafKey = Key.global()
+        let first = LeafSwitch()
+        first.showsLeaf = true
+        let second = LeafSwitch()
+        // The first child produces no render object, so element positions and render positions differ.
+        let root = RowWidget(children: [
+            Passthrough(child: nil),
+            LeafOrBox(probe: first, leafKey: leafKey),
+            LeafOrBox(probe: second, leafKey: leafKey),
+            LeafWidget(tag: 9),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let firstComponent = children(root)[1]
+        let secondComponent = children(root)[2]
+        let leafObject = testRenderObject(of: (firstComponent as? ComponentElement)?.child)
+        let trailing = testRenderObject(of: children(root)[3])
+
+        first.showsLeaf = false
+        second.showsLeaf = true
+        firstComponent.markNeedsBuild()
+        secondComponent.markNeedsBuild()
+        owner.buildScope()
+
+        // The leaf goes between the first component's box and the trailing sibling. Its element position (2) would put
+        // it after the trailing sibling, so only the render position (1) gives this order.
+        let order = (root as? RenderObjectElement)?.renderObject?.renderChildren ?? []
+        let firstChild = (firstComponent as? ComponentElement)?.child as? RenderObjectElement
+        #expect(order.count == 3)
+        #expect(order.count == 3 && order[0] === firstChild?.renderObject)
+        #expect(order.count == 3 && order[1] === leafObject)
+        #expect(order.count == 3 && order[2] === trailing)
+    }
+
+    @Test func reactivatedRenderObjectUnderAPassthroughCountsEarlierRenderSiblings() {
+        let owner = makeOwner()
+        let leafKey = Key.global()
+        let first = LeafSwitch()
+        first.showsLeaf = true
+        let second = LeafSwitch()
+        // Regression guard for the nil-slot path, not for the slot change. Each Passthrough passes no slot down, so the
+        // leaf finds its index by walking up to the row, and that walk already counts render objects before and after
+        // the fix. The case that fails before the fix is reactivatedRenderObjectCountsRenderSiblingsNotElementSiblings.
+        let root = RowWidget(children: [
+            Passthrough(child: nil),
+            LeafWidget(tag: 9),
+            Passthrough(child: LeafOrBox(probe: first, leafKey: leafKey)),
+            Passthrough(child: LeafOrBox(probe: second, leafKey: leafKey)),
+            LeafWidget(tag: 8),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let nine = testRenderObject(of: children(root)[1])
+        let firstComponent = (children(root)[2] as? ProxyElement)?.child
+        let secondComponent = (children(root)[3] as? ProxyElement)?.child
+        let leafObject = testRenderObject(of: (firstComponent as? ComponentElement)?.child)
+        let trailing = testRenderObject(of: children(root)[4])
+
+        first.showsLeaf = false
+        second.showsLeaf = true
+        firstComponent?.markNeedsBuild()
+        secondComponent?.markNeedsBuild()
+        owner.buildScope()
+
+        let order = (root as? RenderObjectElement)?.renderObject?.renderChildren ?? []
+        let firstBox = (firstComponent as? ComponentElement)?.child as? RenderObjectElement
+        #expect(order.count == 4)
+        #expect(order.count == 4 && order[0] === nine)
+        #expect(order.count == 4 && order[1] === firstBox?.renderObject)
+        #expect(order.count == 4 && order[2] === leafObject)
+        #expect(order.count == 4 && order[3] === trailing)
+    }
+
+    @Test func leafMovedIntoANewWrapperAheadOfItsSiblingsKeepsRenderOrder() {
+        let owner = makeOwner()
+        let key = Key.global()
+        let root = RowWidget(children: [
+            LeafWidget(tag: 9),
+            LeafWidget(key: key, tag: 1),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = children(root)[1]
+
+        // The new wrapper is not yet listed in the row while its child takes the leaf, so the index falls back to the start.
+        root.update(
+            RowWidget(children: [
+                Passthrough(child: LeafWidget(key: key, tag: 1)),
+                LeafWidget(tag: 9),
+            ]))
+        owner.buildScope()
+
+        let order = (root as? RenderObjectElement)?.renderObject?.renderChildren ?? []
+        #expect(order.count == 2)
+        #expect(order.count == 2 && order[0] === testRenderObject(of: leaf))
+        #expect(order.count == 2 && order[1] === testRenderObject(of: children(root)[1]))
     }
 
     @Test func ordinaryElementIsUnmountedImmediately() {

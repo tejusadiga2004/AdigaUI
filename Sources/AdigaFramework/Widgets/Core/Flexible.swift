@@ -24,6 +24,11 @@ public struct Flexible: ParentDataWidget {
         guard let box = renderObject as? RenderBox, let container = box.parent as? RenderFlex else { return }
         container.setFlex(flex, fit: fit, for: box)
     }
+
+    public func hasSameParentData(as other: any ParentDataWidget) -> Bool {
+        guard let other = other as? Flexible else { return false }
+        return other.flex == flex && other.fit == fit
+    }
 }
 
 /// A `Flexible` child that must fill its share of the free space (Flutter's Expanded).
@@ -48,6 +53,11 @@ public struct Expanded: ParentDataWidget {
         guard let box = renderObject as? RenderBox, let container = box.parent as? RenderFlex else { return }
         container.setFlex(flex, fit: .tight, for: box)
     }
+
+    public func hasSameParentData(as other: any ParentDataWidget) -> Bool {
+        guard let other = other as? Expanded else { return false }
+        return other.flex == flex
+    }
 }
 
 /// An empty flexible space that takes its share of the free main-axis space (Flutter's Spacer).
@@ -71,5 +81,10 @@ public struct Spacer: ParentDataWidget {
     public func applyParentData(_ renderObject: RenderObject) {
         guard let box = renderObject as? RenderBox, let container = box.parent as? RenderFlex else { return }
         container.setFlex(flex, fit: .tight, for: box)
+    }
+
+    public func hasSameParentData(as other: any ParentDataWidget) -> Bool {
+        guard let other = other as? Spacer else { return false }
+        return other.flex == flex
     }
 }

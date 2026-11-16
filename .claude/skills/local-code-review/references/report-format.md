@@ -9,9 +9,12 @@ writer of shared history; reviewers must not run `record` independently.
 
 ```bash
 python3 <skill-directory>/scripts/review.py snapshot --base origin/main
+python3 <skill-directory>/scripts/review.py snapshot --base origin/main --working-tree --include-untracked src/new_file.py
+python3 <skill-directory>/scripts/review.py export --input /absolute/temp/snapshot-output.json
 python3 <skill-directory>/scripts/review.py record --input /absolute/temp/report.json
 python3 <skill-directory>/scripts/review.py summary
 python3 <skill-directory>/scripts/review.py stop --reason "Developer chose to stop"
+python3 <skill-directory>/scripts/review.py bind
 ```
 
 `snapshot` returns `snapshot` and `previous`. Copy the former unchanged into the
@@ -106,6 +109,45 @@ The diagram above is a format illustration, not a claim about the example
 finding. Actual diagrams must match the inspected code, including any defect
 still present; never draw a suggested fix as if it were implemented.
 
+## Working-tree snapshots and commit binding
+
+The report structure is the same in both modes. `snapshot --working-tree`
+returns these additional fields inside the snapshot:
+
+```json
+{
+  "mode": "working-tree",
+  "tree": "<immutable Git tree SHA>",
+  "included_untracked": ["src/new_file.py"],
+  "excluded_untracked": ["notes.txt"]
+}
+```
+
+Copy the entire returned snapshot unchanged, including the usual fields from
+the committed example. `head` is the starting commit; `tree` is the actual
+reviewed code. Review `merge_base..tree` and read sources from `tree:path`.
+Track all prior findings and review rounds regardless of mode.
+
+The helper takes the latest on-disk tracked versions, includes staged new files
+and selected new files, and preserves the developer's real index. New untracked
+files need repeated exact `--include-untracked` options; directories/globs and
+ignored new files are rejected. The selection lists are part of snapshot
+identity. Unselected file contents are outside review scope.
+
+`export` accepts the full snapshot-command output or a report JSON with a
+`snapshot` field. It returns an isolated temporary directory for checks and
+does not create commits or switch/register branches/worktrees. See
+`working-tree.md` for validation isolation, limitations, and cleanup.
+
+After the developer commits, `bind` checks the entire committed tree matches
+the review tree and verifies unchanged branch/base/policy and descendant
+history. It adds `binding.snapshot` (the committed snapshot) and
+`binding.bound_at` to the latest stored round. These fields are generated only
+by the helper, not supplied in a model report. Binding preserves the original
+snapshot and result and does not add a review run. A mismatch requires review.
+Unbound working-tree rounds cannot be published, even with an unfinished-review
+override. Once bound, later commits invalidate the binding.
+
 ## Diagram data
 
 New reports require `visualization` with a nonempty `decision` explaining change
@@ -116,7 +158,8 @@ entries. For an unhelpful diagram, use e.g.
 Each diagram needs `type` (`sequence`, `flowchart`, `class`, or `component`),
 nonempty `title` and `description`, plain `mermaid` source without Markdown
 fences, and nonempty `sources` containing repository-relative `file` and positive
-`line` references at the pinned HEAD. Source files must exist at that commit.
+`line` references at the pinned review target (tree in working-tree mode,
+HEAD otherwise). Source files must exist at that revision.
 Use `sequenceDiagram`, `classDiagram`, or `flowchart TD/LR/TB/BT/RL` as appropriate.
 Component diagrams are flowcharts with subgraph boundaries. Keep at most 80 lines
 and 8000 characters per diagram. Fences, directives, HTML, and links are rejected;
@@ -188,8 +231,9 @@ parallel reviewers and unrecorded attempts are not separate runs.
 It labels stale HEAD/base/criteria explicitly. A PR comment uses that same summary.
 Between the all-runs overview and round details, `summary` renders only the latest
 fresh round's diagrams, selection explanation, source references, and reviewed
-commit. Older diagram decisions/sources remain in local JSON, not repeated in
-the PR. If the latest round selects none, older diagrams stay hidden. Stale
+commit or reviewed tree plus eventual bound commit. Older diagram decisions and
+sources remain in local JSON, not repeated in the PR. If the latest round
+selects none, older diagrams stay hidden. Stale
 reviews display an omission warning instead of diagrams.
 
 For a stopped/unfinished review, PR creation requires the developer's explicit

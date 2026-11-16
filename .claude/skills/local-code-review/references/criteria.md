@@ -8,6 +8,9 @@ assistant as described in `parallel-review.md`; present results in level order.
 The coordinator also records the adaptive diagram decision under `diagrams.md`,
 based on change nature and meaningful code volume. Diagrams are explanatory,
 not replacements for any review criterion or verification evidence.
+Both committed and pre-commit reviews must cover the same criteria and gates.
+Pre-commit mode uses a pinned Git tree and requires exact content-to-commit
+binding before PR publication; follow `working-tree.md`.
 Each criterion needs `reviewed`, `not_applicable`, or `incomplete`
 plus concrete evidence or a reason. A genuinely irrelevant criterion may be not
 applicable; an entire level cannot be skipped. Missing context or important

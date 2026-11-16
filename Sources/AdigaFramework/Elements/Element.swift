@@ -70,6 +70,7 @@ open class Element: BuildContext {
         if !(self is RenderObjectElement) {
             forEachTopmostRenderElement { $0.performActivate() }
         }
+        reapplyParentDataAbove()
     }
 
     /// Takes this element out of the tree and keeps it in the build owner's inactive list. Its subtree's global

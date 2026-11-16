@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -70,9 +71,9 @@ class ReviewError(Exception):
     pass
 
 
-def run(args, cwd=None, input_text=None):
+def run(args, cwd=None, input_text=None, env=None):
     result = subprocess.run(
-        args, cwd=cwd, input=input_text, text=True, capture_output=True, check=False
+        args, cwd=cwd, input=input_text, env=env, text=True, capture_output=True, check=False
     )
     if result.returncode:
         raise ReviewError(
@@ -118,8 +119,13 @@ class Repository:
         self.path = self.store / (branch_key + ".json")
         self.marker = "<!-- local-review:{} -->".format(branch_key)
 
-    def git(self, *args):
-        return run(["git", *args], cwd=self.root)
+    def git(self, *args, env=None):
+        git_env = dict(os.environ if env is None else env, GIT_OPTIONAL_LOCKS="0")
+        return run(["git", *args], cwd=self.root, env=git_env)
+
+    def git_path(self, name):
+        path = Path(self.git("rev-parse", "--git-path", name))
+        return path if path.is_absolute() else self.root / path
 
     def history(self):
         if not self.path.exists():
@@ -172,8 +178,62 @@ class Repository:
             if os.path.exists(name):
                 os.unlink(name)
 
-    def snapshot(self, base, previous_round):
-        self.clean()
+    @contextmanager
+    def temporary_index(self):
+        self.store.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="index-", dir=self.store) as directory:
+            path = Path(directory) / "index"
+            original = self.git_path("index")
+            if original.exists():
+                shutil.copyfile(original, path)
+            env = dict(os.environ, GIT_INDEX_FILE=str(path), GIT_LITERAL_PATHSPECS="1")
+            yield env
+
+    def working_tree(self, include_untracked):
+        if self.git("ls-files", "--unmerged"):
+            raise ReviewError("Resolve index conflicts before a working-tree review")
+        if self.git("rev-parse", "--shared-index-path"):
+            raise ReviewError("Split indexes are not supported in working-tree mode; use committed review")
+        entries = self.git("ls-files", "-v", "-z").split("\0")
+        if any(entry and (entry[0] == "S" or entry[0].islower()) for entry in entries):
+            raise ReviewError("Working-tree mode cannot review skip-worktree or assume-unchanged files")
+        staged = self.git("ls-files", "--stage", "-z").split("\0")
+        if any(entry.startswith("160000 ") for entry in staged):
+            raise ReviewError("Submodules are not supported in working-tree mode; use committed review")
+        untracked = set(filter(None, self.git(
+            "ls-files", "--others", "--exclude-standard", "-z"
+        ).split("\0")))
+        tracked = set(filter(None, self.git("ls-files", "--cached", "-z").split("\0")))
+        selected = sorted(set(include_untracked))
+        for name in selected:
+            path = PurePosixPath(name)
+            if (path.is_absolute() or ".." in path.parts or "\\" in name
+                    or any(ord(char) < 32 for char in name)
+                    or name not in untracked | tracked):
+                raise ReviewError("Select an existing, nonignored repository-relative file: " + name)
+        index = self.git_path("index")
+        before = index.read_bytes() if index.exists() else None
+        with self.temporary_index() as env:
+            if before is None:
+                self.git("read-tree", "--empty", env=env)
+            # Only the private index is updated. Latest on-disk tracked content wins.
+            if tracked:
+                self.git("-c", "core.splitIndex=false", "-c", "core.fsmonitor=false",
+                         "add", "-u", "--", ".", env=env)
+            if selected:
+                self.git("-c", "core.splitIndex=false", "-c", "core.fsmonitor=false",
+                         "add", "--", *selected, env=env)
+            tree = self.git("write-tree", env=env)
+        after = index.read_bytes() if index.exists() else None
+        if before != after:
+            raise ReviewError("The developer index changed during snapshot capture; retry")
+        return tree, selected, sorted(untracked - set(selected))
+
+    def snapshot(self, base, previous_round, working_tree=False, include_untracked=None):
+        if include_untracked and not working_tree:
+            raise ReviewError("--include-untracked requires --working-tree")
+        if not working_tree:
+            self.clean()
         if self.git("symbolic-ref", "--quiet", "--short", "HEAD") != self.branch:
             raise ReviewError("Branch changed during the operation; retry on the intended branch")
         if not base.endswith("/main"):
@@ -182,7 +242,14 @@ class Repository:
         head = self.git("rev-parse", "--verify", "HEAD^{commit}")
         base_tip = self.git("rev-parse", "--verify", "refs/remotes/" + base + "^{commit}")
         merge_base = self.git("merge-base", head, base_tip)
-        if head == merge_base:
+        tree = None
+        if working_tree:
+            tree, selected, excluded = self.working_tree(include_untracked or [])
+            if (tree, selected, excluded) != self.working_tree(include_untracked or []):
+                raise ReviewError("Working-tree content changed during snapshot capture; retry")
+        if head == merge_base and (
+            not working_tree or tree == self.git("rev-parse", head + "^{tree}")
+        ):
             raise ReviewError("No feature commits to review against this base")
         digest = hashlib.sha256()
         for path, required in [
@@ -194,7 +261,7 @@ class Repository:
             payload = path.read_bytes() if required or path.exists() else b""
             digest.update(len(payload).to_bytes(8, "big"))
             digest.update(payload)
-        return {
+        snapshot = {
             "branch": self.branch,
             "head": head,
             "base_ref": base,
@@ -203,16 +270,88 @@ class Repository:
             "criteria_digest": digest.hexdigest(),
             "previous_round": previous_round,
         }
+        if working_tree:
+            if (self.git("rev-parse", "HEAD") != head
+                    or self.git("symbolic-ref", "--quiet", "--short", "HEAD") != self.branch):
+                raise ReviewError("HEAD or branch changed during snapshot capture; retry")
+            snapshot.update(
+                mode="working-tree", tree=tree, included_untracked=selected,
+                excluded_untracked=excluded,
+            )
+            # Keep snapshot objects reachable without creating commits or changing HEAD.
+            self.git("update-ref", "refs/local-review/{}/{}".format(self.path.stem, tree), tree)
+        return snapshot
 
-    def require_fresh(self, rounds):
+    def snapshot_like(self, reviewed, previous_round):
+        mode = reviewed.get("mode", "committed")
+        if mode not in {"committed", "working-tree"}:
+            raise ReviewError("Unknown snapshot mode")
+        return self.snapshot(
+            reviewed["base_ref"], previous_round, working_tree=mode == "working-tree",
+            include_untracked=reviewed.get("included_untracked", []),
+        )
+
+    def require_fresh(self, rounds, require_committed=False):
         if not rounds:
             raise ReviewError("No local review exists; run local-code-review first")
-        reviewed = rounds[-1]["snapshot"]
-        actual = self.snapshot(reviewed["base_ref"], len(rounds) - 1)
-        if actual != reviewed:
+        latest = rounds[-1]
+        reviewed = latest["snapshot"]
+        binding = latest.get("binding")
+        if reviewed.get("mode") == "working-tree" and not binding and require_committed:
+            raise ReviewError("Working-tree review is not bound to a commit; commit the reviewed content and run bind")
+        expected = binding["snapshot"] if binding else reviewed
+        actual = self.snapshot_like(expected, len(rounds) - 1)
+        if actual != expected:
             raise ReviewError("Review is stale: HEAD, branch, base, or criteria changed; review again")
-        validate_report(rounds[-1], None)
+        if binding:
+            self.validate_binding(reviewed, actual)
+        validate_report(latest, None)
         return actual
+
+    def validate_binding(self, reviewed, committed):
+        if reviewed.get("mode") != "working-tree" or committed.get("mode", "committed") != "committed":
+            raise ReviewError("Only a working-tree review can be bound to a committed snapshot")
+        if any(reviewed[key] != committed[key] for key in (
+            "branch", "base_ref", "base_tip", "merge_base", "criteria_digest", "previous_round"
+        )):
+            raise ReviewError("Review is stale: branch, base, or criteria changed; review again")
+        if self.git("rev-parse", committed["head"] + "^{tree}") != reviewed["tree"]:
+            raise ReviewError("Committed content differs from the reviewed tree; review again")
+        if self.git("merge-base", reviewed["head"], committed["head"]) != reviewed["head"]:
+            raise ReviewError("Commit history was rewritten after review; review again")
+
+    def bind(self):
+        rounds = self.history()
+        if not rounds or rounds[-1]["snapshot"].get("mode") != "working-tree":
+            raise ReviewError("The latest round must be a working-tree review to bind")
+        if rounds[-1].get("binding"):
+            self.require_fresh(rounds, require_committed=True)
+            return rounds[-1]["binding"]
+        reviewed = rounds[-1]["snapshot"]
+        committed = self.snapshot(reviewed["base_ref"], len(rounds) - 1)
+        self.validate_binding(reviewed, committed)
+        validate_report(rounds[-1], None)
+        binding = {"snapshot": committed, "bound_at": timestamp()}
+        rounds[-1]["binding"] = binding
+        self.save(rounds)
+        return binding
+
+    def export(self, snapshot):
+        if self.snapshot_like(snapshot, snapshot["previous_round"]) != snapshot:
+            raise ReviewError("Snapshot changed; take a new snapshot before exporting")
+        target = snapshot.get("tree", snapshot["head"])
+        directory = Path(tempfile.mkdtemp(prefix="local-review-code-"))
+        try:
+            with self.temporary_index() as env:
+                self.git("read-tree", target, env=env)
+                self.git("checkout-index", "--all", "--prefix=" + str(directory) + os.sep, env=env)
+        except (ReviewError, OSError):
+            shutil.rmtree(directory)
+            raise
+        return {
+            "directory": str(directory), "review_target": target,
+            "note": "Snapshot-only files; no .git metadata, ignored files, or excluded untracked files.",
+        }
 
     def record(self, report):
         if not isinstance(report, dict):
@@ -221,12 +360,13 @@ class Repository:
         snapshot = report.get("snapshot")
         if not isinstance(snapshot, dict) or not isinstance(snapshot.get("base_ref"), str):
             raise ReviewError("Report requires a snapshot object from the snapshot command")
-        if snapshot != self.snapshot(snapshot["base_ref"], len(rounds)):
+        if snapshot != self.snapshot_like(snapshot, len(rounds)):
             raise ReviewError("Review snapshot or parent round changed; take a new snapshot")
         validate_report(report, rounds[-1] if rounds else None)
         for diagram in report["visualization"]["diagrams"]:
             for source in diagram["sources"]:
-                kind = self.git("cat-file", "-t", snapshot["head"] + ":" + source["file"])
+                target = snapshot.get("tree", snapshot["head"])
+                kind = self.git("cat-file", "-t", target + ":" + source["file"])
                 if kind != "blob":
                     raise ReviewError("Diagram source must be a tracked file: " + source["file"])
         # Never accept a model-supplied status or round number.
@@ -384,7 +524,12 @@ def summary(repo, rounds):
     current = True
     try:
         repo.require_fresh(rounds)
-        freshness = "Matches current local HEAD, cached base, and criteria."
+        if rounds[-1].get("binding"):
+            freshness = "Reviewed working-tree content matches the bound commit, cached base, and criteria."
+        elif rounds[-1]["snapshot"].get("mode") == "working-tree":
+            freshness = "Matches current working-tree snapshot, cached base, and criteria. Not yet bound to a commit."
+        else:
+            freshness = "Matches current local HEAD, cached base, and criteria."
     except ReviewError as exc:
         current = False
         freshness = "NOT CURRENT: " + str(exc)
@@ -396,7 +541,7 @@ def summary(repo, rounds):
         "Publication checks the remote branch and refreshed main before posting.", "",
         "### All review runs", "",
         "**Total recorded runs: {}**".format(len(rounds)), "",
-        "| Run | Reviewed commit | Result | Open | Resolved | Dismissed | Accepted |",
+        "| Run | Reviewed revision | Result | Open | Resolved | Dismissed | Accepted |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for item in rounds:
@@ -404,8 +549,10 @@ def summary(repo, rounds):
             status: sum(finding["status"] == status for finding in item["findings"])
             for status in ("open", "resolved", "dismissed", "accepted")
         }
+        snap = item["snapshot"]
+        revision = "tree " + snap["tree"] if snap.get("mode") == "working-tree" else snap["head"]
         lines.append("| {} | {} | {} | {} | {} | {} | {} |".format(
-            item["round"], item["snapshot"]["head"], item["status"],
+            item["round"], revision, item["status"],
             counts["open"], counts["resolved"], counts["dismissed"], counts["accepted"]
         ))
     lines.append("")
@@ -418,10 +565,15 @@ def summary(repo, rounds):
         lines += ["Diagram decision not recorded in this legacy round; review again.", ""]
     else:
         validate_visualization(visualization)
+        snap = latest["snapshot"]
+        working = snap.get("mode") == "working-tree"
+        revision_label = "Reviewed tree: " if working else "Reviewed commit: "
         lines += [
-            "Reviewed commit: " + latest["snapshot"]["head"], "",
+            revision_label + (snap["tree"] if working else snap["head"]), "",
             render_text(visualization["decision"]), "",
         ]
+        if latest.get("binding"):
+            lines += ["Bound commit: " + latest["binding"]["snapshot"]["head"], ""]
         if not visualization["diagrams"]:
             lines += ["No diagram selected for this revision.", ""]
         for diagram in visualization["diagrams"]:
@@ -429,7 +581,7 @@ def summary(repo, rounds):
                 "#### " + render_text(diagram["title"]), "",
                 render_text(diagram["description"]), "",
                 "```mermaid", diagram["mermaid"].strip(), "```", "",
-                "**Sources at reviewed commit:**",
+                "**Sources at reviewed {}:**".format("tree" if working else "commit"),
             ]
             for source in diagram["sources"]:
                 lines.append("- {}:{}".format(render_text(source["file"]), source["line"]))
@@ -447,6 +599,25 @@ def summary(repo, rounds):
             "- Merge base: " + snap["merge_base"],
             "- Criteria SHA256: " + snap["criteria_digest"], "",
         ]
+        if snap.get("mode") == "working-tree":
+            lines += [
+                "- Review mode: working-tree (HEAD above is the starting commit, not the reviewed code)",
+                "- Reviewed tree: " + snap["tree"],
+                "- Explicitly included new files: " + (
+                    ", ".join(render_text(path) for path in snap["included_untracked"]) or "None"
+                ),
+                "- Excluded untracked files: " + (
+                    ", ".join(render_text(path) for path in snap["excluded_untracked"]) or "None"
+                ),
+            ]
+            if item.get("binding"):
+                lines += [
+                    "- Bound commit: " + item["binding"]["snapshot"]["head"],
+                    "- Bound at: " + render_text(item["binding"]["bound_at"]),
+                ]
+            else:
+                lines.append("- Commit binding: pending; not eligible for PR publication")
+            lines.append("")
         for name in [*LEVELS, "staff"]:
             if name not in item["levels"]:
                 continue
@@ -505,7 +676,7 @@ def gh_json(args, cwd, payload=None):
 
 def create_pr(repo, args):
     rounds = repo.history()
-    reviewed = repo.require_fresh(rounds)
+    reviewed = repo.require_fresh(rounds, require_committed=True)
     remote = remote_name(args.remote)
     if reviewed["base_ref"] != remote + "/main":
         raise ReviewError("PR remote must match the reviewed base remote")
@@ -519,7 +690,7 @@ def create_pr(repo, args):
         "+refs/heads/main:refs/remotes/{}/main".format(remote),
         "+refs/heads/{}:refs/remotes/{}/{}".format(repo.branch, remote, repo.branch)
     )
-    reviewed = repo.require_fresh(rounds)
+    reviewed = repo.require_fresh(rounds, require_committed=True)
     pushed = repo.git(
         "rev-parse", "--verify", "refs/remotes/{}/{}^{{commit}}".format(remote, repo.branch)
     )
@@ -548,7 +719,7 @@ def create_pr(repo, args):
     prs = [pr for pr in prs if not pr["isCrossRepository"]]
     if len(prs) > 1:
         raise ReviewError("Multiple matching PRs; resolve ambiguity before retrying")
-    repo.require_fresh(rounds)
+    repo.require_fresh(rounds, require_committed=True)
     if prs:
         pr = prs[0]
     else:
@@ -568,7 +739,7 @@ def create_pr(repo, args):
     print("PR: " + pr["url"], file=sys.stderr)
     if pr["headRefOid"] != reviewed["head"]:
         raise ReviewError("PR head changed; PR exists, but review comment was not published")
-    repo.require_fresh(rounds)
+    repo.require_fresh(rounds, require_committed=True)
     endpoint = "repos/{}/issues/{}/comments".format(name, pr["number"])
     pages = gh_json(
         [*api_prefix, "--paginate", "--slurp", endpoint + "?per_page=100"], repo.root
@@ -597,9 +768,14 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     snapshot_parser = commands.add_parser("snapshot")
     snapshot_parser.add_argument("--base", default="origin/main")
+    snapshot_parser.add_argument("--working-tree", action="store_true")
+    snapshot_parser.add_argument("--include-untracked", action="append", default=[])
     record_parser = commands.add_parser("record")
     record_parser.add_argument("--input", required=True)
     commands.add_parser("summary")
+    commands.add_parser("bind")
+    export_parser = commands.add_parser("export")
+    export_parser.add_argument("--input", required=True, help="Snapshot command output or report JSON")
     stop_parser = commands.add_parser("stop")
     stop_parser.add_argument("--reason", required=True)
     pr_parser = commands.add_parser("pr")
@@ -614,11 +790,16 @@ def main():
         if args.command == "snapshot":
             rounds = repo.history()
             print(json.dumps({
-                "snapshot": repo.snapshot(args.base, len(rounds)),
+                "snapshot": repo.snapshot(
+                    args.base, len(rounds), working_tree=args.working_tree,
+                    include_untracked=args.include_untracked,
+                ),
                 "previous": rounds[-1] if rounds else None,
             }, indent=2))
         elif args.command == "summary":
             print(summary(repo, repo.history()))
+        elif args.command == "export":
+            print(json.dumps(repo.export(read_json(Path(args.input))["snapshot"]), indent=2))
         else:
             with repo.locked():
                 if args.command == "record":
@@ -626,6 +807,8 @@ def main():
                 elif args.command == "stop":
                     repo.stop(args.reason)
                     print("Review stopped; findings preserved.")
+                elif args.command == "bind":
+                    print(json.dumps(repo.bind(), indent=2))
                 else:
                     print(json.dumps(create_pr(repo, args), indent=2))
     except (ReviewError, OSError, ValueError, KeyError, TypeError) as exc:

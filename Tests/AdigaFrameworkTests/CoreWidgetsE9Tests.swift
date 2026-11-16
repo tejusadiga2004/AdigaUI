@@ -59,6 +59,57 @@ private struct AccentReader: ComponentWidget {
 private let red = Color(value: 0xFFFF_0000)
 private let green = Color(value: 0xFF00_FF00)
 
+/// Counts how many times a `CountingParentData` wrote its data.
+@MainActor
+private final class WriteCounter {
+    var writes = 0
+}
+
+/// Parent data that counts its writes. Every instance counts as the same parent data.
+@MainActor
+private struct CountingParentData: ParentDataWidget {
+    var key: Key? = nil
+    let counter: WriteCounter
+    let child: (any Widget)?
+
+    func applyParentData(_ renderObject: RenderObject) {
+        counter.writes += 1
+    }
+
+    func hasSameParentData(as other: any ParentDataWidget) -> Bool {
+        other is CountingParentData
+    }
+}
+
+/// Parent data that counts its writes and does not provide its own comparison, so every update writes.
+@MainActor
+private struct UncomparedParentData: ParentDataWidget {
+    var key: Key? = nil
+    let counter: WriteCounter
+    let child: (any Widget)?
+
+    func applyParentData(_ renderObject: RenderObject) {
+        counter.writes += 1
+    }
+}
+
+/// Changes its width on each build, so the render object type stays the same.
+@MainActor
+private final class SizeProbe {
+    var width = 10.0
+    var builds = 0
+}
+
+@MainActor
+private struct SizedChild: ComponentWidget {
+    let probe: SizeProbe
+
+    func build(context: any BuildContext) -> any Widget {
+        probe.builds += 1
+        return SizedBox(width: probe.width, height: 10)
+    }
+}
+
 /// Switches its child between a sized box and a leaf, so its render object changes type on rebuild.
 @MainActor
 private final class SwitchProbe {
@@ -168,17 +219,164 @@ private struct SwitchingChild: ComponentWidget {
     @Test func expandedKeepsItsFlexAfterItsChildChangesRenderType() {
         let probe = SwitchProbe()
         let owner = makeOwner()
-        let root = Row(children: [Expanded(child: SwitchingChild(probe: probe))]).createElement()
+        let root = Row(children: [Expanded(flex: 3, child: SwitchingChild(probe: probe))]).createElement()
         root.mount(parent: nil, slot: nil, owner: owner)
-        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.fit == .tight)
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.flex == 3)
 
-        // The component under Expanded rebuilds into a leaf, which is a different render object type.
+        // The component under Expanded rebuilds into a leaf, which is a different render object type. A fresh render
+        // object starts with flex 0, so only a reapplied Expanded keeps flex 3.
         probe.useLeaf = true
         let component = (boxChildren(root)[0] as? ProxyElement)?.child
         component?.markNeedsBuild()
         owner.buildScope()
 
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.flex == 3)
         #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.fit == .tight)
+    }
+
+    @Test func positionedKeepsItsEdgesAfterItsChildChangesRenderType() {
+        let probe = SwitchProbe()
+        let owner = makeOwner()
+        let root = Stack(children: [
+            Positioned(left: 10, top: 10, child: SwitchingChild(probe: probe))
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? StackParentData)?.left == 10)
+
+        probe.useLeaf = true
+        let component = (boxChildren(root)[0] as? ProxyElement)?.child
+        component?.markNeedsBuild()
+        owner.buildScope()
+
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? StackParentData)?.left == 10)
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? StackParentData)?.top == 10)
+    }
+
+    @Test func keyedChildMovedOutOfExpandedDoesNotKeepItsFlex() {
+        let key = Key.global()
+        let owner = makeOwner()
+        let root = Column(children: [
+            Expanded(child: LeafWidget(key: key, tag: 1)),
+            SizedBox(width: 10, height: 10),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.flex == 1)
+
+        // The same keyed leaf now sits directly in the column, without the Expanded wrapper.
+        root.update(
+            Column(children: [
+                LeafWidget(key: key, tag: 1),
+                SizedBox(width: 10, height: 10),
+            ]))
+        owner.buildScope()
+
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.flex == 0)
+    }
+
+    @Test func keyedChildMovedIntoExpandedTakesItsFlex() {
+        let key = Key.global()
+        let owner = makeOwner()
+        let root = Column(children: [
+            LeafWidget(key: key, tag: 1),
+            SizedBox(width: 10, height: 10),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = boxChildren(root)[0]
+
+        root.update(
+            Column(children: [
+                SizedBox(width: 10, height: 10),
+                Expanded(flex: 3, child: LeafWidget(key: key, tag: 1)),
+            ]))
+        owner.buildScope()
+
+        #expect((boxChildren(root)[1] as? ProxyElement)?.child === leaf)
+        let data = (leaf as? RenderObjectElement)?.renderObject?.parentData as? FlexParentData
+        #expect(data?.flex == 3)
+        #expect(data?.fit == .tight)
+    }
+
+    @Test func parentDataWriteIsSkippedWhenOnlyTheChildComponentRebuilds() {
+        let writes = WriteCounter()
+        let probe = SizeProbe()
+        let owner = makeOwner()
+        let root = Row(children: [CountingParentData(counter: writes, child: SizedChild(probe: probe))]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect(writes.writes == 1)
+
+        probe.width = 20
+        (boxChildren(root)[0] as? ProxyElement)?.child?.markNeedsBuild()
+        owner.buildScope()
+
+        #expect(probe.builds == 2)
+        #expect(writes.writes == 1)
+    }
+
+    @Test func parentDataWriteIsSkippedWhenAnUpdateKeepsTheSameParentData() {
+        let writes = WriteCounter()
+        let owner = makeOwner()
+        let root = Row(children: [CountingParentData(counter: writes, child: LeafWidget(tag: 1))]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect(writes.writes == 1)
+
+        root.update(Row(children: [CountingParentData(counter: writes, child: LeafWidget(tag: 1))]))
+        #expect(writes.writes == 1)
+    }
+
+    @Test func expandedFlexChangeReachesTheRenderObjectOnUpdate() {
+        let owner = makeOwner()
+        let root = Row(children: [Expanded(flex: 1, child: SizedBox(width: 10, height: 10))]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.flex == 1)
+
+        root.update(Row(children: [Expanded(flex: 3, child: SizedBox(width: 10, height: 10))]))
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.flex == 3)
+    }
+
+    @Test func flexibleFitChangeReachesTheRenderObjectOnUpdate() {
+        let owner = makeOwner()
+        let root = Row(children: [Flexible(child: SizedBox(width: 10, height: 10))]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.fit == .loose)
+
+        root.update(Row(children: [Flexible(fit: .tight, child: SizedBox(width: 10, height: 10))]))
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.fit == .tight)
+    }
+
+    @Test func spacerFlexChangeReachesTheChildRenderObjectOnUpdate() {
+        let owner = makeOwner()
+        let root = Row(children: [Spacer(flex: 1), SizedBox(width: 10, height: 10)]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.flex == 1)
+
+        root.update(Row(children: [Spacer(flex: 2), SizedBox(width: 10, height: 10)]))
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.flex == 2)
+    }
+
+    @Test func positionedEdgeChangeReachesTheRenderObjectOnUpdate() {
+        let owner = makeOwner()
+        let root = Stack(children: [
+            Positioned(left: 10, top: 10, child: SizedBox(width: 10, height: 10))
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? StackParentData)?.left == 10)
+
+        root.update(
+            Stack(children: [
+                Positioned(left: 30, top: 10, child: SizedBox(width: 10, height: 10))
+            ]))
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? StackParentData)?.left == 30)
+    }
+
+    @Test func parentDataWithoutAComparisonIsWrittenOnEveryUpdate() {
+        let writes = WriteCounter()
+        let owner = makeOwner()
+        let root = Row(children: [UncomparedParentData(counter: writes, child: LeafWidget(tag: 1))]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect(writes.writes == 1)
+
+        root.update(Row(children: [UncomparedParentData(counter: writes, child: LeafWidget(tag: 1))]))
+        #expect(writes.writes == 2)
     }
 
     // MARK: E9-S2 painting

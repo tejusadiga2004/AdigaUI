@@ -79,4 +79,10 @@ public struct Positioned: ParentDataWidget {
         data.height = height
         renderObject.parent?.markNeedsLayout()
     }
+
+    public func hasSameParentData(as other: any ParentDataWidget) -> Bool {
+        guard let other = other as? Positioned else { return false }
+        return other.left == left && other.top == top && other.right == right && other.bottom == bottom
+            && other.width == width && other.height == height
+    }
 }

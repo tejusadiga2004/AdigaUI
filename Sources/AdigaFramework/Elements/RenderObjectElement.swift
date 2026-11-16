@@ -38,6 +38,8 @@ open class RenderObjectElement: Element {
     public override func performDeactivate() {
         if let object = renderObject {
             detachRenderObject(object)
+            // The data belonged to the old container. The next container writes its own when the object is inserted.
+            object.parentData = nil
         }
     }
 
@@ -49,7 +51,7 @@ open class RenderObjectElement: Element {
 
     public override func performSlotChanged() {
         guard let object = renderObject, let container = object.parent else { return }
-        container.moveChild(object, to: slot ?? 0)
+        container.moveChild(object, to: insertionIndex())
     }
 
     /// Reconciles this element's children against the widget's current child list. Default: no children.
@@ -57,7 +59,25 @@ open class RenderObjectElement: Element {
 
     /// Inserts `object` into the nearest render-object ancestor, at this element's slot index (0 when there is no slot).
     private func attachRenderObject(_ object: RenderObject) {
-        findAncestorRenderObject()?.insertChild(object, at: slot ?? 0)
+        findAncestorRenderObject()?.insertChild(object, at: insertionIndex())
+    }
+
+    /// The index for the attached render object, counted in render children. The index is the number of render objects
+    /// that the container's earlier children produce, found by walking up through non-render elements. A slot is an
+    /// element index, so it is used only while the chain's top is not yet listed in the container (during a reconcile).
+    /// The container reorders its children when it finishes reconciling.
+    private func insertionIndex() -> Int {
+        var element: Element = self
+        while let parent = element.parent {
+            if let container = parent as? MultiChildRenderObjectElement {
+                return container.renderIndex(of: element) ?? element.slot ?? 0
+            }
+            if parent is RenderObjectElement {
+                return 0
+            }
+            element = parent
+        }
+        return 0
     }
 
     /// Removes `object` from its container render object.
@@ -123,6 +143,21 @@ open class MultiChildRenderObjectElement: RenderObjectElement {
         }
         children = updateChildren(children, with: widget.children)
         syncRenderOrder()
+    }
+
+    /// The render index at which `element`'s render objects start: the number of render objects that the children before
+    /// `element` produce. `nil` when `element` is not in `children`, such as during a reconcile that has not assigned it yet.
+    func renderIndex(of element: Element) -> Int? {
+        var index = 0
+        for child in children {
+            if child === element {
+                return index
+            }
+            var objects: [RenderObject] = []
+            collectRenderObjects(child, into: &objects)
+            index += objects.count
+        }
+        return nil
     }
 
     /// Puts this element's render children in the same order as `children`, after reconciliation.
