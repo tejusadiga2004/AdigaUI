@@ -67,17 +67,21 @@ ORIGINAL_FIELDS = (
 SKILL_DIR = Path(__file__).resolve().parents[1]
 # Secret-like patterns screened before review content is pinned and before a PR body or comment is posted. Matches are
 # reported by line number and pattern name only; the matched text is never printed or stored. This is a heuristic,
-# not a complete secret scanner. The credential rule is case-insensitive and accepts quoted or unquoted values; an
-# unquoted value must contain a digit, so ordinary identifiers such as `token = makeToken()` do not match.
+# not a complete secret scanner. Keywords match in any case, and a keyword must not be followed by a lowercase letter, so
+# `secretKey` matches while `tokenizer` does not. Quoted values of 8+ characters match, including values with spaces.
+# An unquoted value must contain a digit, so ordinary identifiers such as `token = makeToken()` do not match. Password
+# literals may also be letters only, when the value ends the line or is followed by a space, comma or semicolon.
 SECRET_PATTERNS = (
     ("private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("AWS access key id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
     ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
     ("credential assignment", re.compile(
-        r"\b[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)(?![A-Za-z])[\w.-]*"
-        r"[\"']?\s*[:=]\s*(?:\"[^\"\s]{8,}\"|'[^'\s]{8,}'|(?=[A-Za-z0-9+/_.=-]*\d)[A-Za-z0-9+/_.=-]{12,})",
-        re.IGNORECASE,
+        r"\b[\w.-]*(?i:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)(?![a-z])[\w.-]*"
+        r"[\"']?\s*[:=]\s*(?:\"[^\"\n]{8,}\"|'[^'\n]{8,}'|(?=[A-Za-z0-9+/_.=-]*\d)[A-Za-z0-9+/_.=-]{12,})"
+    )),
+    ("password literal", re.compile(
+        r"\b[\w.-]*(?i:password|passwd|pwd)(?![a-z])[\w.-]*[\"']?\s*[:=]\s*[A-Za-z0-9_+/-]{12,}(?=[\s,;]|$)"
     )),
 )
 
