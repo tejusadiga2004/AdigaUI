@@ -322,7 +322,9 @@ def gate(report):
     return "passed"
 
 
-def summary(repo, rounds):
+def summary(repo, rounds, condense=False):
+    """Render the review history. With condense=True (PR comment), only the latest round is
+    shown in full; earlier rounds are listed one line each. The local record is unchanged."""
     if not rounds:
         raise ReviewError("No local review exists")
     try:
@@ -337,7 +339,17 @@ def summary(repo, rounds):
         "Self-reported local AI review; not a human approval or signed attestation.",
         "Publication checks the remote branch and refreshed main before posting.", "",
     ]
-    for item in rounds:
+    earlier = rounds[:-1] if condense else []
+    if earlier:
+        lines += ["### Earlier rounds (condensed; full record kept locally)", ""]
+        for item in earlier:
+            first = render_text(item["summary"]).split(". ")[0]
+            lines.append("- Round {} ({}), HEAD {}, recorded {}: {}".format(
+                item["round"], item["status"], item["snapshot"]["head"][:12],
+                render_text(item["recorded_at"]), first[:200]
+            ))
+        lines.append("")
+    for item in (rounds[-1:] if condense else rounds):
         snap = item["snapshot"]
         lines += [
             "### Round {}: {}".format(item["round"], item["status"]), "",
@@ -428,7 +440,7 @@ def create_pr(repo, args):
     )
     if pushed != reviewed["head"]:
         raise ReviewError("Remote branch differs from reviewed HEAD; push the exact reviewed commit first")
-    comment = summary(repo, rounds)
+    comment = summary(repo, rounds, condense=True)
     if len(comment.encode("utf-8")) > 60000:
         raise ReviewError("Review history exceeds comment budget; no PR was created or updated")
     remote_url = repo.git("remote", "get-url", remote)

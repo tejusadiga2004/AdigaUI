@@ -20,6 +20,13 @@ public struct Flex: MultiChildRenderObjectWidget {
         self.children = children
     }
 
+    /// Creates a flex widget whose children come from a result-builder block.
+    public init(key: Key? = nil, direction: Axis, @WidgetBuilder content: () -> [any Widget]) {
+        self.key = key
+        self.direction = direction
+        self.children = content()
+    }
+
     /// Creates a `RenderFlex` along `direction`.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
         RenderFlex(direction: direction)
@@ -44,6 +51,12 @@ public struct Row: MultiChildRenderObjectWidget {
         self.children = children
     }
 
+    /// Creates a row whose children come from a result-builder block.
+    public init(key: Key? = nil, @WidgetBuilder content: () -> [any Widget]) {
+        self.key = key
+        self.children = content()
+    }
+
     /// Creates a horizontal `RenderFlex`.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
         RenderFlex(direction: .horizontal)
@@ -66,6 +79,12 @@ public struct Column: MultiChildRenderObjectWidget {
     public init(key: Key? = nil, children: [any Widget] = []) {
         self.key = key
         self.children = children
+    }
+
+    /// Creates a column whose children come from a result-builder block.
+    public init(key: Key? = nil, @WidgetBuilder content: () -> [any Widget]) {
+        self.key = key
+        self.children = content()
     }
 
     /// Creates a vertical `RenderFlex`.

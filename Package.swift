@@ -23,6 +23,8 @@ let package = Package(
         .library(name: "AdigaTesting", targets: ["AdigaTesting"]),
         .library(name: "AdigaFramework", targets: ["AdigaFramework"]),
         .library(name: "AdigaSkia", targets: ["AdigaSkia"]),
+        .library(name: "AdigaMacOS", targets: ["AdigaMacOS"]),
+        .executable(name: "Counter", targets: ["CounterApp"]),
     ],
     dependencies: [
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
@@ -81,6 +83,22 @@ let package = Package(
                 "AdigaFoundation", "AdigaGraphics", "AdigaRenderer",
                 .target(name: "CSkia", condition: .when(platforms: [.macOS])),
             ]
+        ),
+
+        // macOS embedder: window, display-link vsync, mouse input and CPU presentation into a CALayer (E11, M1 subset).
+        // The module is empty on other platforms.
+        .target(
+            name: "AdigaMacOS",
+            dependencies: ["AdigaFoundation", "AdigaPlatform", "AdigaRenderer", "AdigaFramework"]
+        ),
+        // M1 exit app: a counter driven by pointer taps (Examples/Counter). macOS only in practice; compiles elsewhere.
+        .executableTarget(
+            name: "CounterApp",
+            dependencies: [
+                "AdigaFoundation", "AdigaFramework", "AdigaGraphics", "AdigaMacOS", "AdigaPlatform", "AdigaRenderer",
+                "AdigaSkia",
+            ],
+            path: "Examples/Counter"
         ),
 
         .testTarget(

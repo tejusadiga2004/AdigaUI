@@ -1,0 +1,255 @@
+#if canImport(AppKit)
+import AppKit
+import AdigaFoundation
+import AdigaPlatform
+import AdigaRenderer
+import QuartzCore
+import Synchronization
+
+/// Vsync from the window's display link. Callbacks run on the main thread, once per display refresh.
+final class MacVsync: VsyncSource, Sendable {
+    /// Most ticks kept for diagnostics. At 60 Hz this is about five and a half minutes.
+    static let tickHistoryLimit = 20_000
+
+    private let pending = Mutex<[@Sendable (Duration) -> Void]>([])
+    private let ticks = Mutex<[Duration]>([])
+
+    func requestCallback(_ callback: @escaping @Sendable (Duration) -> Void) {
+        pending.withLock { $0.append(callback) }
+    }
+
+    /// Times of the most recent display-link ticks, oldest first. Recorded whether or not a frame was requested.
+    var recentTicks: [Duration] { ticks.withLock { $0 } }
+
+    /// Records the tick, then runs and clears the pending callbacks with the refresh time `time`.
+    func fire(_ time: Duration) {
+        ticks.withLock { list in
+            list.append(time)
+            if list.count > Self.tickHistoryLimit {
+                list.removeFirst(list.count - Self.tickHistoryLimit)
+            }
+        }
+        let callbacks = pending.withLock { state -> [@Sendable (Duration) -> Void] in
+            let taken = state
+            state = []
+            return taken
+        }
+        for callback in callbacks {
+            callback(time)
+        }
+    }
+}
+
+/// Run loop on the main dispatch queue, which the AppKit run loop drains.
+final class MacRunLoop: AdigaFoundation.RunLoop, Sendable {
+    func post(_ work: @escaping @Sendable () -> Void) {
+        DispatchQueue.main.async(execute: work)
+    }
+
+    func postAfter(_ delay: Duration, _ work: @escaping @Sendable () -> Void) {
+        let parts = delay.components
+        let nanoseconds = Int(parts.seconds) * 1_000_000_000 + Int(parts.attoseconds / 1_000_000_000)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .nanoseconds(nanoseconds), execute: work)
+    }
+}
+
+/// Content view. It is flipped, so its origin is the top-left corner, as the framework expects.
+/// It turns mouse and resize callbacks into `PlatformEvent`s and forwards display-link ticks.
+@MainActor
+final class MacView: NSView {
+    var inputContinuation: AsyncStream<PlatformEvent>.Continuation?
+    var onFrame: ((Duration) -> Void)?
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        emitPointer(.down, event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        emitPointer(.up, event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        emitPointer(.move, event)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        emitPointer(.scroll, event, delta: Offset(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY))
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        reportSize()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        reportSize()
+    }
+
+    /// Converts the event location to logical points, origin at the top left.
+    private func emitPointer(_ phase: PointerPhase, _ event: NSEvent, delta: Offset = .zero) {
+        let point = convert(event.locationInWindow, from: nil)
+        let position = Offset(dx: point.x, dy: point.y)
+        inputContinuation?.yield(.pointer(PointerEvent(phase: phase, position: position, scrollDelta: delta)))
+    }
+
+    /// Sends the size in device pixels with the backing scale.
+    private func reportSize() {
+        let scale = Double(window?.backingScaleFactor ?? 1)
+        let width = Int((bounds.width * scale).rounded())
+        let height = Int((bounds.height * scale).rounded())
+        inputContinuation?.yield(.resized(width: width, height: height, scale: scale))
+    }
+
+    /// Called by the display link once per refresh.
+    @objc func displayLinkTick(_ link: CADisplayLink) {
+        onFrame?(Duration.seconds(link.timestamp))
+    }
+}
+
+/// Keeps the app running while its window is open, and quits when the last window closes.
+@MainActor
+final class MacAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+
+/// A `RenderSurface` that shows each frame in a `CALayer` as a CPU-rasterized image.
+///
+/// `present(_:)` must run on the main thread. `AppRuntime` calls it from the main actor.
+/// `descriptor` is the size at creation. Later sizes arrive as `.resized` events.
+public final class MacSurface: RenderSurface, @unchecked Sendable {
+    public let descriptor: NativeSurfaceDescriptor
+    nonisolated(unsafe) let layer: CALayer
+
+    init(layer: CALayer, descriptor: NativeSurfaceDescriptor) {
+        self.layer = layer
+        self.descriptor = descriptor
+    }
+
+    public func present(_ framebuffer: Framebuffer) {
+        guard let image = Self.makeImage(framebuffer) else { return }
+        layer.contents = image
+    }
+
+    /// Copies the straight-alpha RGBA bytes into a `CGImage`.
+    static func makeImage(_ framebuffer: Framebuffer) -> CGImage? {
+        guard framebuffer.width > 0, framebuffer.height > 0 else { return nil }
+        guard let provider = CGDataProvider(data: Data(framebuffer.pixels) as CFData) else { return nil }
+        return CGImage(
+            width: framebuffer.width,
+            height: framebuffer.height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: framebuffer.width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )
+    }
+}
+
+/// The macOS embedder: one window, one content view, the display-link vsync, and mouse and resize input.
+///
+/// Create it on the main actor, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`.
+/// Not yet: menu bar and keyboard events (E11-S1-T6, T10), Metal presentation (E10-S2-T1), clipboard and cursors
+/// (E11-S1-T8), and live-resize throttling (E11-S1-T9).
+@MainActor
+public final class MacHost: PlatformHost {
+    /// The window that shows the app.
+    public let window: NSWindow
+    /// The surface that `runApp` presents frames to.
+    public let surface: MacSurface
+
+    public let inputEvents: AsyncStream<PlatformEvent>
+    public let runLoop: any AdigaFoundation.RunLoop
+    public let vsync: any VsyncSource
+
+    private let view: MacView
+    private let appDelegate: MacAppDelegate
+    private let vsyncSource: MacVsync
+    private var displayLink: CADisplayLink?
+
+    /// Creates the window and makes it key. Call before `runApp`.
+    public init(config: WindowConfig) {
+        let application = NSApplication.shared
+        appDelegate = MacAppDelegate()
+        application.delegate = appDelegate
+        application.setActivationPolicy(.regular)
+
+        let contentRect = NSRect(x: 0, y: 0, width: config.width, height: config.height)
+        window = NSWindow(
+            contentRect: contentRect,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = config.title
+        window.isReleasedWhenClosed = false
+
+        view = MacView(frame: contentRect)
+        view.wantsLayer = true
+        window.contentView = view
+
+        let scale = Double(window.backingScaleFactor)
+        guard let layer = view.layer else {
+            preconditionFailure("A layer-backed NSView must have a layer")
+        }
+        layer.contentsScale = window.backingScaleFactor
+        layer.contentsGravity = .resize
+        surface = MacSurface(
+            layer: layer,
+            descriptor: NativeSurfaceDescriptor(
+                kind: .caLayer,
+                width: Int((Double(config.width) * scale).rounded()),
+                height: Int((Double(config.height) * scale).rounded()),
+                scale: scale
+            )
+        )
+
+        let (stream, continuation) = AsyncStream<PlatformEvent>.makeStream()
+        inputEvents = stream
+        view.inputContinuation = continuation
+
+        let vsyncSource = MacVsync()
+        self.vsyncSource = vsyncSource
+        vsync = vsyncSource
+        view.onFrame = { time in vsyncSource.fire(time) }
+        runLoop = MacRunLoop()
+
+        let link = view.displayLink(target: view, selector: #selector(MacView.displayLinkTick(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
+        application.activate()
+    }
+
+    /// Times of the most recent display-link ticks, oldest first. For diagnostics: compare their spacing with the
+    /// frame interval to tell a steady vsync from late or dropped frames.
+    public var recentTicks: [Duration] { vsyncSource.recentTicks }
+
+    /// The current appearance and the window's backing scale.
+    public var systemInfo: SystemInfo {
+        let isDark = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return SystemInfo(
+            devicePixelRatio: Double(window.backingScaleFactor),
+            isDarkMode: isDark,
+            locale: Locale.current.identifier
+        )
+    }
+
+    /// Runs the AppKit event loop until the app quits. Never returns normally.
+    public func run() {
+        NSApplication.shared.run()
+    }
+}
+#endif

@@ -4,6 +4,8 @@ import AdigaFoundation
 public enum NativeSurfaceKind: Hashable, Sendable {
     case headless
     case metalLayer
+    /// A `CALayer` on macOS that receives CPU-rasterized images.
+    case caLayer
     case win32Window
     case waylandSurface
     case x11Window
