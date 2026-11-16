@@ -187,8 +187,9 @@ open class Element: BuildContext {
             owner?.unregister(self, key: key)
         }
         // A global-key descendant that was deactivated on its own stays in the inactive list. It is not unmounted here.
+        // A child a global key moved to another parent is no longer ours to unmount, even though this list may still hold it.
         visitChildren { child in
-            if !child.deactivated {
+            if child.parent === self, !child.deactivated {
                 child.unmount()
             }
         }
@@ -397,12 +398,14 @@ open class Element: BuildContext {
     private func discard(_ element: Element) {
         // A stale snapshot may still list an element that a global key moved elsewhere. Only remove our own children.
         guard element.parent === self else { return }
+        // Global-key descendants are deactivated on both branches. Otherwise a global-key element nested under a
+        // dropped global-key ancestor stays mounted, and a reinsertion in the same build scope creates a new element.
+        if let owner {
+            deactivateGlobalDescendants(of: element, owner: owner)
+        }
         if let key = element.widget.key, key.isGlobal, let owner {
             owner.deactivate(element, key: key)
         } else {
-            if let owner {
-                deactivateGlobalDescendants(of: element, owner: owner)
-            }
             element.unmount()
         }
     }

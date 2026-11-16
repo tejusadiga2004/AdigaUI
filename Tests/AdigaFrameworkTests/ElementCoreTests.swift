@@ -209,6 +209,32 @@ private struct KeyedWrapper: ComponentWidget {
         #expect(owner.element(for: key) === leaf)
     }
 
+    @Test func globalKeyNestedUnderADroppedGlobalKeyAncestorKeepsItsElement() {
+        let owner = makeOwner()
+        let outerKey = Key.global()
+        let innerKey = Key.global()
+        let root = RowWidget(children: [
+            RowWidget(key: outerKey, children: [LeafWidget(key: innerKey, tag: 1)]),
+            RowWidget(children: []),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = children(children(root)[0])[0]
+
+        // The keyed outer row is dropped. Its keyed descendant must be deactivated with it, so the same build
+        // scope can reinsert that element instead of creating a new one.
+        root.update(RowWidget(children: [LeafWidget(tag: 2), RowWidget(children: [])]))
+        #expect(leaf.deactivated)
+
+        let reinserted = RowWidget(children: [LeafWidget(key: innerKey, tag: 1)])
+        root.update(RowWidget(children: [LeafWidget(tag: 2), reinserted]))
+        owner.buildScope()
+
+        #expect(children(children(root)[1]).first === leaf)
+        #expect(leaf.mounted)
+        #expect(!leaf.deactivated)
+        #expect(owner.element(for: innerKey) === leaf)
+    }
+
     @Test func globalKeyUnderARemovedAncestorIsUnmountedIfNotReinserted() {
         let owner = makeOwner()
         let key = Key.global()

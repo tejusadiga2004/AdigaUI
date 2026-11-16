@@ -65,6 +65,18 @@ ORIGINAL_FIELDS = (
     "id", "severity", "level", "file", "line", "title", "detail", "evidence", "suggestion"
 )
 SKILL_DIR = Path(__file__).resolve().parents[1]
+# Secret-like patterns screened in working-tree content before it is pinned. Matches are reported by path, line and
+# pattern name only; the matched text is never printed or stored. This is a heuristic, not a complete secret scanner.
+SECRET_PATTERNS = (
+    ("private key block", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    ("AWS access key id", r"AKIA[0-9A-Z]{16}"),
+    ("GitHub token", r"gh[pousr]_[A-Za-z0-9]{36,}"),
+    ("Slack token", r"xox[baprs]-[A-Za-z0-9-]{10,}"),
+    ("credential assignment", (
+        r"(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)"
+        r"[\"']?[[:space:]]*[:=][[:space:]]*[\"'][^\"'[:space:]]{12,}[\"']"
+    )),
+)
 
 
 class ReviewError(Exception):
@@ -229,6 +241,36 @@ class Repository:
             raise ReviewError("The developer index changed during snapshot capture; retry")
         return tree, selected, sorted(untracked - set(selected))
 
+    def screen_secrets(self, tree):
+        """Refuses a working-tree capture whose changed files contain secret-like text. Reads the tree object only."""
+        head_tree = self.git("rev-parse", "HEAD^{tree}")
+        changed = [
+            name for name in self.git(
+                "diff-tree", "-r", "-z", "--no-renames", "--name-only", head_tree, tree
+            ).split("\0") if name
+        ]
+        if not changed:
+            return
+        hits = []
+        for label, pattern in SECRET_PATTERNS:
+            result = subprocess.run(
+                ["git", "grep", "-I", "-n", "-E", "--no-color", "-e", pattern, tree, "--", *changed],
+                cwd=self.root, text=True, capture_output=True, check=False,
+            )
+            if result.returncode == 1:
+                continue
+            if result.returncode:
+                raise ReviewError("Secret screen failed: " + result.stderr.strip())
+            for line in result.stdout.splitlines():
+                match = re.match(re.escape(tree) + r":(.+?):([0-9]+):", line)
+                if match:
+                    hits.append("{}:{} ({})".format(match.group(1), match.group(2), label))
+        if hits:
+            raise ReviewError(
+                "Secret-like content in working-tree files; nothing was pinned. Remove or redact the values "
+                "(the screen does not print them), then retry: " + "; ".join(hits[:20])
+            )
+
     def snapshot(self, base, previous_round, working_tree=False, include_untracked=None):
         if include_untracked and not working_tree:
             raise ReviewError("--include-untracked requires --working-tree")
@@ -247,6 +289,7 @@ class Repository:
             tree, selected, excluded = self.working_tree(include_untracked or [])
             if (tree, selected, excluded) != self.working_tree(include_untracked or []):
                 raise ReviewError("Working-tree content changed during snapshot capture; retry")
+            self.screen_secrets(tree)
         if head == merge_base and (
             not working_tree or tree == self.git("rev-parse", head + "^{tree}")
         ):
@@ -676,10 +719,17 @@ def condensed_summary(repo, rounds, full_bytes):
     lines = [
         repo.marker, "## Local AI review (condensed)", "",
         "**Latest status: {}**".format(latest["status"]), "",
-        "This comment is condensed. It omits every run's narrative, finding detail and evidence, disposition "
-        "evidence, criterion reasons and diagrams. The complete local review history ({:,} bytes) exceeds the "
-        "comment size limit and is kept in the local review record, not posted here. Run `review.py summary` "
-        "in the reviewing checkout to read it.".format(full_bytes),
+        "This comment is condensed. The complete local review history ({:,} bytes) exceeds the comment size limit "
+        "and is kept in the local review record, not posted here. Run `review.py summary` in the reviewing checkout "
+        "to read it.".format(full_bytes),
+        "",
+        "Omitted from this comment:",
+        "- Every run's narrative summary, finding detail, finding evidence and disposition evidence. Earlier "
+        "runs' findings appear only as the counts in the table below.",
+        "- Every run's criterion reasons and level narratives. Only the latest run's criterion statuses appear.",
+        "- Checks and limitations from earlier runs, and every run's stop reason.",
+        "- Earlier runs' criteria and snapshot digests, and the freshness line.",
+        "- All Mermaid diagrams and the diagram-selection decisions.",
         "",
         "Self-reported local AI review; not a human approval or signed attestation.", "",
         "### All review runs", "",
@@ -708,6 +758,15 @@ def condensed_summary(repo, rounds, full_bytes):
             lines.append("- Commit binding: pending")
     else:
         lines.append("- Reviewed commit: " + snap["head"])
+    lines += [
+        "- Mode: " + snap.get("mode", "committed"),
+        "- Base: {} (tip {}, merge base {})".format(snap["base_ref"], snap["base_tip"], snap["merge_base"]),
+        "- Criteria digest: " + snap["criteria_digest"],
+    ]
+    if snap.get("mode") == "working-tree":
+        included = ", ".join(snap.get("included_untracked", [])) or "none"
+        excluded = ", ".join(snap.get("excluded_untracked", [])) or "none"
+        lines += ["- Included untracked files: " + included, "- Excluded untracked files: " + excluded]
     lines.append("")
     for name in LEVELS:
         if name not in latest["levels"]:
@@ -775,6 +834,18 @@ def create_pr(repo, args):
         comment = condensed_summary(repo, rounds, full_bytes)
         if len(comment.encode("utf-8")) > 60000:
             raise ReviewError("Condensed review comment still exceeds comment budget; no PR was created or updated")
+        # Never silent: the developer sees the condensed form before anything is created or posted.
+        print(
+            "Full review history is {:,} bytes, over the 60,000-byte comment budget. The condensed comment "
+            "will be posted; its header lists what it omits.".format(full_bytes), file=sys.stderr,
+        )
+    if args.preview_file:
+        preview = Path(args.preview_file)
+        preview.write_text(comment, encoding="utf-8")
+        return {
+            "preview": str(preview), "condensed": full_bytes > 60000, "comment_bytes": len(comment.encode("utf-8")),
+            "note": "Preview only: no PR was created and no comment was posted.",
+        }
     remote_url = repo.git("remote", "get-url", remote)
     target = gh_json(
         ["repo", "view", remote_url, "--json", "nameWithOwner,url"], repo.root
@@ -860,6 +931,10 @@ def main():
     pr_parser.add_argument("--remote", default="origin")
     pr_parser.add_argument("--allow-incomplete", action="store_true")
     pr_parser.add_argument("--draft", action="store_true")
+    pr_parser.add_argument(
+        "--preview-file",
+        help="Write the exact comment that would be posted to this path and stop; nothing is created or posted.",
+    )
     args = parser.parse_args()
     try:
         repo = Repository()
