@@ -91,7 +91,5 @@ fresh review. A latest decision of "none" does not resurrect older diagrams.
 
 Diagrams are informational, not evidence that tests passed or an independent
 approval. The usual freshness, gate, publication preview, and sensitive-data
-checks apply. If the full report exceeds the comment size budget, the PR helper
-posts the condensed comment defined in create-reviewed-pr. That comment omits
-diagrams and says so in its header; the complete record, including diagrams,
-stays in the local review store. The condensed comment is never silent.
+checks apply. If the full report exceeds the existing comment size budget,
+stop before publication; do not silently drop review rounds or diagram content.

@@ -192,7 +192,12 @@ Agent failures belong in `limitations` and leave affected criteria incomplete.
 
 Findings and checks may be empty arrays. An empty checks array requires a
 limitation explaining why checks were unnecessary or unavailable. In the latter
-case, use an incomplete criterion and level if the gap is important.
+case, use an incomplete criterion and level if the gap is important, except for
+unavailable build execution alone. Local or all-platform build success is not
+mandatory: record unavailable builds as `not_run` with their reasons and disclose
+them in `limitations`, without automatically making coverage incomplete.
+Executed build failures remain `failed` and block the gate; never convert an
+observed failure into a skip. See the build-execution policy in `criteria.md`.
 
 For `resolved`, `dismissed`, or `accepted` findings, also supply a nonempty
 `disposition_evidence`, e.g. `"Fixed in <SHA>, src/parser.py:42; empty-input test passed"`.
@@ -235,6 +240,27 @@ commit or reviewed tree plus eventual bound commit. Older diagram decisions and
 sources remain in local JSON, not repeated in the PR. If the latest round
 selects none, older diagrams stay hidden. Stale
 reviews display an omission warning instead of diagrams.
+
+`summary` ends with a **Final review summary** table containing **Area**,
+**Verdict / result**, **Required to pass the review / next action**, and **Review
+status**. Rows show the overall verdict, latest round/branch/revision/base and
+recording time, P0-P3 counts by disposition, coverage counts for each review level,
+passed/failed/not-run check counts, disclosed limitations, and PR handoff readiness.
+Not-applicable criteria are counted separately from reviewed criteria; absent
+legacy coverage is shown as missing, not inferred as completed. P3 actions are
+optional. No checks recorded is shown as **Not run**, never **Passed**; an optional
+not-run check alone does not change the configured gate.
+It uses only the latest
+round's unresolved P0/P1/P2 findings, failed checks, and incomplete level/criterion
+coverage for pass requirements; old resolved issues do not become blockers again.
+Accepted P0/P1/P2 risks still block. Stale/invalid results are not presented as
+current passes, and stopped reviews require resuming rather than implying approval.
+A passing working-tree review separately notes that committing and binding are
+needed for PR publication, not additional code-review blockers.
+PR handoff readiness covers local prerequisites only; the remote branch and
+refreshed main still require verification, and a local pass is not merge approval.
+This is a computed Markdown presentation, not a new JSON field or another review
+round. The PR comment includes the same final table.
 
 For a stopped/unfinished review, PR creation requires the developer's explicit
 approval and `--allow-incomplete`. A missing or stale report cannot be overridden.

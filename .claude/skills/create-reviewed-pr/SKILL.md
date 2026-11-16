@@ -77,8 +77,7 @@ decision above. The helper:
    disposition evidence, checks, limitations, and stop reason below that overview.
    Preserve unsuccessful and stopped runs even when a later run passes. Only
    the latest fresh round determines the current result; old failures remain
-   history, not current blockers. Never substitute a latest-run-only summary,
-   except the condensed comment described below, which discloses the omission.
+   history, not current blockers. Never substitute a latest-run-only summary.
    Working-tree rounds retain their original tree and starting HEAD and show
    the eventual bound commit separately, never claiming the old HEAD was reviewed.
    An invisible per-branch marker makes repeat runs
@@ -97,17 +96,9 @@ machine is unavailable and must not be invented.
 
 If PR creation succeeds but comment publication fails, report the partial result
 and PR URL. Rerunning the same command reuses the PR and retries the comment.
-Never report full success unless both operations succeeded. If the complete
-comment exceeds the helper's 60,000-byte budget, the helper posts a condensed
-comment instead of failing. The condensed comment keeps the all-runs table, the
-latest run's level and criterion statuses, its findings (ID, severity, status,
-location, title), its checks and its limitations. It omits every run's
-narrative, finding detail and evidence, disposition evidence, criterion reasons
-and diagrams. Its header names these omissions and says the complete record is
-the local review store (`review.py summary`). The omission is never silent. Show
-the developer that the condensed form will be used before publication. If the
-condensed comment still exceeds the budget, the helper refuses and creates
-nothing.
+Never report full success unless both operations succeeded. Large histories
+that exceed the helper's comment size budget are rejected before creating a PR;
+do not silently truncate evidence.
 
 Delete only the temporary description file. Return the actual PR URL and the
 actual local review status. Do not imply this replaces CI, branch protection,

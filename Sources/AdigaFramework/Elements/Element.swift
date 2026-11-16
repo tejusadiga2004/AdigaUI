@@ -426,13 +426,14 @@ open class Element: BuildContext {
         owner.deactivate(active, key: key)
     }
 
-    /// Deactivates the topmost global-key elements below `element`. It does not touch `element` itself.
+    /// Deactivates every global-key element below `element`, nested ones first. Deactivating a global key unregisters
+    /// its whole subtree, so a nested global key must already be in the inactive list when its ancestor is deactivated.
+    /// It does not touch `element` itself.
     private func deactivateGlobalDescendants(of element: Element, owner: BuildOwner) {
         element.visitChildren { child in
+            deactivateGlobalDescendants(of: child, owner: owner)
             if let key = child.widget.key, key.isGlobal {
                 owner.deactivate(child, key: key)
-            } else {
-                deactivateGlobalDescendants(of: child, owner: owner)
             }
         }
     }

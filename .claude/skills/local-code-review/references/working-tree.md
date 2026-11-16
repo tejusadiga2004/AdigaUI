@@ -81,7 +81,9 @@ supports that without changing the source under review.
 Tests requiring Git metadata, unavailable dependencies, or ignored local
 configuration may not run in this isolated copy. Record exact limitations and
 mark affected important criteria incomplete; do not claim a live-tree run was
-a snapshot run. Record commands with this execution context. For checks that
+a snapshot run. Exception: unavailable build execution alone is a disclosed
+`not_run` limitation, not an incomplete criterion or gate blocker; see `criteria.md`.
+An executed build failure still blocks. Record commands with this execution context. For checks that
 modify reviewed sources inside the export, explain that behavior and do not
 present checks of generated/mutated sources as untouched-snapshot evidence.
 

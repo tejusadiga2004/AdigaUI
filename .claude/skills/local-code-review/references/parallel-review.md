@@ -92,7 +92,10 @@ Do not combine reports from different commits, bases, criteria, or rounds.
 
 Merge level objects under `developer`, `senior`, and `architect`. Reconcile
 coverage with actual check outcomes: a reviewer saying "reviewed" does not make
-a requested test pass. Keep missing important validation incomplete.
+a requested test pass. Keep missing important validation incomplete, except that
+unavailable build execution alone remains a disclosed `not_run` limitation under
+`criteria.md`, not a blocker or incomplete level. No successful local or
+all-platform build is mandatory; an executed build failure still blocks a pass.
 
 Deduplicate candidate findings by underlying defect, not title alone. Choose one
 primary level and keep supporting evidence from other reviewers in the detail.

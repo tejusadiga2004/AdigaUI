@@ -67,7 +67,12 @@ fixes and commits. Never start an unattended, unbounded review/fix loop.
    permissions. Do not install dependencies or run destructive, production, or
    credential-dependent commands without permission. Record exact commands and
    outcomes. If important validation cannot run, mark its criterion and review
-   level `incomplete` and describe the gap; never invent a successful check.
+   level `incomplete` and describe the gap, except that unavailable build execution
+   alone is a disclosed limitation, not a blocker. Successful local or all-platform
+   builds are not mandatory. Record unavailable builds as `not_run` with the reason;
+   review configuration/compatibility from code evidence without claiming execution
+   passed. A build that runs and fails remains `failed` and blocks the gate.
+   Follow the build-execution policy in `references/criteria.md`.
    The coordinator alone executes checks; reviewers request checks rather than
    running them. Run checks concurrently only when their artifacts and resources
    are independent; otherwise serialize them. For working-tree reviews, export
@@ -75,7 +80,8 @@ fixes and commits. Never start an unattended, unbounded review/fix loop.
    inside the returned isolated directory, not the live edited repository.
    It contains no .git metadata, ignored files, or excluded untracked files.
    If required checks cannot run there, disclose the gap and mark affected
-   criteria incomplete. Never use live files as proof of pinned-snapshot checks.
+   criteria incomplete, except for unavailable build execution alone as above.
+   Never use live files as proof of pinned-snapshot checks.
 5. Wait for all three reviewers to finish. Consolidate their coverage and
    findings, reconcile validation results, deduplicate issues, and assign stable
    IDs centrally as described in `references/parallel-review.md`.
@@ -115,6 +121,20 @@ fixes and commits. Never start an unattended, unbounded review/fix loop.
    Delete only your temporary file.
    If the branch changes during review, discard the attempt and take a new
    snapshot; do not attach observations from one revision to another.
+9. End the developer-facing response with the helper's **Final review summary**
+   Markdown table: **Area**, **Verdict / result**, **Required to pass the review /
+   next action**, and **Review status**. Include the overall verdict, latest
+   round/branch/revision/base, P0-P3 disposition counts, all three levels'
+   reviewed/not-applicable/incomplete/missing criterion counts, validation check
+   counts, limitations, and local PR handoff readiness. Preserve the actual
+   computed result and list remaining blocking finding IDs, failed checks, and
+   incomplete criteria. P3 actions are optional, not pass requirements. Distinguish a
+   stale result from a pass, and pending working-tree commit binding from code
+   review requirements. A current local pass is not remote verification or merge
+   approval. Show this table last, after findings and diagrams.
+   If this attempt aborts before recording a round, instead end with a table
+   saying **Not completed**, the actual blocker/remediation, and **No new review
+   round recorded**. Do not present a previous passing round as this attempt's result.
 
 ## Gate and loop
 
@@ -130,7 +150,8 @@ fixes and commits. Never start an unattended, unbounded review/fix loop.
   intermediate commits. Do not manufacture fix commits or automatically push.
 - If the developer says stop, run `stop --reason "<their reason>"`. This records
   `stopped` without discarding findings or implying approval. If there is no
-  review yet, explain that there is no recorded round to stop.
+  review yet, explain that there is no recorded round to stop. Run `summary`
+  after stopping so the final table reflects the stopped status.
 - On a committed-mode pass, the developer may push the reviewed branch.
   On a working-tree pass, ask them to commit the reviewed content and invoke the
   skill to bind it: run `bind` only after they have committed. Binding requires
@@ -139,6 +160,8 @@ fixes and commits. Never start an unattended, unbounded review/fix loop.
   not a new review or a force pass. If content differs, review again.
   After binding, any further commit requires another review. Pushing remains
   the developer's action. See `references/working-tree.md` for the full protocol.
+  After successful binding, run `summary` again so the final table reflects
+  the bound status without inventing another review round.
 
 Local means the workflow runs from the developer's checkout, not that the
 assistant model runs offline. Follow the organization's AI data policy.

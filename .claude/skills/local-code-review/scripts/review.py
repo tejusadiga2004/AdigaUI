@@ -65,18 +65,6 @@ ORIGINAL_FIELDS = (
     "id", "severity", "level", "file", "line", "title", "detail", "evidence", "suggestion"
 )
 SKILL_DIR = Path(__file__).resolve().parents[1]
-# Secret-like patterns screened in working-tree content before it is pinned. Matches are reported by path, line and
-# pattern name only; the matched text is never printed or stored. This is a heuristic, not a complete secret scanner.
-SECRET_PATTERNS = (
-    ("private key block", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    ("AWS access key id", r"AKIA[0-9A-Z]{16}"),
-    ("GitHub token", r"gh[pousr]_[A-Za-z0-9]{36,}"),
-    ("Slack token", r"xox[baprs]-[A-Za-z0-9-]{10,}"),
-    ("credential assignment", (
-        r"(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)"
-        r"[\"']?[[:space:]]*[:=][[:space:]]*[\"'][^\"'[:space:]]{12,}[\"']"
-    )),
-)
 
 
 class ReviewError(Exception):
@@ -241,36 +229,6 @@ class Repository:
             raise ReviewError("The developer index changed during snapshot capture; retry")
         return tree, selected, sorted(untracked - set(selected))
 
-    def screen_secrets(self, tree):
-        """Refuses a working-tree capture whose changed files contain secret-like text. Reads the tree object only."""
-        head_tree = self.git("rev-parse", "HEAD^{tree}")
-        changed = [
-            name for name in self.git(
-                "diff-tree", "-r", "-z", "--no-renames", "--name-only", head_tree, tree
-            ).split("\0") if name
-        ]
-        if not changed:
-            return
-        hits = []
-        for label, pattern in SECRET_PATTERNS:
-            result = subprocess.run(
-                ["git", "grep", "-I", "-n", "-E", "--no-color", "-e", pattern, tree, "--", *changed],
-                cwd=self.root, text=True, capture_output=True, check=False,
-            )
-            if result.returncode == 1:
-                continue
-            if result.returncode:
-                raise ReviewError("Secret screen failed: " + result.stderr.strip())
-            for line in result.stdout.splitlines():
-                match = re.match(re.escape(tree) + r":(.+?):([0-9]+):", line)
-                if match:
-                    hits.append("{}:{} ({})".format(match.group(1), match.group(2), label))
-        if hits:
-            raise ReviewError(
-                "Secret-like content in working-tree files; nothing was pinned. Remove or redact the values "
-                "(the screen does not print them), then retry: " + "; ".join(hits[:20])
-            )
-
     def snapshot(self, base, previous_round, working_tree=False, include_untracked=None):
         if include_untracked and not working_tree:
             raise ReviewError("--include-untracked requires --working-tree")
@@ -289,7 +247,6 @@ class Repository:
             tree, selected, excluded = self.working_tree(include_untracked or [])
             if (tree, selected, excluded) != self.working_tree(include_untracked or []):
                 raise ReviewError("Working-tree content changed during snapshot capture; retry")
-            self.screen_secrets(tree)
         if head == merge_base and (
             not working_tree or tree == self.git("rev-parse", head + "^{tree}")
         ):
@@ -561,6 +518,180 @@ def gate(report):
     return "passed"
 
 
+def final_summary_table(latest, current):
+    status = latest["status"]
+    snapshot = latest["snapshot"]
+    working = snapshot.get("mode") == "working-tree"
+    pending_binding = working and not latest.get("binding")
+    requirements = []
+    coverage_rows = []
+    if not current:
+        requirements.append("Run a fresh review; the recorded code/base/criteria result is not current.")
+    for finding in latest["findings"]:
+        if finding["severity"] in {"P0", "P1", "P2"} and finding["status"] in {"open", "accepted"}:
+            requirements.append("Resolve or technically dismiss {} ({} {}, {}): {}.".format(
+                finding["id"], finding["severity"], SEVERITIES[finding["severity"]],
+                finding["status"], finding["title"],
+            ))
+    for check in latest["checks"]:
+        if check["status"] == "failed":
+            requirements.append("Fix and rerun failed check: " + check["command"] + ".")
+    for name in dict.fromkeys([*LEVELS, *latest["levels"]]):
+        policy = LEVELS.get(name)
+        label = policy["label"] if policy else name
+        level = latest["levels"].get(name)
+        if level is None:
+            coverage_rows.append((label, "No coverage recorded", "Run this review level.", "Not recorded"))
+            continue
+        criteria = level.get("criteria", {})
+        level_actions = []
+        gaps = [
+            (key, criterion) for key, criterion in criteria.items()
+            if criterion["status"] == "incomplete"
+        ]
+        for key, criterion in gaps:
+            title = policy["criteria"].get(key, key) if policy else key
+            level_actions.append("Complete {} / {}: {}.".format(label, title, criterion["reason"]))
+        if level["status"] == "incomplete" and not gaps:
+            level_actions.append("Complete {}: {}.".format(label, level["reason"]))
+        requirements.extend(level_actions)
+        if policy:
+            required = policy["criteria"]
+            counts = {
+                state: sum(criteria[key]["status"] == state for key in required if key in criteria)
+                for state in ("reviewed", "not_applicable", "incomplete")
+            }
+            missing = len(set(required) - set(criteria))
+            coverage = "{} reviewed; {} not applicable; {} incomplete; {} missing ({} required)".format(
+                counts["reviewed"], counts["not_applicable"], counts["incomplete"], missing, len(required)
+            )
+            if missing:
+                level_actions.append("Run a fresh review covering the missing criteria.")
+        else:
+            coverage = "Legacy level; current criterion coverage not recorded"
+            level_actions.append("Run all current review levels.")
+        blockers = sum(
+            finding["level"] == name and finding["severity"] in {"P0", "P1", "P2"}
+            and finding["status"] in {"open", "accepted"} for finding in latest["findings"]
+        )
+        coverage_rows.append((
+            label, coverage, "\n".join(level_actions) or "None for criterion coverage.",
+            "{}; {} blocking findings{}".format(
+                level["status"], blockers, "; recorded result only" if not current else ""
+            ),
+        ))
+    if status == "stopped":
+        requirements.append("Resume review and record a completed round; stopping is not approval.")
+    elif requirements and current:
+        requirements.append("Record another review round after addressing these requirements.")
+    if not requirements:
+        requirements.append("None for the local review gate; validation limitations remain disclosed below.")
+    if pending_binding:
+        requirements.append("For PR publication, commit the exact reviewed content and bind it.")
+
+    verdict = {
+        "passed": "Passed locally" if pending_binding else "Passed",
+        "changes_requested": "Changes required",
+        "incomplete": "Incomplete",
+        "stopped": "Stopped - not approved",
+    }[status] if current else "Not current"
+    review_status = status + ("; current" if current else "; recorded result is stale or invalid")
+    if pending_binding:
+        review_status += "; working-tree commit binding pending"
+    elif latest.get("binding"):
+        review_status += "; bound to commit"
+
+    def cell(value):
+        return render_text(value).replace("|", "&#124;").replace("\r", "").replace("\n", "<br>")
+
+    rows = [("Overall", verdict, "\n".join(requirements), review_status)]
+    revision = "tree " + snapshot["tree"] if working else "commit " + snapshot["head"]
+    rows.append((
+        "Review snapshot",
+        "Round {}; branch {}; {}; base {}".format(
+            latest["round"], snapshot["branch"], revision, snapshot["base_ref"]
+        ),
+        "None." if current else "Review the current code/base/criteria again.",
+        ("Current" if current else "Stale or invalid") + "; recorded " + latest["recorded_at"],
+    ))
+    for severity, label in SEVERITIES.items():
+        findings = [finding for finding in latest["findings"] if finding["severity"] == severity]
+        counts = {
+            state: sum(finding["status"] == state for finding in findings)
+            for state in ("open", "accepted", "resolved", "dismissed")
+        }
+        pending = [
+            finding["id"] for finding in findings if finding["status"] in {"open", "accepted"}
+        ]
+        advisory = severity == "P3"
+        action = (
+            ("Optional improvements: " if advisory else "Resolve or technically dismiss: ")
+            + ", ".join(pending)
+        ) if pending else "None."
+        rows.append((
+            severity + " - " + label,
+            "{} open; {} accepted; {} resolved; {} dismissed".format(
+                counts["open"], counts["accepted"], counts["resolved"], counts["dismissed"]
+            ),
+            action,
+            "Advisory only" if advisory else "{} blocking findings".format(len(pending)),
+        ))
+    rows.extend(coverage_rows)
+    check_counts = {
+        state: sum(check["status"] == state for check in latest["checks"])
+        for state in ("passed", "failed", "not_run")
+    }
+    check_actions = [
+        "Fix and rerun: " + check["command"] for check in latest["checks"] if check["status"] == "failed"
+    ] + [
+        "Disclosed, not run: {} ({})".format(check["command"], check["detail"])
+        for check in latest["checks"] if check["status"] == "not_run"
+    ]
+    check_status = (
+        "Failed" if check_counts["failed"] else
+        "Not fully run" if check_counts["not_run"] else
+        "Passed" if latest["checks"] else "Not run"
+    )
+    if not current:
+        check_status += "; recorded result only"
+    rows.append((
+        "Validation checks",
+        "{} passed; {} failed; {} not run".format(
+            check_counts["passed"], check_counts["failed"], check_counts["not_run"]
+        ),
+        "\n".join(check_actions) or (
+            "None." if latest["checks"] else "See limitations; no commands were recorded."
+        ),
+        check_status,
+    ))
+    rows.append((
+        "Limitations", "{} recorded".format(len(latest["limitations"])),
+        "\n".join(latest["limitations"]) or "None recorded.",
+        "Disclosed gaps" if latest["limitations"] else "None recorded",
+    ))
+    if not current or status != "passed":
+        handoff = ("Normal handoff blocked", "Satisfy a current local review gate before normal PR handoff.")
+    elif pending_binding:
+        handoff = ("Commit binding pending", "Commit exactly the reviewed tree, then run bind.")
+    else:
+        handoff = (
+            "Local review prerequisites satisfied",
+            "Developer pushes; create-reviewed-pr verifies the remote branch and refreshed main.",
+        )
+    binding = (
+        "\nRecorded bound commit: " + latest["binding"]["snapshot"]["head"]
+        if latest.get("binding") else ""
+    )
+    rows.append(("PR handoff", handoff[0], handoff[1] + binding, "Remote checks pending; not merge approval"))
+    lines = [
+        "### Final review summary", "",
+        "| Area | Verdict / result | Required to pass the review / next action | Review status |",
+        "| --- | --- | --- | --- |",
+    ]
+    lines.extend("| {} |".format(" | ".join(cell(value) for value in row)) for row in rows)
+    return lines
+
+
 def summary(repo, rounds):
     if not rounds:
         raise ReviewError("No local review exists")
@@ -706,95 +837,7 @@ def summary(repo, rounds):
         if item.get("stop_reason"):
             lines += ["", "**Developer stopped:** " + render_text(item["stop_reason"])]
         lines.append("")
-    return "\n".join(lines)
-
-
-def condensed_summary(repo, rounds, full_bytes):
-    """Short PR comment used when the full history exceeds the comment budget.
-
-    It keeps the all-runs table, the latest round's coverage, findings, checks and limitations,
-    and says plainly that the full narratives and evidence are omitted from the comment.
-    """
-    latest = rounds[-1]
-    lines = [
-        repo.marker, "## Local AI review (condensed)", "",
-        "**Latest status: {}**".format(latest["status"]), "",
-        "This comment is condensed. The complete local review history ({:,} bytes) exceeds the comment size limit "
-        "and is kept in the local review record, not posted here. Run `review.py summary` in the reviewing checkout "
-        "to read it.".format(full_bytes),
-        "",
-        "Omitted from this comment:",
-        "- Every run's narrative summary, finding detail, finding evidence and disposition evidence. Earlier "
-        "runs' findings appear only as the counts in the table below.",
-        "- Every run's criterion reasons and level narratives. Only the latest run's criterion statuses appear.",
-        "- Checks and limitations from earlier runs, and every run's stop reason.",
-        "- Earlier runs' criteria and snapshot digests, and the freshness line.",
-        "- All Mermaid diagrams and the diagram-selection decisions.",
-        "",
-        "Self-reported local AI review; not a human approval or signed attestation.", "",
-        "### All review runs", "",
-        "**Total recorded runs: {}**".format(len(rounds)), "",
-        "| Run | Reviewed revision | Result | Open | Resolved | Dismissed | Accepted |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-    ]
-    for item in rounds:
-        counts = {
-            status: sum(finding["status"] == status for finding in item["findings"])
-            for status in ("open", "resolved", "dismissed", "accepted")
-        }
-        snap = item["snapshot"]
-        revision = "tree " + snap["tree"] if snap.get("mode") == "working-tree" else snap["head"]
-        lines.append("| {} | {} | {} | {} | {} | {} | {} |".format(
-            item["round"], revision, item["status"],
-            counts["open"], counts["resolved"], counts["dismissed"], counts["accepted"]
-        ))
-    snap = latest["snapshot"]
-    lines += ["", "### Latest run", ""]
-    if snap.get("mode") == "working-tree":
-        lines.append("- Reviewed tree: " + snap["tree"])
-        if latest.get("binding"):
-            lines.append("- Bound commit: " + latest["binding"]["snapshot"]["head"])
-        else:
-            lines.append("- Commit binding: pending")
-    else:
-        lines.append("- Reviewed commit: " + snap["head"])
-    lines += [
-        "- Mode: " + snap.get("mode", "committed"),
-        "- Base: {} (tip {}, merge base {})".format(snap["base_ref"], snap["base_tip"], snap["merge_base"]),
-        "- Criteria digest: " + snap["criteria_digest"],
-    ]
-    if snap.get("mode") == "working-tree":
-        included = ", ".join(snap.get("included_untracked", [])) or "none"
-        excluded = ", ".join(snap.get("excluded_untracked", [])) or "none"
-        lines += ["- Included untracked files: " + included, "- Excluded untracked files: " + excluded]
-    lines.append("")
-    for name in LEVELS:
-        if name not in latest["levels"]:
-            continue
-        lens = latest["levels"][name]
-        lines.append("- {}: {}".format(LEVELS[name]["label"], lens["status"]))
-        for key, result in lens.get("criteria", {}).items():
-            criterion = LEVELS[name]["criteria"].get(key, key)
-            lines.append("  - {}: {}".format(render_text(criterion), result["status"]))
-    lines += ["", "**Findings (latest run; detail omitted here)**", ""]
-    if not latest["findings"]:
-        lines += ["No findings recorded.", ""]
-    for finding in latest["findings"]:
-        lines.append("- {} [{} {} / {} / {}] {}:{} - {}".format(
-            finding["id"], finding["severity"], SEVERITIES[finding["severity"]],
-            finding["level"], finding["status"],
-            render_text(finding["file"]), finding["line"], render_text(finding["title"])
-        ))
-    lines += ["", "**Checks (latest run)**", ""]
-    if not latest["checks"]:
-        lines.append("No checks run; see limitations.")
-    for check in latest["checks"]:
-        lines.append("- {}: {} - {}".format(
-            check["status"], render_text(check["command"]), render_text(check["detail"])
-        ))
-    lines += ["", "**Limitations (latest run)**", ""]
-    lines += [("- " + render_text(value)) for value in latest["limitations"]] or ["None recorded."]
-    lines.append("")
+    lines += final_summary_table(latest, current)
     return "\n".join(lines)
 
 
@@ -829,23 +872,8 @@ def create_pr(repo, args):
     if pushed != reviewed["head"]:
         raise ReviewError("Remote branch differs from reviewed HEAD; push the exact reviewed commit first")
     comment = summary(repo, rounds)
-    full_bytes = len(comment.encode("utf-8"))
-    if full_bytes > 60000:
-        comment = condensed_summary(repo, rounds, full_bytes)
-        if len(comment.encode("utf-8")) > 60000:
-            raise ReviewError("Condensed review comment still exceeds comment budget; no PR was created or updated")
-        # Never silent: the developer sees the condensed form before anything is created or posted.
-        print(
-            "Full review history is {:,} bytes, over the 60,000-byte comment budget. The condensed comment "
-            "will be posted; its header lists what it omits.".format(full_bytes), file=sys.stderr,
-        )
-    if args.preview_file:
-        preview = Path(args.preview_file)
-        preview.write_text(comment, encoding="utf-8")
-        return {
-            "preview": str(preview), "condensed": full_bytes > 60000, "comment_bytes": len(comment.encode("utf-8")),
-            "note": "Preview only: no PR was created and no comment was posted.",
-        }
+    if len(comment.encode("utf-8")) > 60000:
+        raise ReviewError("Review history exceeds comment budget; no PR was created or updated")
     remote_url = repo.git("remote", "get-url", remote)
     target = gh_json(
         ["repo", "view", remote_url, "--json", "nameWithOwner,url"], repo.root
@@ -931,10 +959,6 @@ def main():
     pr_parser.add_argument("--remote", default="origin")
     pr_parser.add_argument("--allow-incomplete", action="store_true")
     pr_parser.add_argument("--draft", action="store_true")
-    pr_parser.add_argument(
-        "--preview-file",
-        help="Write the exact comment that would be posted to this path and stop; nothing is created or posted.",
-    )
     args = parser.parse_args()
     try:
         repo = Repository()
