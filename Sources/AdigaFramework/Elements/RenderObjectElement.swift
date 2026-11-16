@@ -82,6 +82,12 @@ open class SingleChildRenderObjectElement: RenderObjectElement {
         }
     }
 
+    override func forgetChild(_ removed: Element) {
+        if child === removed {
+            child = nil
+        }
+    }
+
     public override func reconcileChildren() {
         guard let widget = widget as? any SingleChildRenderObjectWidget else {
             preconditionFailure("SingleChildRenderObjectElement requires a SingleChildRenderObjectWidget")
@@ -100,6 +106,10 @@ open class SingleChildRenderObjectElement: RenderObjectElement {
 open class MultiChildRenderObjectElement: RenderObjectElement {
     /// Child elements in widget order. Each element's `slot` equals its index.
     public private(set) var children: [Element] = []
+
+    override func forgetChild(_ removed: Element) {
+        children.removeAll { $0 === removed }
+    }
 
     public override func visitChildren(_ visitor: (Element) -> Void) {
         for child in children {

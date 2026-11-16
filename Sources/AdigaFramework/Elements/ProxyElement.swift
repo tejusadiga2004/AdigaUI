@@ -17,10 +17,18 @@ open class ProxyElement: Element {
 
     public override func performUpdate(oldWidget: any Widget) {
         child = updateChild(child, currentChildWidget(), slot: nil)
+        reapplyParentDataAbove()
+    }
+
+    override func forgetChild(_ removed: Element) {
+        if child === removed {
+            child = nil
+        }
     }
 
     public override func performRebuild() {
         child = updateChild(child, currentChildWidget(), slot: nil)
+        reapplyParentDataAbove()
     }
 
     public override func performUnmount() {

@@ -54,6 +54,17 @@ private struct Passthrough: ProxyWidget {
     var child: (any Widget)?
 }
 
+/// A keyed component whose child is a single render leaf. Used to test moves of non-render elements.
+@MainActor
+private struct KeyedWrapper: ComponentWidget {
+    var key: Key?
+    var tag: Int
+
+    func build(context: any BuildContext) -> any Widget {
+        LeafWidget(tag: tag)
+    }
+}
+
 @MainActor
 @Suite struct ElementCoreTests {
     // MARK: E4-S1 keys
@@ -187,6 +198,52 @@ private struct Passthrough: ProxyWidget {
 
         #expect(!leaf.mounted)
         #expect(owner.element(for: key) == nil)
+    }
+
+    @Test func keyedComponentMovedBetweenRowsKeepsItsRenderObjectUnderTheNewRow() {
+        let owner = makeOwner()
+        let key = Key.global()
+        let root = RowWidget(children: [
+            RowWidget(children: [KeyedWrapper(key: key, tag: 1)]),
+            RowWidget(children: []),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let wrapper = children(children(root)[0])[0]
+        let leafObject = testRenderObject(of: (wrapper as? ComponentElement)?.child)
+
+        root.update(
+            RowWidget(children: [
+                RowWidget(children: []),
+                RowWidget(children: [KeyedWrapper(key: key, tag: 1)]),
+            ]))
+        owner.buildScope()
+
+        let target = children(root)[1]
+        #expect(children(target).first === wrapper)
+        #expect(leafObject?.parent === (target as? RenderObjectElement)?.renderObject)
+    }
+
+    @Test func globalKeyMovedToAnEarlierSiblingKeepsItsElement() {
+        let owner = makeOwner()
+        let key = Key.global()
+        let root = RowWidget(children: [
+            RowWidget(children: []),
+            RowWidget(children: [LeafWidget(key: key, tag: 1)]),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = children(children(root)[1])[0]
+
+        root.update(
+            RowWidget(children: [
+                RowWidget(children: [LeafWidget(key: key, tag: 1)]),
+                RowWidget(children: []),
+            ]))
+        owner.buildScope()
+
+        #expect(children(children(root)[0]).first === leaf)
+        #expect(leaf.mounted)
+        #expect(!leaf.deactivated)
+        #expect(owner.element(for: key) === leaf)
     }
 
     @Test func ordinaryElementIsUnmountedImmediately() {

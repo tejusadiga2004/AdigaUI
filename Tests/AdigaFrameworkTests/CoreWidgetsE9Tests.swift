@@ -59,6 +59,21 @@ private struct AccentReader: ComponentWidget {
 private let red = Color(value: 0xFFFF_0000)
 private let green = Color(value: 0xFF00_FF00)
 
+/// Switches its child between a sized box and a leaf, so its render object changes type on rebuild.
+@MainActor
+private final class SwitchProbe {
+    var useLeaf = false
+}
+
+@MainActor
+private struct SwitchingChild: ComponentWidget {
+    let probe: SwitchProbe
+
+    func build(context: any BuildContext) -> any Widget {
+        probe.useLeaf ? LeafWidget(tag: 1) : SizedBox(width: 10, height: 10)
+    }
+}
+
 @MainActor
 @Suite struct CoreWidgetsE9Tests {
     // MARK: E9-S1 layout
@@ -148,6 +163,22 @@ private let green = Color(value: 0xFF00_FF00)
         #expect(box.hitTest(&inside, position: Offset(dx: 50, dy: 50)))
         var above = HitTestResult()
         #expect(!box.hitTest(&above, position: Offset(dx: 50, dy: 10)))
+    }
+
+    @Test func expandedKeepsItsFlexAfterItsChildChangesRenderType() {
+        let probe = SwitchProbe()
+        let owner = makeOwner()
+        let root = Row(children: [Expanded(child: SwitchingChild(probe: probe))]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.fit == .tight)
+
+        // The component under Expanded rebuilds into a leaf, which is a different render object type.
+        probe.useLeaf = true
+        let component = (boxChildren(root)[0] as? ProxyElement)?.child
+        component?.markNeedsBuild()
+        owner.buildScope()
+
+        #expect((renderBox(boxChildren(root)[0])?.parentData as? FlexParentData)?.fit == .tight)
     }
 
     // MARK: E9-S2 painting

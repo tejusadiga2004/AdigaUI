@@ -32,6 +32,7 @@ open class ComponentElement: Element {
     public override func performRebuild() {
         let built = buildWidget()
         child = updateChild(child, built, slot: slot)
+        reapplyParentDataAbove()
     }
 
     /// Produces the widget for the child subtree. Subclasses may override this.
@@ -44,6 +45,12 @@ open class ComponentElement: Element {
 
     public override func performSlotChanged() {
         child?.updateSlot(slot)
+    }
+
+    override func forgetChild(_ removed: Element) {
+        if child === removed {
+            child = nil
+        }
     }
 
     public override func performUnmount() {

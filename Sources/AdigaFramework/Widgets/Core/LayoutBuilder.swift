@@ -66,6 +66,12 @@ final class LayoutBuilderElement: RenderObjectElement {
         child = updateChild(child, built, slot: nil)
     }
 
+    override func forgetChild(_ removed: Element) {
+        if child === removed {
+            child = nil
+        }
+    }
+
     public override func performUnmount() {
         child = nil
         super.performUnmount()

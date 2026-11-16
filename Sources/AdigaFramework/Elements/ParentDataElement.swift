@@ -19,15 +19,15 @@ extension ParentDataWidget {
 open class ParentDataElement: ProxyElement {
     public override func performMount() {
         super.performMount()
-        applyParentData()
+        refreshParentData()
     }
 
     public override func performUpdate(oldWidget: any Widget) {
         super.performUpdate(oldWidget: oldWidget)
-        applyParentData()
+        refreshParentData()
     }
 
-    private func applyParentData() {
+    func refreshParentData() {
         guard let widget = widget as? any ParentDataWidget, let child,
             let object = firstRenderObject(of: child)
         else { return }
