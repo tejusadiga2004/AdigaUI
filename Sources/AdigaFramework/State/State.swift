@@ -27,13 +27,13 @@ public struct State<Value>: DynamicProperty {
         stateBox = StateBox(wrappedValue)
     }
 
-    /// The stored value. Reading it reads the element's storage. Writing it marks the element dirty.
     /// `$value` gives a `Binding` that reads and writes this storage.
     public var projectedValue: Binding<Value> {
         let box = stateBox
         return Binding(get: { box.value }, set: { box.value = $0 })
     }
 
+    /// The stored value. Reading it reads the element's storage. Writing it marks the element dirty.
     public var wrappedValue: Value {
         get { stateBox.value }
         nonmutating set { stateBox.value = newValue }

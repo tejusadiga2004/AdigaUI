@@ -65,6 +65,7 @@ public struct Environment<Value>: DynamicProperty {
     }
 
     /// The value from the nearest scope, or the key's default. Reading during build records a dependency.
+    /// Outside a mounted element there is no scope to read, so this returns the key's default and records nothing.
     public var wrappedValue: Value {
         box.currentValue()
     }

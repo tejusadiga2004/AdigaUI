@@ -15,7 +15,7 @@ private func children(_ element: Element) -> [Element] {
     (element as? MultiChildRenderObjectElement)?.children ?? []
 }
 
-/// Value read by `Reader` through the nearest `Theme`, with the count of its builds.
+/// Value read by `Reader` through the nearest `TestTheme`, with the count of its builds.
 @MainActor
 private final class ReadProbe {
     var builds = 0
@@ -24,24 +24,24 @@ private final class ReadProbe {
 
 /// Inherited data: `value` is what descendants read.
 @MainActor
-private struct Theme: InheritedWidget {
+private struct TestTheme: InheritedWidget {
     var key: Key? = nil
     var value: Int
     var child: (any Widget)?
 
     func updateShouldNotify(_ oldWidget: any InheritedWidget) -> Bool {
-        (oldWidget as? Theme)?.value != value
+        (oldWidget as? TestTheme)?.value != value
     }
 }
 
-/// Reads `Theme` during build and records what it saw.
+/// Reads `TestTheme` during build and records what it saw.
 @MainActor
 private struct Reader: ComponentWidget {
     let probe: ReadProbe
 
     func build(context: any BuildContext) -> any Widget {
         probe.builds += 1
-        let theme = context.dependOnInheritedWidget(of: Theme.self)
+        let theme = context.dependOnInheritedWidget(of: TestTheme.self)
         probe.seen = theme?.value
         return LeafWidget(tag: theme?.value ?? -1)
     }
@@ -121,6 +121,74 @@ private struct Passthrough: ProxyWidget {
         #expect(owner.element(for: key) == nil)
     }
 
+    @Test func deactivatedSubtreeKeysAreUnregisteredAndRestoredOnReinsertion() {
+        let owner = makeOwner()
+        let rowKey = Key.global()
+        let leafKey = Key.global()
+        let root = RowWidget(children: [
+            RowWidget(key: rowKey, children: [LeafWidget(key: leafKey, tag: 1)])
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = children(children(root)[0])[0]
+
+        // The keyed row is dropped. Its keyed leaf is inside the deactivated subtree, so it is not live.
+        root.update(RowWidget(children: [LeafWidget(tag: 2)]))
+        #expect(owner.element(for: rowKey) == nil)
+        #expect(owner.element(for: leafKey) == nil)
+        #expect(leaf.mounted)
+
+        // The row comes back under its key, and the leaf with it.
+        let row = RowWidget(key: rowKey, children: [LeafWidget(key: leafKey, tag: 1)])
+        root.update(RowWidget(children: [LeafWidget(tag: 2), row]))
+        #expect(owner.element(for: leafKey) === leaf)
+        #expect(children(children(root)[1]).first === leaf)
+    }
+
+    @Test func globalKeyUnderARemovedAncestorIsReinsertedWithItsState() {
+        let owner = makeOwner()
+        let key = Key.global()
+        let root = RowWidget(children: [
+            RowWidget(children: [LeafWidget(key: key, tag: 1)]),
+            RowWidget(children: []),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = children(children(root)[0])[0]
+
+        // The keyed leaf sits under a keyless row that is dropped. It is deactivated, not unmounted.
+        root.update(RowWidget(children: [LeafWidget(tag: 2), RowWidget(children: [])]))
+        #expect(leaf.deactivated)
+        #expect(leaf.mounted)
+
+        // A later update in the same build scope puts the same key under another row.
+        root.update(RowWidget(children: [LeafWidget(tag: 2), RowWidget(children: [LeafWidget(key: key, tag: 1)])]))
+        owner.buildScope()
+
+        let target = children(root)[1]
+        #expect(children(target).first === leaf)
+        #expect(leaf.mounted)
+        #expect(!leaf.deactivated)
+        #expect(owner.element(for: key) === leaf)
+    }
+
+    @Test func globalKeyUnderARemovedAncestorIsUnmountedIfNotReinserted() {
+        let owner = makeOwner()
+        let key = Key.global()
+        let root = RowWidget(children: [
+            RowWidget(children: [LeafWidget(key: key, tag: 1)]),
+            RowWidget(children: []),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = children(children(root)[0])[0]
+
+        root.update(RowWidget(children: [LeafWidget(tag: 2), RowWidget(children: [])]))
+        #expect(leaf.deactivated)
+
+        owner.buildScope()
+
+        #expect(!leaf.mounted)
+        #expect(owner.element(for: key) == nil)
+    }
+
     @Test func ordinaryElementIsUnmountedImmediately() {
         let owner = makeOwner()
         let root = RowWidget(children: [LeafWidget(key: .value("a"), tag: 1)]).createElement()
@@ -147,12 +215,12 @@ private struct Passthrough: ProxyWidget {
 
     @Test func readerSeesInheritedValueAndRebuildsOnChange() {
         let probe = ReadProbe()
-        let root = Theme(value: 1, child: Reader(probe: probe)).createElement()
+        let root = TestTheme(value: 1, child: Reader(probe: probe)).createElement()
         root.mount(parent: nil, slot: nil, owner: makeOwner())
         #expect(probe.seen == 1)
         #expect(probe.builds == 1)
 
-        root.update(Theme(value: 2, child: Reader(probe: probe)))
+        root.update(TestTheme(value: 2, child: Reader(probe: probe)))
 
         #expect(probe.seen == 2)
         #expect(probe.builds == 2)

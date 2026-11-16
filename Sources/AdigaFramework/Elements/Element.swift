@@ -65,18 +65,15 @@ open class Element: BuildContext {
         self.owner = parent.owner
         setDepth((parent.depth) + 1)
         deactivated = false
-        if let key = widget.key, key.isGlobal {
-            owner?.register(self, key: key)
-        }
+        setGlobalRegistration(true)
         performActivate()
     }
 
-    /// Takes this element out of the tree and keeps it in the build owner's inactive list.
+    /// Takes this element out of the tree and keeps it in the build owner's inactive list. Its subtree's global
+    /// keys are unregistered too, so `BuildOwner.element(for:)` never returns an element outside the tree.
     final func deactivate() {
         guard mounted, !deactivated else { return }
-        if let key = widget.key, key.isGlobal {
-            owner?.unregister(self, key: key)
-        }
+        setGlobalRegistration(false)
         deactivated = true
         dirty = false
         parent = nil
@@ -87,6 +84,30 @@ open class Element: BuildContext {
     private func setDepth(_ newDepth: Int) {
         depth = newDepth
         visitChildren { $0.setDepth(newDepth + 1) }
+    }
+
+    /// Registers or unregisters the global keys in this subtree with the build owner.
+    private func setGlobalRegistration(_ registered: Bool) {
+        if let key = widget.key, key.isGlobal, let owner {
+            if registered {
+                owner.register(self, key: key)
+            } else {
+                owner.unregister(self, key: key)
+            }
+        }
+        visitChildren { $0.setGlobalRegistration(registered) }
+    }
+
+    /// `true` when this element, or an ancestor, is deactivated. Such an element is outside the tree.
+    private var isDetached: Bool {
+        var current: Element? = self
+        while let element = current {
+            if element.deactivated {
+                return true
+            }
+            current = element.parent
+        }
+        return false
     }
 
     /// Replaces the configuring widget. `newWidget` must satisfy `canUpdate` with the current one.
@@ -101,7 +122,7 @@ open class Element: BuildContext {
 
     /// Re-runs the element's own build step without a new widget. No-op when unmounted.
     public final func rebuild() {
-        guard mounted, !deactivated else { return }
+        guard mounted, !isDetached else { return }
         dirty = false
         performRebuild()
     }
@@ -111,7 +132,7 @@ open class Element: BuildContext {
     /// Repeated calls before the rebuild share one entry. No-op when unmounted, or when the element
     /// has no owner (a root mounted without one).
     public final func markNeedsBuild() {
-        guard mounted, !deactivated, let owner, !dirty else { return }
+        guard mounted, !isDetached, let owner, !dirty else { return }
         dirty = true
         owner.scheduleBuild(for: self)
     }
@@ -129,7 +150,12 @@ open class Element: BuildContext {
         if let key = widget.key, key.isGlobal {
             owner?.unregister(self, key: key)
         }
-        visitChildren { $0.unmount() }
+        // A global-key descendant that was deactivated on its own stays in the inactive list. It is not unmounted here.
+        visitChildren { child in
+            if !child.deactivated {
+                child.unmount()
+            }
+        }
         performUnmount()
         mounted = false
         deactivated = false
@@ -325,12 +351,27 @@ open class Element: BuildContext {
     }
 
     /// Removes `element` from this parent. A global-key element is deactivated for the rest of the build scope.
-    /// Any other element is unmounted now.
+    /// Any other element is unmounted now, after the global-key elements inside it are deactivated, so that they
+    /// can still be reinserted elsewhere.
     private func discard(_ element: Element) {
         if let key = element.widget.key, key.isGlobal, let owner {
             owner.deactivate(element, key: key)
         } else {
+            if let owner {
+                deactivateGlobalDescendants(of: element, owner: owner)
+            }
             element.unmount()
+        }
+    }
+
+    /// Deactivates the topmost global-key elements below `element`. It does not touch `element` itself.
+    private func deactivateGlobalDescendants(of element: Element, owner: BuildOwner) {
+        element.visitChildren { child in
+            if let key = child.widget.key, key.isGlobal {
+                owner.deactivate(child, key: key)
+            } else {
+                deactivateGlobalDescendants(of: child, owner: owner)
+            }
         }
     }
 

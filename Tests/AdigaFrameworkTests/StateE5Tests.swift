@@ -185,6 +185,11 @@ private struct AccentReader: ComponentWidget {
         #expect(probe.seenAccent == Color.black)
     }
 
+    @Test func environmentReadOutsideAMountedElementReturnsTheDefault() {
+        let reader = AccentReader(probe: Probe())
+        #expect(reader.accent == Color.black)
+    }
+
     @Test func changedEnvironmentValueRebuildsReaders() {
         let probe = Probe()
         var first = EnvironmentValues()
