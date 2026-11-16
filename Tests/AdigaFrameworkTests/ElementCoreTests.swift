@@ -262,6 +262,29 @@ private struct KeyedWrapper: ComponentWidget {
         #expect(owner.element(for: innerKey) === leaf)
     }
 
+    @Test func globalKeyNestedUnderAStolenGlobalKeyKeepsItsElement() {
+        let owner = makeOwner()
+        let stolenKey = Key.global()
+        let innerKey = Key.global()
+        let root = RowWidget(children: [
+            RowWidget(children: []),
+            RowWidget(children: [RowWidget(key: stolenKey, children: [LeafWidget(key: innerKey, tag: 1)])]),
+        ]).createElement()
+        root.mount(parent: nil, slot: nil, owner: owner)
+        let leaf = children(children(children(root)[1])[0])[0]
+
+        // The first row takes the stolen global key from the second row, then reinserts its nested key in the same scope.
+        let stolenRow = RowWidget(key: stolenKey, children: [LeafWidget(key: innerKey, tag: 1)])
+        let stealingRow = RowWidget(children: [stolenRow])
+        root.update(RowWidget(children: [stealingRow, RowWidget(children: [])]))
+        owner.buildScope()
+
+        #expect(children(children(children(root)[0])[0]).first === leaf)
+        #expect(leaf.mounted)
+        #expect(!leaf.deactivated)
+        #expect(owner.element(for: innerKey) === leaf)
+    }
+
     @Test func globalKeyUnderARemovedAncestorIsUnmountedIfNotReinserted() {
         let owner = makeOwner()
         let key = Key.global()

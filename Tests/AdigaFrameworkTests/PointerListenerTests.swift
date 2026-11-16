@@ -111,6 +111,24 @@ private func down(_ x: Double, _ y: Double) -> PointerEvent {
         #expect(tally.value == 0)
     }
 
+    @Test func hiddenOpacityDoesNotReceivePointerDown() {
+        let tally = Tally()
+        let app = Center(
+            child: SizedBox(
+                width: 40, height: 40,
+                child: Opacity(
+                    opacity: 0,
+                    child: Listener(onPointerDown: { tally.value += 1 }, child: ColoredBox(color: red))
+                )
+            ))
+        let runtime = makeRuntime(app, width: 120, height: 80)
+        runtime.pumpFrame()
+
+        runtime.handlePointerEvent(down(60, 40))
+
+        #expect(tally.value == 0)
+    }
+
     @Test func listenerStaysInHitPathWhenItsChildIsHit() {
         let app = Listener(onPointerDown: {}, child: ColoredBox(color: red))
         let runtime = makeRuntime(app, width: 60, height: 60)

@@ -423,6 +423,8 @@ open class Element: BuildContext {
             ancestor = element.parent
         }
         old.forgetChild(active)
+        // Nested global keys are deactivated first, as on the discard path, so a same-scope reinsert finds them.
+        deactivateGlobalDescendants(of: active, owner: owner)
         owner.deactivate(active, key: key)
     }
 

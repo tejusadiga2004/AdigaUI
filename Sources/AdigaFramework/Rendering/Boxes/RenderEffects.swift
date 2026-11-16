@@ -31,6 +31,13 @@ public final class RenderOpacity: RenderProxyBox {
         child.paintNode(into: &canvas, offset: offset + boxOffset(of: child))
         canvas.restore()
     }
+
+    /// A fully transparent box is not painted, so it must not receive pointer hits either. Otherwise a hidden
+    /// control inside `Opacity(opacity: 0)` would still act on clicks.
+    public override func hitTest(_ result: inout HitTestResult, position: Offset) -> Bool {
+        if opacity <= 0 { return false }
+        return super.hitTest(&result, position: position)
+    }
 }
 
 /// Clips its child to its own rectangle (Flutter's RenderClipRect).
