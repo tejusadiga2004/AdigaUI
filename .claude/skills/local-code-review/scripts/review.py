@@ -676,9 +676,10 @@ def condensed_summary(repo, rounds, full_bytes):
     lines = [
         repo.marker, "## Local AI review (condensed)", "",
         "**Latest status: {}**".format(latest["status"]), "",
-        "This comment is condensed. The complete local review history ({:,} bytes: every run's narrative, "
-        "evidence, dispositions and checks) exceeds the comment size limit and is kept in the local review "
-        "record, not posted here. Run `review.py summary` in the reviewing checkout to read it.".format(full_bytes),
+        "This comment is condensed. It omits every run's narrative, finding detail and evidence, disposition "
+        "evidence, criterion reasons and diagrams. The complete local review history ({:,} bytes) exceeds the "
+        "comment size limit and is kept in the local review record, not posted here. Run `review.py summary` "
+        "in the reviewing checkout to read it.".format(full_bytes),
         "",
         "Self-reported local AI review; not a human approval or signed attestation.", "",
         "### All review runs", "",
