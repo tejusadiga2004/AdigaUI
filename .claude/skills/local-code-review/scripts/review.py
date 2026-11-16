@@ -666,6 +666,78 @@ def summary(repo, rounds):
     return "\n".join(lines)
 
 
+def condensed_summary(repo, rounds, full_bytes):
+    """Short PR comment used when the full history exceeds the comment budget.
+
+    It keeps the all-runs table, the latest round's coverage, findings, checks and limitations,
+    and says plainly that the full narratives and evidence are omitted from the comment.
+    """
+    latest = rounds[-1]
+    lines = [
+        repo.marker, "## Local AI review (condensed)", "",
+        "**Latest status: {}**".format(latest["status"]), "",
+        "This comment is condensed. The complete local review history ({:,} bytes: every run's narrative, "
+        "evidence, dispositions and checks) exceeds the comment size limit and is kept in the local review "
+        "record, not posted here. Run `review.py summary` in the reviewing checkout to read it.".format(full_bytes),
+        "",
+        "Self-reported local AI review; not a human approval or signed attestation.", "",
+        "### All review runs", "",
+        "**Total recorded runs: {}**".format(len(rounds)), "",
+        "| Run | Reviewed revision | Result | Open | Resolved | Dismissed | Accepted |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for item in rounds:
+        counts = {
+            status: sum(finding["status"] == status for finding in item["findings"])
+            for status in ("open", "resolved", "dismissed", "accepted")
+        }
+        snap = item["snapshot"]
+        revision = "tree " + snap["tree"] if snap.get("mode") == "working-tree" else snap["head"]
+        lines.append("| {} | {} | {} | {} | {} | {} | {} |".format(
+            item["round"], revision, item["status"],
+            counts["open"], counts["resolved"], counts["dismissed"], counts["accepted"]
+        ))
+    snap = latest["snapshot"]
+    lines += ["", "### Latest run", ""]
+    if snap.get("mode") == "working-tree":
+        lines.append("- Reviewed tree: " + snap["tree"])
+        if latest.get("binding"):
+            lines.append("- Bound commit: " + latest["binding"]["snapshot"]["head"])
+        else:
+            lines.append("- Commit binding: pending")
+    else:
+        lines.append("- Reviewed commit: " + snap["head"])
+    lines.append("")
+    for name in LEVELS:
+        if name not in latest["levels"]:
+            continue
+        lens = latest["levels"][name]
+        lines.append("- {}: {}".format(LEVELS[name]["label"], lens["status"]))
+        for key, result in lens.get("criteria", {}).items():
+            criterion = LEVELS[name]["criteria"].get(key, key)
+            lines.append("  - {}: {}".format(render_text(criterion), result["status"]))
+    lines += ["", "**Findings (latest run; detail omitted here)**", ""]
+    if not latest["findings"]:
+        lines += ["No findings recorded.", ""]
+    for finding in latest["findings"]:
+        lines.append("- {} [{} {} / {} / {}] {}:{} - {}".format(
+            finding["id"], finding["severity"], SEVERITIES[finding["severity"]],
+            finding["level"], finding["status"],
+            render_text(finding["file"]), finding["line"], render_text(finding["title"])
+        ))
+    lines += ["", "**Checks (latest run)**", ""]
+    if not latest["checks"]:
+        lines.append("No checks run; see limitations.")
+    for check in latest["checks"]:
+        lines.append("- {}: {} - {}".format(
+            check["status"], render_text(check["command"]), render_text(check["detail"])
+        ))
+    lines += ["", "**Limitations (latest run)**", ""]
+    lines += [("- " + render_text(value)) for value in latest["limitations"]] or ["None recorded."]
+    lines.append("")
+    return "\n".join(lines)
+
+
 def gh_json(args, cwd, payload=None):
     output = run(
         ["gh", *args], cwd=cwd,
@@ -697,8 +769,11 @@ def create_pr(repo, args):
     if pushed != reviewed["head"]:
         raise ReviewError("Remote branch differs from reviewed HEAD; push the exact reviewed commit first")
     comment = summary(repo, rounds)
-    if len(comment.encode("utf-8")) > 60000:
-        raise ReviewError("Review history exceeds comment budget; no PR was created or updated")
+    full_bytes = len(comment.encode("utf-8"))
+    if full_bytes > 60000:
+        comment = condensed_summary(repo, rounds, full_bytes)
+        if len(comment.encode("utf-8")) > 60000:
+            raise ReviewError("Condensed review comment still exceeds comment budget; no PR was created or updated")
     remote_url = repo.git("remote", "get-url", remote)
     target = gh_json(
         ["repo", "view", remote_url, "--json", "nameWithOwner,url"], repo.root
