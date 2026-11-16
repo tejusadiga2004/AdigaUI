@@ -54,9 +54,11 @@ public final class RenderStack: RenderBox {
             sizedHeight = Swift.max(sizedHeight, child.size.height)
         }
 
-        let width = hasUnpositioned ? sizedWidth : (constraints.hasBoundedWidth ? constraints.maxWidth : constraints.minWidth)
+        let width =
+            hasUnpositioned ? sizedWidth : (constraints.hasBoundedWidth ? constraints.maxWidth : constraints.minWidth)
         let height =
-            hasUnpositioned ? sizedHeight : (constraints.hasBoundedHeight ? constraints.maxHeight : constraints.minHeight)
+            hasUnpositioned
+            ? sizedHeight : (constraints.hasBoundedHeight ? constraints.maxHeight : constraints.minHeight)
         let size = constraints.constrain(Size(width: width, height: height))
 
         for child in children where isPositioned(child) {
@@ -100,7 +102,9 @@ public final class RenderStack: RenderBox {
     }
 
     /// The allowed range along one axis. Both edges fix the length. A length fixes it. Otherwise it is loose.
-    private func axisRange(start: Double?, end: Double?, length: Double?, extent: Double) -> (lower: Double, upper: Double) {
+    private func axisRange(
+        start: Double?, end: Double?, length: Double?, extent: Double
+    ) -> (lower: Double, upper: Double) {
         if let start, let end {
             let fixed = Swift.max(0, extent - start - end)
             return (fixed, fixed)

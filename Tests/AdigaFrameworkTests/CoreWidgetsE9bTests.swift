@@ -91,10 +91,11 @@ private struct RedFill: CustomPainter {
 
         var canvas = Canvas()
         box.paint(into: &canvas, offset: .zero)
-        #expect(canvas.finish().commands.contains { command in
-            if case .clipPath = command { return true }
-            return false
-        })
+        #expect(
+            canvas.finish().commands.contains { command in
+                if case .clipPath = command { return true }
+                return false
+            })
     }
 
     @Test func backdropFilterRecordsItsFilterInTheLayer() {
@@ -108,12 +109,13 @@ private struct RedFill: CustomPainter {
 
         var canvas = Canvas()
         box.paint(into: &canvas, offset: .zero)
-        #expect(canvas.finish().commands.contains { command in
-            if case .saveLayer(let effects) = command {
-                return effects.backdropFilter == .blur(sigmaX: 2, sigmaY: 2)
-            }
-            return false
-        })
+        #expect(
+            canvas.finish().commands.contains { command in
+                if case .saveLayer(let effects) = command {
+                    return effects.backdropFilter == .blur(sigmaX: 2, sigmaY: 2)
+                }
+                return false
+            })
     }
 
     @Test func customPaintDrawsItsPainterUnderTheChild() {
@@ -124,10 +126,11 @@ private struct RedFill: CustomPainter {
 
         var canvas = Canvas()
         box.paint(into: &canvas, offset: .zero)
-        #expect(canvas.finish().commands.contains { command in
-            if case .drawRect(_, let paint) = command { return paint.color == red }
-            return false
-        })
+        #expect(
+            canvas.finish().commands.contains { command in
+                if case .drawRect(_, let paint) = command { return paint.color == red }
+                return false
+            })
     }
 
     @Test func customPaintWithoutChildSizesToSmallestConstraints() {

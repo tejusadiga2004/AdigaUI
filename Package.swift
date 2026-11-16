@@ -12,7 +12,7 @@ let package = Package(
     name: "Adiga",
     platforms: [
         // Apple platforms use the SDK Foundation; FoundationEssentials (open-source swift-foundation) is used on Linux and Windows only.
-        .macOS("15"),
+        .macOS("15")
     ],
     products: [
         .library(name: "AdigaFoundation", targets: ["AdigaFoundation"]),
@@ -45,7 +45,10 @@ let package = Package(
             dependencies: [.target(name: "CSkiaBinary", condition: .when(platforms: [.macOS]))],
             path: "Sources/CSkia",
             // Skia headers live in the bundle as include/...; the bundle root must be on the search path.
-            cxxSettings: [.headerSearchPath("../../ThirdParty/skia/CSkiaBinary.artifactbundle/CSkiaBinary", .when(platforms: [.macOS]))],
+            cxxSettings: [
+                .headerSearchPath(
+                    "../../ThirdParty/skia/CSkiaBinary.artifactbundle/CSkiaBinary", .when(platforms: [.macOS]))
+            ],
             linkerSettings: [
                 .linkedFramework("CoreFoundation", .when(platforms: [.macOS])),
                 .linkedFramework("CoreGraphics", .when(platforms: [.macOS])),
@@ -56,7 +59,11 @@ let package = Package(
         ),
         .target(
             name: "AdigaFoundation",
-            dependencies: [.product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows]))]
+            dependencies: [
+                .product(
+                    name: "FoundationEssentials", package: "swift-foundation",
+                    condition: .when(platforms: [.linux, .windows]))
+            ]
         ),
         .target(name: "AdigaGraphics", dependencies: ["AdigaFoundation"]),
         .target(name: "AdigaRenderer", dependencies: ["AdigaFoundation", "AdigaGraphics"]),
@@ -69,7 +76,9 @@ let package = Package(
             name: "AdigaTesting",
             dependencies: [
                 "AdigaFoundation", "AdigaGraphics", "AdigaRenderer", "AdigaSoftware", "AdigaPlatform",
-                .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows])),
+                .product(
+                    name: "FoundationEssentials", package: "swift-foundation",
+                    condition: .when(platforms: [.linux, .windows])),
             ]
         ),
 
@@ -117,22 +126,39 @@ let package = Package(
         ),
         .testTarget(
             name: "AdigaFoundationTests",
-            dependencies: ["AdigaFoundation", .product(name: "Testing", package: "swift-testing"), .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows]))]
+            dependencies: [
+                "AdigaFoundation", .product(name: "Testing", package: "swift-testing"),
+                .product(
+                    name: "FoundationEssentials", package: "swift-foundation",
+                    condition: .when(platforms: [.linux, .windows])),
+            ]
         ),
         .testTarget(
             name: "AdigaGraphicsTests",
-            dependencies: ["AdigaGraphics", .product(name: "Testing", package: "swift-testing"), .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows]))]
+            dependencies: [
+                "AdigaGraphics", .product(name: "Testing", package: "swift-testing"),
+                .product(
+                    name: "FoundationEssentials", package: "swift-foundation",
+                    condition: .when(platforms: [.linux, .windows])),
+            ]
         ),
         .testTarget(
             name: "AdigaSoftwareTests",
-            dependencies: ["AdigaSoftware", "AdigaTesting", "CSkia", .product(name: "Testing", package: "swift-testing"), .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows]))]
+            dependencies: [
+                "AdigaSoftware", "AdigaTesting", "CSkia", .product(name: "Testing", package: "swift-testing"),
+                .product(
+                    name: "FoundationEssentials", package: "swift-foundation",
+                    condition: .when(platforms: [.linux, .windows])),
+            ]
         ),
         .testTarget(
             name: "AdigaTestingTests",
             dependencies: [
                 "AdigaTesting", "AdigaSoftware", "AdigaPlatform",
                 .product(name: "Testing", package: "swift-testing"),
-                .product(name: "FoundationEssentials", package: "swift-foundation", condition: .when(platforms: [.linux, .windows])),
+                .product(
+                    name: "FoundationEssentials", package: "swift-foundation",
+                    condition: .when(platforms: [.linux, .windows])),
             ],
             exclude: ["Goldens"]
         ),

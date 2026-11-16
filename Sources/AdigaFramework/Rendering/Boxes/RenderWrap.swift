@@ -50,7 +50,8 @@ public final class RenderWrap: RenderBox {
         let horizontal = direction == .horizontal
         let maxMain = horizontal ? constraints.maxWidth : constraints.maxHeight
         let bounded = maxMain.isFinite
-        let childMax = horizontal
+        let childMax =
+            horizontal
             ? BoxConstraints(minWidth: 0, maxWidth: maxMain, minHeight: 0, maxHeight: constraints.maxHeight)
             : BoxConstraints(minWidth: 0, maxWidth: constraints.maxWidth, minHeight: 0, maxHeight: maxMain)
 
@@ -73,7 +74,8 @@ public final class RenderWrap: RenderBox {
             if inRun {
                 runMain += spacing
             }
-            let offset = horizontal
+            let offset =
+                horizontal
                 ? Offset(dx: runMain, dy: nextRunCross)
                 : Offset(dx: nextRunCross, dy: runMain)
             setBoxOffset(offset, for: child)
@@ -84,7 +86,8 @@ public final class RenderWrap: RenderBox {
         }
 
         let totalCross = nextRunCross + runCross
-        let size = horizontal
+        let size =
+            horizontal
             ? Size(width: longestRun, height: totalCross)
             : Size(width: totalCross, height: longestRun)
         return constraints.constrain(size)

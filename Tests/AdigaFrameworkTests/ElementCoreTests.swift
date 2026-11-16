@@ -242,7 +242,9 @@ private struct Passthrough: ProxyWidget {
 
         #expect(proxy is ProxyElement)
         #expect(testRenderObject(of: (proxy as? ProxyElement)?.child)?.tag == 7)
-        #expect(testRenderObject(of: (proxy as? ProxyElement)?.child)?.parent === (root as? RenderObjectElement)?.renderObject)
+        #expect(
+            testRenderObject(of: (proxy as? ProxyElement)?.child)?.parent
+                === (root as? RenderObjectElement)?.renderObject)
     }
 
     // MARK: E4-S4 reconciliation

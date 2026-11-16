@@ -164,10 +164,11 @@ private let green = Color(value: 0xFF00_FF00)
         var canvas = Canvas()
         box.paint(into: &canvas, offset: .zero)
         let commands = canvas.finish().commands
-        #expect(commands.contains { command in
-            if case .saveLayer(let effects) = command { return effects.opacity == 0.5 }
-            return false
-        })
+        #expect(
+            commands.contains { command in
+                if case .saveLayer(let effects) = command { return effects.opacity == 0.5 }
+                return false
+            })
     }
 
     @Test func clipWidgetsEmitTheirClip() {
@@ -176,20 +177,22 @@ private let green = Color(value: 0xFF00_FF00)
         rootBox(rect).layout(.tight(Size(width: 10, height: 10)))
         var rectCanvas = Canvas()
         rootBox(rect).paint(into: &rectCanvas, offset: .zero)
-        #expect(rectCanvas.finish().commands.contains { command in
-            if case .clipRect = command { return true }
-            return false
-        })
+        #expect(
+            rectCanvas.finish().commands.contains { command in
+                if case .clipRect = command { return true }
+                return false
+            })
 
         let rounded = ClipRRect(radius: 4, child: SizedBox(width: 10, height: 10)).createElement()
         rounded.mount(parent: nil, slot: nil, owner: makeOwner())
         rootBox(rounded).layout(.tight(Size(width: 10, height: 10)))
         var roundedCanvas = Canvas()
         rootBox(rounded).paint(into: &roundedCanvas, offset: .zero)
-        #expect(roundedCanvas.finish().commands.contains { command in
-            if case .clipRRect = command { return true }
-            return false
-        })
+        #expect(
+            roundedCanvas.finish().commands.contains { command in
+                if case .clipRRect = command { return true }
+                return false
+            })
     }
 
     @Test func transformHitTestUsesTheInverseMatrix() {
@@ -222,14 +225,16 @@ private let green = Color(value: 0xFF00_FF00)
         var canvas = Canvas()
         box.paint(into: &canvas, offset: .zero)
         let commands = canvas.finish().commands
-        #expect(commands.contains { command in
-            if case .drawRect(_, let paint) = command { return paint.color == red }
-            return false
-        })
-        #expect(commands.contains { command in
-            if case .drawRRect(_, let paint) = command { return paint.style == .stroke && paint.color == green }
-            return false
-        })
+        #expect(
+            commands.contains { command in
+                if case .drawRect(_, let paint) = command { return paint.color == red }
+                return false
+            })
+        #expect(
+            commands.contains { command in
+                if case .drawRRect(_, let paint) = command { return paint.style == .stroke && paint.color == green }
+                return false
+            })
     }
 
     // MARK: E9-S3 inherited data and builders

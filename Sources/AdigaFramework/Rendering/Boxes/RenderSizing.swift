@@ -85,7 +85,8 @@ public final class RenderFittedBox: RenderProxyBox {
         guard let child else {
             return constraints.constrain(.zero)
         }
-        child.layout(BoxConstraints(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity), parentUsesSize: true)
+        child.layout(
+            BoxConstraints(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity), parentUsesSize: true)
         setBoxOffset(.zero, for: child)
         let width = constraints.hasBoundedWidth ? constraints.maxWidth : child.size.width
         let height = constraints.hasBoundedHeight ? constraints.maxHeight : child.size.height
