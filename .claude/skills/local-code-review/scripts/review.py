@@ -8,7 +8,7 @@ import hashlib
 import html
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
@@ -54,6 +54,12 @@ LEVELS = {
 SEVERITIES = {"P0": "Critical", "P1": "High", "P2": "Medium", "P3": "Low"}
 LEGACY_SEVERITIES = {"critical": "P0", "high": "P1", "medium": "P2", "low": "P3"}
 FINDING_STATUSES = {"open", "resolved", "dismissed", "accepted"}
+DIAGRAM_HEADERS = {
+    "sequence": "sequenceDiagram",
+    "flowchart": "flowchart",
+    "class": "classDiagram",
+    "component": "flowchart",
+}
 ORIGINAL_FIELDS = (
     "id", "severity", "level", "file", "line", "title", "detail", "evidence", "suggestion"
 )
@@ -218,10 +224,16 @@ class Repository:
         if snapshot != self.snapshot(snapshot["base_ref"], len(rounds)):
             raise ReviewError("Review snapshot or parent round changed; take a new snapshot")
         validate_report(report, rounds[-1] if rounds else None)
+        for diagram in report["visualization"]["diagrams"]:
+            for source in diagram["sources"]:
+                kind = self.git("cat-file", "-t", snapshot["head"] + ":" + source["file"])
+                if kind != "blob":
+                    raise ReviewError("Diagram source must be a tracked file: " + source["file"])
         # Never accept a model-supplied status or round number.
         saved = {
             key: report[key] for key in
-            ("snapshot", "summary", "reviewer", "levels", "findings", "checks", "limitations")
+            ("snapshot", "summary", "reviewer", "levels", "findings", "checks", "limitations",
+             "visualization")
         }
         saved.update(round=len(rounds) + 1, recorded_at=timestamp(), status=gate(report))
         self.save([*rounds, saved])
@@ -309,6 +321,50 @@ def validate_report(report, previous):
             raise ReviewError("Invalid check status")
         text(check.get("command"), "Check command")
         text(check.get("detail"), "Check detail")
+    validate_visualization(report.get("visualization"))
+
+
+def validate_visualization(visualization):
+    if not isinstance(visualization, dict):
+        raise ReviewError("Report requires a visualization decision and diagrams array")
+    text(visualization.get("decision"), "Visualization decision")
+    diagrams = visualization.get("diagrams")
+    if not isinstance(diagrams, list) or len(diagrams) > 2:
+        raise ReviewError("Visualization must contain zero, one, or two diagrams")
+    for diagram in diagrams:
+        if not isinstance(diagram, dict) or diagram.get("type") not in DIAGRAM_HEADERS:
+            raise ReviewError("Diagram type must be sequence, flowchart, class, or component")
+        for key in ("title", "description", "mermaid"):
+            text(diagram.get(key), "Diagram " + key)
+        code = diagram["mermaid"].strip()
+        header = DIAGRAM_HEADERS[diagram["type"]]
+        first = code.splitlines()[0].strip()
+        valid_header = (
+            re.fullmatch(r"flowchart\s+(TB|TD|BT|RL|LR)", first)
+            if header == "flowchart" else first == header
+        )
+        if not valid_header or len(code.splitlines()) < 2:
+            raise ReviewError("Mermaid header must match the diagram type and include a body")
+        if len(code.splitlines()) > 80 or len(code) > 8000:
+            raise ReviewError("Keep each Mermaid diagram within 80 lines and 8000 characters")
+        if ("`" in code or "~" in code or "%%" in code
+                or re.search(r"<[A-Za-z/!]|https?://|javascript:|^\s*(click|link)\b",
+                             code, re.IGNORECASE | re.MULTILINE)):
+            raise ReviewError("Use plain Mermaid without fences, directives, HTML, or links")
+        sources = diagram.get("sources")
+        if not isinstance(sources, list) or not sources:
+            raise ReviewError("Each diagram requires source file/line references")
+        for source in sources:
+            if not isinstance(source, dict):
+                raise ReviewError("Diagram source must contain file and line")
+            text(source.get("file"), "Diagram source file")
+            path = PurePosixPath(source["file"])
+            if (path.is_absolute() or ".." in path.parts or str(path) == "."
+                    or "\\" in source["file"]
+                    or any(ord(char) < 32 for char in source["file"])):
+                raise ReviewError("Diagram source must be a repository-relative file path")
+            if type(source.get("line")) is not int or source["line"] < 1:
+                raise ReviewError("Diagram source line must be a positive integer")
 
 
 def gate(report):
@@ -322,15 +378,15 @@ def gate(report):
     return "passed"
 
 
-def summary(repo, rounds, condense=False):
-    """Render the review history. With condense=True (PR comment), only the latest round is
-    shown in full; earlier rounds are listed one line each. The local record is unchanged."""
+def summary(repo, rounds):
     if not rounds:
         raise ReviewError("No local review exists")
+    current = True
     try:
         repo.require_fresh(rounds)
         freshness = "Matches current local HEAD, cached base, and criteria."
     except ReviewError as exc:
+        current = False
         freshness = "NOT CURRENT: " + str(exc)
     lines = [
         repo.marker, "## Local AI review", "",
@@ -338,18 +394,47 @@ def summary(repo, rounds, condense=False):
         render_text(freshness), "",
         "Self-reported local AI review; not a human approval or signed attestation.",
         "Publication checks the remote branch and refreshed main before posting.", "",
+        "### All review runs", "",
+        "**Total recorded runs: {}**".format(len(rounds)), "",
+        "| Run | Reviewed commit | Result | Open | Resolved | Dismissed | Accepted |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
-    earlier = rounds[:-1] if condense else []
-    if earlier:
-        lines += ["### Earlier rounds (condensed; full record kept locally)", ""]
-        for item in earlier:
-            first = render_text(item["summary"]).split(". ")[0]
-            lines.append("- Round {} ({}), HEAD {}, recorded {}: {}".format(
-                item["round"], item["status"], item["snapshot"]["head"][:12],
-                render_text(item["recorded_at"]), first[:200]
-            ))
-        lines.append("")
-    for item in (rounds[-1:] if condense else rounds):
+    for item in rounds:
+        counts = {
+            status: sum(finding["status"] == status for finding in item["findings"])
+            for status in ("open", "resolved", "dismissed", "accepted")
+        }
+        lines.append("| {} | {} | {} | {} | {} | {} | {} |".format(
+            item["round"], item["snapshot"]["head"], item["status"],
+            counts["open"], counts["resolved"], counts["dismissed"], counts["accepted"]
+        ))
+    lines.append("")
+    lines += ["### Diagrams - latest reviewed revision only", ""]
+    latest = rounds[-1]
+    visualization = latest.get("visualization")
+    if not current:
+        lines += ["Diagrams omitted because the latest review is not current; review again.", ""]
+    elif visualization is None:
+        lines += ["Diagram decision not recorded in this legacy round; review again.", ""]
+    else:
+        validate_visualization(visualization)
+        lines += [
+            "Reviewed commit: " + latest["snapshot"]["head"], "",
+            render_text(visualization["decision"]), "",
+        ]
+        if not visualization["diagrams"]:
+            lines += ["No diagram selected for this revision.", ""]
+        for diagram in visualization["diagrams"]:
+            lines += [
+                "#### " + render_text(diagram["title"]), "",
+                render_text(diagram["description"]), "",
+                "```mermaid", diagram["mermaid"].strip(), "```", "",
+                "**Sources at reviewed commit:**",
+            ]
+            for source in diagram["sources"]:
+                lines.append("- {}:{}".format(render_text(source["file"]), source["line"]))
+            lines.append("")
+    for item in rounds:
         snap = item["snapshot"]
         lines += [
             "### Round {}: {}".format(item["round"], item["status"]), "",
@@ -440,7 +525,7 @@ def create_pr(repo, args):
     )
     if pushed != reviewed["head"]:
         raise ReviewError("Remote branch differs from reviewed HEAD; push the exact reviewed commit first")
-    comment = summary(repo, rounds, condense=True)
+    comment = summary(repo, rounds)
     if len(comment.encode("utf-8")) > 60000:
         raise ReviewError("Review history exceeds comment budget; no PR was created or updated")
     remote_url = repo.git("remote", "get-url", remote)

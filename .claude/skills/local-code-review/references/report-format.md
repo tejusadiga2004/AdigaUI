@@ -2,6 +2,10 @@
 
 The helper is Python 3.9+ standard library only. Run it from the repository root.
 Both skill directories must be installed as siblings.
+For multi-agent execution, follow `parallel-review.md`. Each reviewer returns
+only its assigned level and candidate findings to the coordinator. The
+coordinator merges them into the single complete report below and is the only
+writer of shared history; reviewers must not run `record` independently.
 
 ```bash
 python3 <skill-directory>/scripts/review.py snapshot --base origin/main
@@ -82,9 +86,47 @@ values returned, never literal placeholders from this example:
   "checks": [
     {"command": "python3 -m unittest tests.test_parser", "status": "passed", "detail": "12 tests passed"}
   ],
-  "limitations": []
+  "limitations": [],
+  "visualization": {
+    "decision": "Small parser change with meaningful validation branches: one flowchart explains the changed path.",
+    "diagrams": [
+      {
+        "type": "flowchart",
+        "title": "Parser validation flow",
+        "description": "Reviewed implementation: the changed empty-input path still has LR-001; processing is existing context. Mermaid syntax inspected; rendering not verified.",
+        "mermaid": "flowchart TD\n  A[Input] --> B{Empty?}\n  B -->|Yes| C[Unchecked index - LR-001]\n  B -->|No| D[Process - existing]",
+        "sources": [{"file": "src/parser.py", "line": 42}]
+      }
+    ]
+  }
 }
 ```
+
+The diagram above is a format illustration, not a claim about the example
+finding. Actual diagrams must match the inspected code, including any defect
+still present; never draw a suggested fix as if it were implemented.
+
+## Diagram data
+
+New reports require `visualization` with a nonempty `decision` explaining change
+scope/volume, nature, and diagram choice, plus a `diagrams` array of zero to two
+entries. For an unhelpful diagram, use e.g.
+`{"decision": "Small documentation-only update; a diagram adds no behavioral context.", "diagrams": []}`.
+
+Each diagram needs `type` (`sequence`, `flowchart`, `class`, or `component`),
+nonempty `title` and `description`, plain `mermaid` source without Markdown
+fences, and nonempty `sources` containing repository-relative `file` and positive
+`line` references at the pinned HEAD. Source files must exist at that commit.
+Use `sequenceDiagram`, `classDiagram`, or `flowchart TD/LR/TB/BT/RL` as appropriate.
+Component diagrams are flowcharts with subgraph boundaries. Keep at most 80 lines
+and 8000 characters per diagram. Fences, directives, HTML, and links are rejected;
+see `diagrams.md` for the selection, grounding, and validation rules.
+
+The helper validates structure and basic Mermaid headers/content constraints,
+not full Mermaid grammar or the semantic truth of relationships and line citations.
+Record whether rendering was actually verified in the description. An older
+round without this field remains readable but requires a fresh review under
+the updated policy before PR publication.
 
 `levels` must contain exactly `developer` (Level 1 - Developer / Peer Review),
 `senior` (Level 2 - Senior Engineer / Technical Lead Review), and `architect`
@@ -99,6 +141,11 @@ with evidence or a scope explanation. Unknown or missing criteria are rejected.
 An incomplete criterion requires its level to be incomplete and blocks a pass.
 Use not applicable only for genuinely irrelevant criteria, never missing context.
 The helper validates recorded coverage, not whether the reasoning is true.
+Parallel execution does not change this schema. The round `summary` must
+truthfully state whether the three reviewers ran concurrently, sequentially
+with permission, or partially due to a failure. The `reviewer` field identifies
+the coordinator/client and participating roles, without inventing model names.
+Agent failures belong in `limitations` and leave affected criteria incomplete.
 
 Findings and checks may be empty arrays. An empty checks array requires a
 limitation explaining why checks were unnecessary or unavailable. In the latter
@@ -132,7 +179,18 @@ separated by branch. They are outside the tracked working tree, do not dirty it,
 and are local to this checkout/worktree. Do not commit raw reports or credentials.
 `summary` renders all rounds, level and criterion coverage, dispositions, checks,
 limitations, and stop reasons.
+It starts with an all-runs overview: total recorded rounds, each commit and
+result, and counts of open/resolved/dismissed/accepted findings per round.
+Counts are historical snapshots, not unique issue totals across rounds.
+All round narratives and evidence follow in chronological order, including
+unsuccessful and stopped rounds. Each coordinator `record` adds one run;
+parallel reviewers and unrecorded attempts are not separate runs.
 It labels stale HEAD/base/criteria explicitly. A PR comment uses that same summary.
+Between the all-runs overview and round details, `summary` renders only the latest
+fresh round's diagrams, selection explanation, source references, and reviewed
+commit. Older diagram decisions/sources remain in local JSON, not repeated in
+the PR. If the latest round selects none, older diagrams stay hidden. Stale
+reviews display an omission warning instead of diagrams.
 
 For a stopped/unfinished review, PR creation requires the developer's explicit
 approval and `--allow-incomplete`. A missing or stale report cannot be overridden.

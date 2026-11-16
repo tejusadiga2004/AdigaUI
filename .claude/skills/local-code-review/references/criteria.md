@@ -3,7 +3,12 @@
 These are review levels, not claims that an AI replaces engineers at those levels.
 Add repository-specific criteria in `.github/local-review-criteria.md`.
 Every round must consider all three levels and all 18 criteria below, regardless
-of change size. Each criterion needs `reviewed`, `not_applicable`, or `incomplete`
+of change size. Use three concurrent level reviewers and one coordinating
+assistant as described in `parallel-review.md`; present results in level order.
+The coordinator also records the adaptive diagram decision under `diagrams.md`,
+based on change nature and meaningful code volume. Diagrams are explanatory,
+not replacements for any review criterion or verification evidence.
+Each criterion needs `reviewed`, `not_applicable`, or `incomplete`
 plus concrete evidence or a reason. A genuinely irrelevant criterion may be not
 applicable; an entire level cannot be skipped. Missing context or important
 unavailable validation is incomplete, not not-applicable.
