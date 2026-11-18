@@ -7,8 +7,13 @@ Secret-like samples are assembled at runtime so this file never contains a crede
 """
 
 import argparse
+import codecs
+from contextlib import contextmanager, redirect_stdout
 import importlib.util
+import io
+import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -90,7 +95,7 @@ class SecretScreenTests(unittest.TestCase):
         self.assertNoHit("let token = makeToken()")
         self.assertNoHit("tokenizer = " + QUOTE + "bpe_vocab_file" + QUOTE)
         self.assertNoHit("password = os.environ[" + QUOTE + "PW" + QUOTE + "]")
-        self.assertNoHit("{} = {}".format("secret_name", QUOTE + "example" + QUOTE))
+        self.assertNoHit("{} = {}".format("secret_name", QUOTE + "abc" + QUOTE))
 
     def test_hits_report_line_numbers_and_labels(self):
         text = "first line\n" + "{} = {}\n".format("DB_PASSWORD", QUOTE + SAMPLE_VALUE + QUOTE)
@@ -347,13 +352,288 @@ class ScreenSecretsTests(unittest.TestCase):
         with mock.patch.object(review.subprocess, "run", return_value=self.blob("let a = 1\n")):
             self.repo(["Clean.swift"]).screen_secrets("t" * 40)
 
-    def test_binary_file_is_skipped(self):
-        content = "\0" + "DB" + "_PASSWORD = " + '"' + "x" * 8 + "9999" + '"'
-        with mock.patch.object(review.subprocess, "run", return_value=self.blob(content)):
+    def test_utf16_blob_with_a_secret_is_refused(self):
+        line = "{} = {}\n".format("DB_PASSWORD", QUOTE + "x" * 8 + "9999" + QUOTE)
+        data = codecs.BOM_UTF16_LE + line.encode("utf-16-le")
+        with mock.patch.object(review.subprocess, "run", return_value=self.raw_blob(data)):
+            with self.assertRaises(review.ReviewError) as caught:
+                self.repo(["config.env"]).screen_secrets("t" * 40)
+        self.assertIn("config.env:1", str(caught.exception))
+
+    def test_utf16_without_bom_with_a_secret_is_refused(self):
+        line = "{} = {}\n".format("DB_PASSWORD", QUOTE + "x" * 8 + "9999" + QUOTE)
+        data = line.encode("utf-16-le")
+        with mock.patch.object(review.subprocess, "run", return_value=self.raw_blob(data)):
+            with self.assertRaises(review.ReviewError):
+                self.repo(["config.env"]).screen_secrets("t" * 40)
+
+    def test_binary_blob_without_a_secret_passes(self):
+        data = bytes(range(0, 64)) + b"\0\0\x89PNG\r\n"
+        with mock.patch.object(review.subprocess, "run", return_value=self.raw_blob(data)):
             self.repo(["image.bin"]).screen_secrets("t" * 40)
+
+    def raw_blob(self, data):
+        return subprocess.CompletedProcess(args=[], returncode=0, stdout=data, stderr=b"")
 
     def test_no_changed_files_passes(self):
         self.repo([]).screen_secrets("t" * 40)
+
+
+class ReportedGapTests(unittest.TestCase):
+    """Each form the round-16 senior review listed as missed. Samples are assembled with format() so the source of
+    this file never contains a credential-shaped literal."""
+
+    def assertHit(self, line):
+        self.assertTrue(review.secret_hits(line), msg=line[:50])
+
+    def test_letter_only_values_for_non_password_keys(self):
+        for key in ("api_key", "secret", "token"):
+            self.assertHit("{} = {}".format(key, "abcdefghijklmnop"))
+
+    def test_short_quoted_and_unquoted_values(self):
+        self.assertHit("{} = {}".format("client_secret", QUOTE + "abc1234" + QUOTE))
+        self.assertHit("{} = {}".format("password", QUOTE + "hunter2" + QUOTE))
+        self.assertHit("{} = {}".format("token", QUOTE + "abc123" + QUOTE))
+        self.assertHit("{} = {}".format("api_key", "ab12cd34"))
+
+    def test_unquoted_passwords_of_eight_to_eleven_characters(self):
+        self.assertHit("{} = {}".format("password", "abcdefghijk"))
+
+    def test_symbol_containing_passwords(self):
+        self.assertHit("{} = {}".format("password", "Hunter2!Strong"))
+        self.assertHit("{}={}".format("password", "abc@123xyzQ"))
+        self.assertHit("{}: {}".format("password", "P@ssw0rd$123"))
+
+    def test_concatenated_lowercase_key_names(self):
+        self.assertHit("{} = {}".format("secretkey", "Abc123Def456Ghi"))
+        self.assertHit("{} = {}".format("apikeyvalue", "Abc123Def456Ghi"))
+
+    def test_url_and_header_credentials(self):
+        self.assertHit("{}://{}:{}@db.example.com/app".format("postgres", "admin", "Sup3rSecretPw"))
+        self.assertHit("{}: {} {}".format("Authorization", "Basic", "dXNlcjpwYXNzd29yZA=="))
+        self.assertHit("Authorization: Bearer " + "abcdefghijklmnopqrstuvwxyz0123")
+
+    def test_provider_prefixed_keys(self):
+        self.assertHit("key " + "AIza" + "A" * 35)
+        self.assertHit("k " + "sk" + "_live_" + "a" * 20)
+        self.assertHit("OPENAI " + "sk-" + "a" * 24)
+
+    def test_azure_account_key(self):
+        self.assertHit("{}={}".format("AccountKey", "abcdefghijklmnopqrstuvwxyz0123456789ABCD==;EndpointSuffix=core"))
+
+    def test_member_calls_and_identifiers_stay_clean(self):
+        for line in ("let token = makeToken()", "password = passwordProvider.get()",
+                     "let tokenStream = makeStream()", "password: String"):
+            self.assertEqual(review.secret_hits(line), [], msg=line)
+
+
+class FakeGit:
+    """Answers git subcommands from a table; records every call. No git process runs."""
+
+    def __init__(self, answers=None):
+        self.answers = answers or {}
+        self.calls = []
+
+    def __call__(self, *args, env=None):
+        self.calls.append(args)
+        return self.answers.get(args[0], "")
+
+
+def make_repo(rounds=None, git_answers=None):
+    store = Path(tempfile.mkdtemp())
+    repo = review.Repository.__new__(review.Repository)
+    repo.root = Path(".")
+    repo.branch = "m1-second-part"
+    repo.store = store
+    repo.path = store / "history.json"
+    if rounds is not None:
+        repo.path.write_text(json.dumps({"schema_version": 1, "rounds": rounds}), encoding="utf-8")
+    repo.git = FakeGit(git_answers)
+    return repo
+
+
+def committed_snapshot(**overrides):
+    snap = {
+        "branch": "m1-second-part", "head": "a" * 40, "base_ref": "origin/main", "base_tip": "b" * 40,
+        "merge_base": "b" * 40, "criteria_digest": "c" * 64, "previous_round": 0,
+    }
+    snap.update(overrides)
+    return snap
+
+
+def working_tree_snapshot():
+    return committed_snapshot(mode="working-tree", tree="t" * 40, included_untracked=[], excluded_untracked=[])
+
+
+def stored_round(snapshot, **overrides):
+    item = dict(valid_report(), snapshot=snapshot, round=1, recorded_at="2026-11-18T00:00:00+00:00", status="passed")
+    item.update(overrides)
+    return item
+
+
+class RequireFreshTests(unittest.TestCase):
+    def test_empty_history_is_refused(self):
+        repo = make_repo(rounds=[])
+        with self.assertRaises(review.ReviewError) as caught:
+            repo.require_fresh([])
+        self.assertIn("No local review exists", str(caught.exception))
+
+    def test_unbound_working_tree_review_is_refused_for_publication(self):
+        rounds = [stored_round(working_tree_snapshot())]
+        repo = make_repo(rounds=rounds)
+        with self.assertRaises(review.ReviewError) as caught:
+            repo.require_fresh(rounds, require_committed=True)
+        self.assertIn("not bound to a commit", str(caught.exception))
+
+    def test_changed_head_is_stale(self):
+        rounds = [stored_round(committed_snapshot())]
+        repo = make_repo(rounds=rounds)
+        repo.snapshot_like = lambda reviewed, previous_round: committed_snapshot(head="d" * 40)
+        with self.assertRaises(review.ReviewError) as caught:
+            repo.require_fresh(rounds, require_committed=True)
+        self.assertIn("Review is stale", str(caught.exception))
+
+    def test_matching_snapshot_is_fresh(self):
+        rounds = [stored_round(committed_snapshot())]
+        repo = make_repo(rounds=rounds)
+        repo.snapshot_like = lambda reviewed, previous_round: committed_snapshot()
+        self.assertEqual(repo.require_fresh(rounds, require_committed=True), committed_snapshot())
+
+
+class RecordTests(unittest.TestCase):
+    def test_recording_a_fresh_report_stores_round_one_with_its_gate_status(self):
+        repo = make_repo(rounds=None)
+        snap = committed_snapshot()
+        repo.snapshot_like = lambda reviewed, previous_round: snap
+        report = dict(valid_report(), snapshot=snap)
+        saved = repo.record(report)
+        self.assertEqual(saved["round"], 1)
+        self.assertEqual(saved["status"], "passed")
+        self.assertEqual(repo.history()[-1]["round"], 1)
+
+    def test_stale_snapshot_is_refused_before_anything_is_stored(self):
+        repo = make_repo(rounds=None)
+        repo.snapshot_like = lambda reviewed, previous_round: committed_snapshot(head="d" * 40)
+        with self.assertRaises(review.ReviewError) as caught:
+            repo.record(dict(valid_report(), snapshot=committed_snapshot()))
+        self.assertIn("snapshot or parent round changed", str(caught.exception))
+        self.assertFalse(repo.path.exists())
+
+    def test_diagram_source_must_be_a_tracked_file(self):
+        repo = make_repo(rounds=None, git_answers={"cat-file": "tree"})
+        snap = committed_snapshot()
+        repo.snapshot_like = lambda reviewed, previous_round: snap
+        diagram = {
+            "type": "flowchart", "title": "Path", "description": "Reviewed implementation.",
+            "mermaid": "flowchart TD\n  A[\"Start\"] --> B[\"End\"]\n",
+            "sources": [{"file": "Sources/Missing.swift", "line": 3}],
+        }
+        report = dict(valid_report(), snapshot=snap,
+                      visualization={"decision": "One path.", "diagrams": [diagram]})
+        with self.assertRaises(review.ReviewError) as caught:
+            repo.record(report)
+        self.assertIn("must be a tracked file", str(caught.exception))
+
+
+class StopTests(unittest.TestCase):
+    def test_stop_without_a_recorded_review_is_refused(self):
+        repo = make_repo(rounds=None)
+        with self.assertRaises(review.ReviewError):
+            repo.stop("Developer chose to stop")
+
+    def test_stop_marks_the_latest_round_stopped_and_keeps_its_findings(self):
+        rounds = [stored_round(committed_snapshot())]
+        repo = make_repo(rounds=rounds)
+        repo.stop("Developer chose to stop")
+        latest = repo.history()[-1]
+        self.assertEqual(latest["status"], "stopped")
+        self.assertEqual(latest["stop_reason"], "Developer chose to stop")
+        self.assertEqual(latest["findings"], rounds[0]["findings"])
+
+
+class BindTests(unittest.TestCase):
+    def working_tree_repo(self, tree_answer):
+        rounds = [stored_round(working_tree_snapshot(), status="passed")]
+        repo = make_repo(rounds=rounds, git_answers={"rev-parse": tree_answer, "merge-base": "a" * 40})
+        repo.snapshot = lambda base, previous_round, working_tree=False, include_untracked=None: committed_snapshot()
+        return repo
+
+    def test_bind_requires_a_working_tree_latest_round(self):
+        repo = make_repo(rounds=[stored_round(committed_snapshot())])
+        with self.assertRaises(review.ReviewError) as caught:
+            repo.bind()
+        self.assertIn("must be a working-tree review", str(caught.exception))
+
+    def test_bind_records_the_committed_snapshot_when_content_matches(self):
+        repo = self.working_tree_repo(tree_answer="t" * 40)
+        binding = repo.bind()
+        self.assertEqual(binding["snapshot"]["head"], "a" * 40)
+        self.assertEqual(repo.history()[-1]["binding"]["snapshot"]["head"], "a" * 40)
+
+    def test_bind_refuses_committed_content_that_differs_from_the_review(self):
+        repo = self.working_tree_repo(tree_answer="e" * 40)
+        with self.assertRaises(review.ReviewError) as caught:
+            repo.bind()
+        self.assertIn("Committed content differs", str(caught.exception))
+        self.assertNotIn("binding", repo.history()[-1])
+
+
+class ExportTests(unittest.TestCase):
+    @contextmanager
+    def no_index(self):
+        yield {}
+
+    def test_export_refuses_a_snapshot_that_changed(self):
+        repo = make_repo(rounds=None)
+        repo.snapshot_like = lambda snapshot, previous_round: committed_snapshot(head="d" * 40)
+        with self.assertRaises(review.ReviewError) as caught:
+            repo.export(committed_snapshot())
+        self.assertIn("Snapshot changed", str(caught.exception))
+
+    def test_export_writes_the_pinned_tree_to_an_isolated_directory(self):
+        repo = make_repo(rounds=None)
+        snapshot = committed_snapshot()
+        repo.snapshot_like = lambda snap, previous_round: snap
+        repo.temporary_index = self.no_index
+        result = repo.export(snapshot)
+        directory = Path(result["directory"])
+        try:
+            self.assertTrue(directory.is_dir())
+            self.assertEqual(result["review_target"], "a" * 40)
+            self.assertIn("no .git metadata", result["note"])
+            self.assertIn(("checkout-index",), [call[:1] for call in repo.git.calls])
+        finally:
+            import shutil
+            shutil.rmtree(directory, ignore_errors=True)
+
+
+class PreviewFileWiringTests(unittest.TestCase):
+    def run_pr(self, extra_args):
+        body = Path(tempfile.mkdtemp()) / "body.md"
+        body.write_text("Clean description.", encoding="utf-8")
+        argv = ["review.py", "pr", "--title", "Test PR", "--body-file", str(body)] + extra_args
+        captured = {}
+
+        def fake_create_pr(repo, args):
+            captured["preview_file"] = args.preview_file
+            return {"preview": args.preview_file}
+
+        with mock.patch.object(review, "Repository", return_value=make_repo(rounds=[])), \
+                mock.patch.object(review, "create_pr", side_effect=fake_create_pr), \
+                mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
+            code = review.main()
+        return code, captured
+
+    def test_preview_file_option_reaches_create_pr(self):
+        out = str(Path(tempfile.mkdtemp()) / "preview.md")
+        code, captured = self.run_pr(["--preview-file", out])
+        self.assertEqual(code, 0)
+        self.assertEqual(captured["preview_file"], out)
+
+    def test_preview_file_defaults_to_none(self):
+        code, captured = self.run_pr([])
+        self.assertEqual(code, 0)
+        self.assertIsNone(captured["preview_file"])
 
 
 if __name__ == "__main__":

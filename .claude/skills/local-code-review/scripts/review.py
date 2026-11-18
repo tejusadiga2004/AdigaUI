@@ -2,6 +2,7 @@
 """Commit-bound local review history and an explicit GitHub PR handoff."""
 
 import argparse
+import codecs
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -67,23 +68,46 @@ ORIGINAL_FIELDS = (
 SKILL_DIR = Path(__file__).resolve().parents[1]
 # Secret-like patterns screened before review content is pinned and before a PR body or comment is posted. Matches are
 # reported by line number and pattern name only; the matched text is never printed or stored. This is a heuristic,
-# not a complete secret scanner. Keywords match in any case, and a keyword must not be followed by a lowercase letter, so
-# `secretKey` matches while `tokenizer` does not. Quoted values of 8+ characters match, including values with spaces.
-# An unquoted value must contain a digit, so ordinary identifiers such as `token = makeToken()` do not match. Password
-# literals may also be letters only, when the value ends the line or is followed by a space, comma or semicolon.
+# not a complete secret scanner, and it is not a substitute for repository secret scanning.
+#
+# Credential keywords match in any case. A keyword may take a known suffix (`secretKey`, `apikeyvalue`) but not an
+# arbitrary lowercase tail, so `tokenizer` does not match. A quoted value of 6+ characters matches, spaces included.
+# An unquoted value of 8+ characters matches when it ends at whitespace, a comma, a semicolon or the line end, and
+# it may not contain a dot, bracket, parenthesis or quote. That excludes `password = os.environ["PW"]`,
+# `password = passwordProvider.get()` and `token = makeToken()`, while `Hunter2!Strong` and `ab12cd34` match.
+CREDENTIAL_KEYWORD = (
+    r"(?i:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key)"
+)
+CREDENTIAL_SUFFIX = r"(?:key|value|val|secret|token|pass|password|str|string)?(?![a-z])"
 SECRET_PATTERNS = (
     ("private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("AWS access key id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
     ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
-    ("credential assignment", re.compile(
-        r"\b[\w.-]*(?i:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)(?![a-z])[\w.-]*"
-        r"[\"']?\s*[:=]\s*(?:\"[^\"\n]{8,}\"|'[^'\n]{8,}'|(?=[A-Za-z0-9+/_.=-]*\d)[A-Za-z0-9+/_.=-]{12,})"
+    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("Stripe secret key", re.compile(r"\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b")),
+    ("OpenAI or Anthropic key", re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}")),
+    ("URL credentials", re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@]+:[^\s/@]{6,}@")),
+    ("authorization header", re.compile(
+        r"(?i:authorization)[\"']?\s*[:=]\s*[\"']?(?i:basic|bearer|token)\s+[A-Za-z0-9+/=._~-]{8,}"
     )),
-    ("password literal", re.compile(
-        r"\b[\w.-]*(?i:password|passwd|pwd)(?![a-z])[\w.-]*[\"']?\s*[:=]\s*[A-Za-z0-9_+/-]{12,}(?=[\s,;]|$)"
+    ("bearer token", re.compile(r"\b(?i:bearer)\s+[A-Za-z0-9._~+/=-]{20,}")),
+    ("credential assignment", re.compile(
+        r"\b[\w.-]*" + CREDENTIAL_KEYWORD + CREDENTIAL_SUFFIX + r"[\w.-]*"
+        r"[\"']?\s*[:=]\s*"
+        r"(?:\"[^\"\n]{6,}\"|'[^'\n]{6,}'|[^\s\"'`,;()\[\]{}.<>]{8,}(?=[\s,;]|$))"
     )),
 )
+
+
+def decode_for_screen(data):
+    """Decodes a blob for the secret screen. Nothing is skipped: UTF-16 with a byte-order mark is decoded as UTF-16;
+    other blobs with NUL bytes (UTF-16 without a mark, or stray NULs) have the NULs removed before UTF-8 decoding."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", errors="replace")
+    if b"\0" in data:
+        return data.replace(b"\0", b"").decode("utf-8", errors="replace")
+    return data.decode("utf-8", errors="replace")
 
 
 def secret_hits(text_value):
@@ -286,9 +310,7 @@ class Repository:
             )
             if result.returncode:
                 raise ReviewError("Secret screen could not read " + name)
-            if b"\0" in result.stdout:
-                continue
-            for number, label in secret_hits(result.stdout.decode("utf-8", errors="replace")):
+            for number, label in secret_hits(decode_for_screen(result.stdout)):
                 problems.append("{}:{} ({})".format(name, number, label))
         if problems:
             raise ReviewError(
