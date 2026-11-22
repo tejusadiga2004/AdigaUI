@@ -76,7 +76,18 @@ typedef struct adiga_skia_paint {
     const float* gradient_stops;
     int32_t gradient_colors_length;   /* bytes available at gradient_colors */
     int32_t gradient_stops_length;    /* floats available at gradient_stops */
+    /* Added for radial and sweep gradients (E10-S1-T7). Unused for other shaders. */
+    float radius;                     /* ADIGA_SKIA_SHADER_RADIAL: radius around (from_x, from_y) */
+    float start_angle;                /* ADIGA_SKIA_SHADER_SWEEP: radians, around (from_x, from_y) */
+    float end_angle;                  /* ADIGA_SKIA_SHADER_SWEEP: radians */
 } adiga_skia_paint;
+
+/// Shader values added for E10-S1-T7. Radial uses from_x/from_y as the center, radius, colors, stops, tile_mode.
+/// Sweep uses from_x/from_y as the center, start_angle, end_angle, colors and stops (tile mode is clamp).
+enum {
+    ADIGA_SKIA_SHADER_RADIAL = 2,
+    ADIGA_SKIA_SHADER_SWEEP = 3
+};
 
 /// Creates a canvas over an RGBA8 straight-alpha buffer of width x height pixels. Returns NULL on failure.
 adiga_skia_canvas* adiga_skia_canvas_create(uint8_t* rgba, int width, int height);
@@ -129,6 +140,29 @@ int adiga_skia_draw_rect(adiga_skia_canvas* canvas, float left, float top, float
 /// Fills or strokes a rounded rectangle. `radii` has the same layout as adiga_skia_clip_rrect.
 int adiga_skia_draw_rrect(adiga_skia_canvas* canvas, float left, float top, float right, float bottom,
                           const float* radii, const adiga_skia_paint* paint);
+
+/// Saves the state and begins a layer composited back with `opacity` (0 to 1), an optional 4x5 color matrix
+/// (`color_matrix` points to 20 floats in SkColorMatrix order, row-major, or is NULL for none), and an optional Gaussian
+/// blur (`blur_sigma_x` and `blur_sigma_y` of 0 or less mean no blur). Pair with adiga_skia_restore.
+/// Returns -1 when `canvas` is NULL, a sigma is not finite, or Skia cannot create the filter.
+int adiga_skia_save_layer_filtered(adiga_skia_canvas* canvas, float opacity, const float* color_matrix,
+                                   float blur_sigma_x, float blur_sigma_y);
+
+/// Decodes PNG, JPEG, WebP, GIF, BMP or ICO bytes into straight RGBA8 pixels (E10-S1-T6). Two functions:
+/// adiga_skia_decode_image_size returns the width and height in `out_width` and `out_height`. Then
+/// adiga_skia_decode_image writes the pixels into `out_rgba`, which must hold `out_capacity` >= width * height * 4
+/// bytes. Both return -1 on undecodable data (including truncated input), a NULL argument, or a buffer that is too small.
+int adiga_skia_decode_image_size(const uint8_t* data, size_t length, int32_t* out_width, int32_t* out_height);
+int adiga_skia_decode_image(const uint8_t* data, size_t length, uint8_t* out_rgba, size_t out_capacity);
+
+/// Draws the blurred shadow of a path (E10-S1-T7): the path is filled with color (red, green, blue, alpha), moved by
+/// (offset_x, offset_y) in local space, and blurred with a Gaussian of `sigma` (0 or less: no blur). The path itself
+/// is not drawn. The polygon layout and validation are the same as adiga_skia_draw_polygons.
+/// Returns -1 on the same conditions as adiga_skia_draw_polygons, or when offset or sigma is not finite.
+int adiga_skia_draw_shadow(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
+                           const int32_t* closed, int32_t contour_count, int32_t point_count, int32_t even_odd,
+                           uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha,
+                           float offset_x, float offset_y, float sigma);
 
 /// Draws an RGBA8 straight-alpha image (`width` x `height`, row-major, 4 bytes per pixel, `byte_count` bytes in total)
 /// stretched into the destination rectangle (left, top, right, bottom) in local space. Sampling is nearest-neighbour

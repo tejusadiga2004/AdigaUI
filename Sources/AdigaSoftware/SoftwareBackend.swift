@@ -9,7 +9,7 @@ import AdigaRenderer
 /// source-over blending, anti-aliasing (4 sub-scanlines), and offscreen layers with opacity and color filters.
 /// Limits: strokes are built in local space, so non-uniform scale distorts them as a plain transform would;
 /// backdrop filters and image filters are ignored; image draws are nearest-neighbour and not anti-aliased;
-/// stroke joins other than round.
+/// shadows are filled hard-edged and their blur (`Shadow.blurRadius`) is ignored; stroke joins other than round.
 public struct SoftwareBackend: RenderBackend {
     public let name = "software"
 
@@ -73,6 +73,8 @@ public struct SoftwareBackend: RenderBackend {
                 draw(path, paint: paint, state: stack[top], into: &fb)
             case .drawImage(let image, let rect):
                 drawImage(image, in: rect, state: stack[top], into: &fb)
+            case .drawShadow(let path, let shadow):
+                drawShadow(path, shadow, state: stack[top], into: &fb)
             }
             i += 1
         }
@@ -113,6 +115,14 @@ public struct SoftwareBackend: RenderBackend {
                 Rasterizer.blend(color: color, coverage: 1, x: x, y: y, into: &fb)
             }
         }
+    }
+
+    /// Fills the path in `shadow.color`, shifted by `shadow.offset` in local space, with no blur. The shift is
+    /// applied through the matrix, so clips and anti-aliasing behave as for an ordinary fill.
+    private static func drawShadow(_ path: Path, _ shadow: Shadow, state: State, into fb: inout Framebuffer) {
+        var shifted = state
+        shifted.matrix = state.matrix * Matrix4.translation(shadow.offset.dx, shadow.offset.dy)
+        draw(path, paint: Paint(color: shadow.color), state: shifted, into: &fb)
     }
 
     /// Index of the `restore` that closes a layer whose body starts at `from`. Returns `upTo` if unbalanced.

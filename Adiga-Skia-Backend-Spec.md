@@ -75,9 +75,9 @@ Hours are from the plan. Status is from source read in this session; per-task co
 | E10-S1-T2 | CPU raster surface | 3 | Present | Verify on macOS |
 | E10-S1-T3 | Shapes and transforms replay | 4 | Present | Golden comparison with software |
 | E10-S1-T4 | Paths, paints, clips replay | 4 | Present (unsupported paints skipped) | Golden comparison; list skipped cases |
-| E10-S1-T5 | saveLayer, opacity, image filters | 3 | Opacity only | Add image and color filter layers |
-| E10-S1-T6 | Image codecs and bridge | 4 | Done for RGBA8 `RasterImage`; syntax-checked, not run | Run golden tests on macOS; encoded codecs out of M1 scope |
-| E10-S1-T7 | Gradients, shaders, shadows | 3 | Linear gradient only | Radial/sweep/shadow, scoped by M1 need |
+| E10-S1-T5 | saveLayer, opacity, image filters | 3 | Written, not compiled or run: opacity, color filter (modulate, grayscale) and blur layers (`adiga_skia_save_layer_filtered`) | Tests pass on macOS (`swift test`) |
+| E10-S1-T6 | Image codecs and bridge | 4 | Written, not compiled or run: RGBA8 bridge plus PNG, JPEG, WebP, GIF, BMP, ICO decode (`SkiaImageCodec`). Decoders present in the Skia library | Tests pass on macOS (`swift test`) |
+| E10-S1-T7 | Gradients, shaders, shadows | 3 | Written, not compiled or run: linear, radial and sweep gradients; blurred shadows (`drawShadow`, Skia mask blur; software backend draws hard-edged shadows, no blur) | Tests pass on macOS (`swift test`, 310 tests) |
 | E10-S2-T1 | Metal surface (macOS) | 4 | Written, not compiled or run: shim context and canvas (`adiga_skia_metal_*`), `SkiaMetalRenderer`, `PictureSurface` seam, `MetalSurface`, `MacHost(presentation: .metal)`, Counter `--metal` | Built on macOS. `Counter --metal --pump-frames 600`: mean 8.86 ms, p95 14.19 ms, worst 26.12 ms, 14 of 600 over budget. Live window check pending |
 | E10-S2-T2 | Vulkan/GL (Linux) | 4 | Not started | M3 |
 | E10-S2-T3 | D3D12 or Vulkan (Windows) | 4 | Not started | M3 |

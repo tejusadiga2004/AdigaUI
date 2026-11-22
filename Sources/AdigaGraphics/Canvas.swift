@@ -18,6 +18,9 @@ public enum DrawCommand: Hashable, Sendable {
     case transform(Matrix4)
     /// Draws `image` stretched over the destination rectangle, given in the current local coordinates.
     case drawImage(RasterImage, Rect)
+    /// Fills the path with `shadow.color`, moved by `shadow.offset`, and blurred with a Gaussian sigma of
+    /// `shadow.blurRadius / 2` (0 means no blur). The path itself is not drawn.
+    case drawShadow(Path, Shadow)
 }
 
 /// An immutable, recorded sequence of drawing commands.
@@ -97,6 +100,12 @@ public struct Canvas: Sendable {
         commands.append(.drawImage(image, rect))
     }
 
+    /// Records a shadow of `path`: filled with `shadow.color`, moved by `shadow.offset` and blurred with
+    /// sigma `shadow.blurRadius / 2`. The path itself is not drawn. Backends may ignore the blur.
+    public mutating func drawShadow(_ path: Path, _ shadow: Shadow) {
+        commands.append(.drawShadow(path, shadow))
+    }
+
     public mutating func drawLine(from a: Offset, to b: Offset, _ paint: Paint) {
         var path = Path()
         path.moveTo(a)
@@ -150,6 +159,12 @@ extension Picture {
                 }
             case .drawImage(_, let rect):
                 add(deviceBounds(rect, matrices[top], 0))
+            case .drawShadow(let path, let shadow):
+                if let b = path.bounds {
+                    // The blur reaches 3 sigma past the moved shape on each side.
+                    let margin = 3 * (shadow.blurRadius / 2)
+                    add(deviceBounds(b.translated(by: shadow.offset), matrices[top], margin))
+                }
             case .drawColor, .clipRect, .clipRRect, .clipPath:
                 break
             }

@@ -4,11 +4,13 @@
 #include <cmath>
 #include <vector>
 
+#include "include/core/SkBlurTypes.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkData.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
+#include "include/core/SkMaskFilter.h"
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
@@ -18,7 +20,9 @@
 #include "include/core/SkRect.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkSurface.h"
+#include "include/core/SkColorFilter.h"
 #include "include/effects/SkGradientShader.h"
+#include "include/effects/SkImageFilters.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "include/gpu/ganesh/GrContextOptions.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
@@ -155,7 +159,8 @@ bool makePaint(const adiga_skia_paint* in, SkPaint* out) {
     } else {
         out->setStyle(SkPaint::kFill_Style);
     }
-    if (in->shader == ADIGA_SKIA_SHADER_LINEAR) {
+    if (in->shader == ADIGA_SKIA_SHADER_LINEAR || in->shader == ADIGA_SKIA_SHADER_RADIAL ||
+        in->shader == ADIGA_SKIA_SHADER_SWEEP) {
         if (in->gradient_count < 1 || in->gradient_colors == nullptr || in->gradient_stops == nullptr) {
             return false;
         }
@@ -175,9 +180,32 @@ bool makePaint(const adiga_skia_paint* in, SkPaint* out) {
             out->setColor(colors[0]);
             return true;
         }
-        SkPoint pts[2] = {SkPoint::Make(in->from_x, in->from_y), SkPoint::Make(in->to_x, in->to_y)};
-        sk_sp<SkShader> shader = SkGradientShader::MakeLinear(
-            pts, colors.data(), stops.data(), in->gradient_count, mapTile(in->tile_mode));
+        sk_sp<SkShader> shader;
+        if (in->shader == ADIGA_SKIA_SHADER_LINEAR) {
+            SkPoint pts[2] = {SkPoint::Make(in->from_x, in->from_y), SkPoint::Make(in->to_x, in->to_y)};
+            shader = SkGradientShader::MakeLinear(
+                pts, colors.data(), stops.data(), in->gradient_count, mapTile(in->tile_mode));
+        } else if (in->shader == ADIGA_SKIA_SHADER_RADIAL) {
+            // Skia requires a positive radius.
+            if (!std::isfinite(in->radius) || in->radius <= 0) {
+                return false;
+            }
+            shader = SkGradientShader::MakeRadial(SkPoint::Make(in->from_x, in->from_y), in->radius,
+                                                  colors.data(), stops.data(), in->gradient_count,
+                                                  mapTile(in->tile_mode));
+        } else {
+            // The contract passes radians, but Skia's sweep angles are degrees. Skia returns null when
+            // start >= end. Sweep is always clamped.
+            if (!std::isfinite(in->start_angle) || !std::isfinite(in->end_angle) ||
+                in->start_angle >= in->end_angle) {
+                return false;
+            }
+            constexpr double kRadiansToDegrees = 180.0 / 3.14159265358979323846;
+            shader = SkGradientShader::MakeSweep(
+                in->from_x, in->from_y, colors.data(), stops.data(), in->gradient_count, SkTileMode::kClamp,
+                static_cast<SkScalar>(in->start_angle * kRadiansToDegrees),
+                static_cast<SkScalar>(in->end_angle * kRadiansToDegrees), 0, nullptr);
+        }
         if (!shader) {
             return false;
         }
@@ -282,6 +310,29 @@ int adiga_skia_save_layer(adiga_skia_canvas* c, float opacity) {
     return 0;
 }
 
+int adiga_skia_save_layer_filtered(adiga_skia_canvas* c, float opacity, const float* color_matrix,
+                                   float blur_sigma_x, float blur_sigma_y) {
+    if (c == nullptr) return -1;
+    if (!std::isfinite(blur_sigma_x) || !std::isfinite(blur_sigma_y)) return -1;
+    // NaN opacity becomes fully transparent. Other values are clamped to [0, 1].
+    float alpha = std::isnan(opacity) ? 0.0f : (opacity < 0 ? 0.0f : (opacity > 1 ? 1.0f : opacity));
+    SkPaint paint;
+    paint.setAlphaf(alpha);
+    if (color_matrix != nullptr) {
+        paint.setColorFilter(SkColorFilters::Matrix(color_matrix));
+    }
+    if (blur_sigma_x > 0 || blur_sigma_y > 0) {
+        // A sigma of 0 or less means no blur on that axis.
+        float sx = blur_sigma_x > 0 ? blur_sigma_x : 0.0f;
+        float sy = blur_sigma_y > 0 ? blur_sigma_y : 0.0f;
+        sk_sp<SkImageFilter> blur = SkImageFilters::Blur(sx, sy, nullptr);
+        if (!blur) return -1;
+        paint.setImageFilter(std::move(blur));
+    }
+    c->canvas->saveLayer(SkCanvas::SaveLayerRec(nullptr, &paint, 0));
+    return 0;
+}
+
 int adiga_skia_restore(adiga_skia_canvas* c) {
     if (c == nullptr) return -1;
     c->canvas->restore();
@@ -364,6 +415,33 @@ int adiga_skia_draw_polygons(adiga_skia_canvas* c, const float* points, const in
     return 0;
 }
 
+int adiga_skia_draw_shadow(adiga_skia_canvas* c, const float* points, const int32_t* counts,
+                           const int32_t* closed, int32_t contour_count, int32_t point_count, int32_t even_odd,
+                           uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha,
+                           float offset_x, float offset_y, float sigma) {
+    if (c == nullptr || (contour_count > 0 && (points == nullptr || counts == nullptr || closed == nullptr))) {
+        return -1;
+    }
+    if (contour_count > 0 && !countsFit(counts, contour_count, point_count)) return -1;
+    if (!std::isfinite(offset_x) || !std::isfinite(offset_y) || !std::isfinite(sigma)) return -1;
+    SkPaint p;
+    p.setStyle(SkPaint::kFill_Style);
+    p.setAntiAlias(true);
+    p.setColor(SkColorSetARGB(alpha, red, green, blue));
+    if (sigma > 0) {
+        // Blur with Skia's mask filter. Sigma is the Gaussian standard deviation in local space.
+        sk_sp<SkMaskFilter> blur = SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, sigma);
+        if (!blur) return -1;
+        p.setMaskFilter(std::move(blur));
+    }
+    // Only the translated shadow is drawn. The path itself is not drawn.
+    c->canvas->save();
+    c->canvas->translate(offset_x, offset_y);
+    c->canvas->drawPath(makePath(points, counts, closed, contour_count, even_odd != 0), p);
+    c->canvas->restore();
+    return 0;
+}
+
 int adiga_skia_draw_image(adiga_skia_canvas* c, const uint8_t* rgba, size_t byte_count,
                           int32_t width, int32_t height, float left, float top, float right, float bottom) {
     if (c == nullptr || rgba == nullptr || width <= 0 || height <= 0) return -1;
@@ -401,6 +479,11 @@ int adiga_skia_canvas_flush(adiga_skia_canvas* canvas) { (void)canvas; return -1
 void adiga_skia_canvas_destroy(adiga_skia_canvas* canvas) { (void)canvas; }
 int adiga_skia_save(adiga_skia_canvas* canvas) { (void)canvas; return -1; }
 int adiga_skia_save_layer(adiga_skia_canvas* canvas, float opacity) { (void)canvas; (void)opacity; return -1; }
+int adiga_skia_save_layer_filtered(adiga_skia_canvas* canvas, float opacity, const float* color_matrix,
+                                   float blur_sigma_x, float blur_sigma_y) {
+    (void)canvas; (void)opacity; (void)color_matrix; (void)blur_sigma_x; (void)blur_sigma_y;
+    return -1;
+}
 int adiga_skia_restore(adiga_skia_canvas* canvas) { (void)canvas; return -1; }
 int adiga_skia_translate(adiga_skia_canvas* canvas, float dx, float dy) { (void)canvas; (void)dx; (void)dy; return -1; }
 int adiga_skia_concat_affine(adiga_skia_canvas* canvas, float a, float b, float c, float d, float e, float f) {
@@ -438,6 +521,14 @@ int adiga_skia_draw_polygons(adiga_skia_canvas* canvas, const float* points, con
                              int32_t even_odd, const adiga_skia_paint* paint) {
     (void)canvas; (void)points; (void)counts; (void)closed; (void)contour_count; (void)point_count;
     (void)even_odd; (void)paint;
+    return -1;
+}
+int adiga_skia_draw_shadow(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
+                           const int32_t* closed, int32_t contour_count, int32_t point_count, int32_t even_odd,
+                           uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha,
+                           float offset_x, float offset_y, float sigma) {
+    (void)canvas; (void)points; (void)counts; (void)closed; (void)contour_count; (void)point_count;
+    (void)even_odd; (void)red; (void)green; (void)blue; (void)alpha; (void)offset_x; (void)offset_y; (void)sigma;
     return -1;
 }
 int adiga_skia_draw_image(adiga_skia_canvas* canvas, const uint8_t* rgba, size_t byte_count,
