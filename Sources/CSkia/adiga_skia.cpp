@@ -1,6 +1,6 @@
 #include "adiga_skia.h"
 
-#if defined(__APPLE__)
+#if defined(ADIGA_SKIA_ENABLED)
 #include <cmath>
 #include <vector>
 
@@ -21,20 +21,28 @@
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkColorFilter.h"
+#include "include/core/SkMilestone.h"
+#if SK_MILESTONE >= 160
+#include "include/core/SkPathBuilder.h"
+#include "include/effects/SkGradient.h"
+#else
 #include "include/effects/SkGradientShader.h"
+#endif
 #include "include/effects/SkImageFilters.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "include/gpu/ganesh/GrContextOptions.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
+#if defined(__APPLE__)
 #include "include/gpu/ganesh/mtl/GrMtlBackendContext.h"
 #include "include/gpu/ganesh/mtl/GrMtlBackendSurface.h"
 #include "include/gpu/ganesh/mtl/GrMtlDirectContext.h"
 #include "include/gpu/ganesh/mtl/GrMtlTypes.h"
 #endif
+#endif
 
 extern "C" int adiga_skia_probe_green(int width, int height, float x, float y, float w, float h, int px, int py) {
-#if defined(__APPLE__)
+#if defined(ADIGA_SKIA_ENABLED)
     sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(width, height));
     if (!surface) {
         return -1;
@@ -54,13 +62,13 @@ extern "C" int adiga_skia_probe_green(int width, int height, float x, float y, f
     }
     return SkColorGetG(pixmap.getColor(px, py));
 #else
-    // Skia is only linked on Apple platforms in this milestone (see Package.swift).
+    // Skia is linked only when ADIGA_SKIA_ENABLED is set (macOS and Windows, see Package.swift).
     (void)width; (void)height; (void)x; (void)y; (void)w; (void)h; (void)px; (void)py;
     return -1;
 #endif
 }
 
-#if defined(__APPLE__)
+#if defined(ADIGA_SKIA_ENABLED)
 
 struct adiga_skia_metal_context {
     sk_sp<GrDirectContext> ctx;
@@ -99,6 +107,31 @@ bool countsFit(const int32_t* counts, int32_t contour_count, int32_t point_count
 }
 
 // Builds a path from flattened contours. A null `closed` array means every contour is closed.
+#if SK_MILESTONE >= 160
+SkPath makePath(const float* points, const int32_t* counts, const int32_t* closed,
+                int32_t contourCount, bool evenOdd) {
+    // Skia m160 builds paths with SkPathBuilder; SkPath is immutable.
+    SkPathBuilder builder(evenOdd ? SkPathFillType::kEvenOdd : SkPathFillType::kWinding);
+    int32_t p = 0;
+    for (int32_t i = 0; i < contourCount; ++i) {
+        int32_t count = counts[i];
+        for (int32_t j = 0; j < count; ++j) {
+            float x = points[2 * p];
+            float y = points[2 * p + 1];
+            ++p;
+            if (j == 0) {
+                builder.moveTo(x, y);
+            } else {
+                builder.lineTo(x, y);
+            }
+        }
+        if (count > 0 && (closed == nullptr || closed[i] != 0)) {
+            builder.close();
+        }
+    }
+    return builder.detach();
+}
+#else
 SkPath makePath(const float* points, const int32_t* counts, const int32_t* closed,
                 int32_t contourCount, bool evenOdd) {
     SkPath path;
@@ -122,6 +155,7 @@ SkPath makePath(const float* points, const int32_t* counts, const int32_t* close
     }
     return path;
 }
+#endif
 
 SkPaint::Cap mapCap(int32_t cap) {
     switch (cap) {
@@ -181,6 +215,40 @@ bool makePaint(const adiga_skia_paint* in, SkPaint* out) {
             return true;
         }
         sk_sp<SkShader> shader;
+#if SK_MILESTONE >= 160
+        // Skia m160 API: colors are SkColor4f and go with positions and a tile mode in one SkGradient.
+        std::vector<SkColor4f> colors4f(colors.size());
+        for (size_t i = 0; i < colors.size(); ++i) {
+            colors4f[i] = SkColor4f::FromColor(colors[i]);
+        }
+        const SkGradient gradient(
+            SkGradient::Colors(SkSpan<const SkColor4f>(colors4f.data(), colors4f.size()),
+                               SkSpan<const float>(stops.data(), stops.size()), mapTile(in->tile_mode)),
+            SkGradient::Interpolation());
+        if (in->shader == ADIGA_SKIA_SHADER_LINEAR) {
+            SkPoint pts[2] = {SkPoint::Make(in->from_x, in->from_y), SkPoint::Make(in->to_x, in->to_y)};
+            shader = SkShaders::LinearGradient(pts, gradient);
+        } else if (in->shader == ADIGA_SKIA_SHADER_RADIAL) {
+            // Skia requires a positive radius.
+            if (!std::isfinite(in->radius) || in->radius <= 0) {
+                return false;
+            }
+            shader = SkShaders::RadialGradient(SkPoint::Make(in->from_x, in->from_y), in->radius, gradient);
+        } else {
+            // The contract passes radians, but Skia's sweep angles are degrees. Skia returns null when
+            // start >= end. Sweep is always clamped.
+            if (!std::isfinite(in->start_angle) || !std::isfinite(in->end_angle) ||
+                in->start_angle >= in->end_angle) {
+                return false;
+            }
+            constexpr double kRadiansToDegrees = 180.0 / 3.14159265358979323846;
+            shader = SkShaders::SweepGradient(
+                SkPoint::Make(in->from_x, in->from_y),
+                static_cast<float>(in->start_angle * kRadiansToDegrees),
+                static_cast<float>(in->end_angle * kRadiansToDegrees), gradient);
+        }
+#else
+        // Skia m144 API (macOS).
         if (in->shader == ADIGA_SKIA_SHADER_LINEAR) {
             SkPoint pts[2] = {SkPoint::Make(in->from_x, in->from_y), SkPoint::Make(in->to_x, in->to_y)};
             shader = SkGradientShader::MakeLinear(
@@ -206,6 +274,7 @@ bool makePaint(const adiga_skia_paint* in, SkPaint* out) {
                 static_cast<SkScalar>(in->start_angle * kRadiansToDegrees),
                 static_cast<SkScalar>(in->end_angle * kRadiansToDegrees), 0, nullptr);
         }
+#endif
         if (!shader) {
             return false;
         }
@@ -263,6 +332,7 @@ void adiga_skia_canvas_destroy(adiga_skia_canvas* c) {
     delete c;
 }
 
+#if defined(__APPLE__)
 adiga_skia_metal_context* adiga_skia_metal_context_create(const void* device, const void* queue) {
     if (device == nullptr || queue == nullptr) {
         return nullptr;
@@ -296,6 +366,18 @@ adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* cont
     }
     return new adiga_skia_canvas{nullptr, width, height, surface, surface->getCanvas(), context->ctx.get()};
 }
+#else  // Metal exists only on Apple; other enabled platforms get stubs that fail.
+adiga_skia_metal_context* adiga_skia_metal_context_create(const void* device, const void* queue) {
+    (void)device; (void)queue;
+    return nullptr;
+}
+void adiga_skia_metal_context_destroy(adiga_skia_metal_context* context) { delete context; }
+adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* context, const void* texture,
+                                                  int32_t width, int32_t height) {
+    (void)context; (void)texture; (void)width; (void)height;
+    return nullptr;
+}
+#endif
 
 int adiga_skia_save(adiga_skia_canvas* c) {
     if (c == nullptr) return -1;
@@ -396,8 +478,14 @@ int adiga_skia_draw_rrect(adiga_skia_canvas* c, float left, float top, float rig
     if (!makePaint(paint, &p)) return -1;
     // Drawn as a path: Skia's analytic rrect fast path gives noticeably lower edge coverage at corners
     // than its path rasterizer, which the software backend's coverage matches more closely.
+#if SK_MILESTONE >= 160
+    SkPathBuilder builder;
+    builder.addRRect(makeRRect(left, top, right, bottom, radii));
+    SkPath path = builder.detach();
+#else
     SkPath path;
     path.addRRect(makeRRect(left, top, right, bottom, radii));
+#endif
     c->canvas->drawPath(path, p);
     return 0;
 }
@@ -466,7 +554,7 @@ int adiga_skia_draw_image(adiga_skia_canvas* c, const uint8_t* rgba, size_t byte
 
 }  // extern "C"
 
-#else  // !defined(__APPLE__)
+#else  // !defined(ADIGA_SKIA_ENABLED)
 
 // Stubs: Skia is not linked on other platforms. Canvas creation fails, so no drawing happens.
 extern "C" {
@@ -550,4 +638,4 @@ adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* cont
 
 }  // extern "C"
 
-#endif  // defined(__APPLE__)
+#endif  // defined(ADIGA_SKIA_ENABLED)

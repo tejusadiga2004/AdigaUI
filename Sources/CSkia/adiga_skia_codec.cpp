@@ -1,6 +1,6 @@
 #include "adiga_skia.h"
 
-#if defined(__APPLE__)
+#if defined(ADIGA_SKIA_ENABLED)
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -83,7 +83,7 @@ int adiga_skia_decode_image(const uint8_t* data, size_t length, uint8_t* out_rgb
     return codec->getPixels(target, out_rgba, row_bytes) == SkCodec::kSuccess ? 0 : -1;
 }
 
-#else  // !defined(__APPLE__)
+#else  // !defined(ADIGA_SKIA_ENABLED)
 
 int adiga_skia_decode_image_size(const uint8_t* data, size_t length, int32_t* out_width, int32_t* out_height) {
     (void)data;
@@ -101,4 +101,4 @@ int adiga_skia_decode_image(const uint8_t* data, size_t length, uint8_t* out_rgb
     return -1;
 }
 
-#endif  // defined(__APPLE__)
+#endif  // defined(ADIGA_SKIA_ENABLED)

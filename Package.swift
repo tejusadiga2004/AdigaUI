@@ -44,12 +44,23 @@ let package = Package(
             name: "CSkia",
             dependencies: [.target(name: "CSkiaBinary", condition: .when(platforms: [.macOS]))],
             path: "Sources/CSkia",
-            // Skia headers live in the bundle as include/...; the bundle root must be on the search path.
+            // ADIGA_SKIA_ENABLED turns on the Skia code in the shim. Metal parts are compiled only on Apple.
+            // macOS: headers come from the artifact bundle. Windows: headers and import libraries come from
+            // ThirdParty/skia/windows-shared (a local Skia Shared build, DLLs loaded at run time).
             cxxSettings: [
+                .define("ADIGA_SKIA_ENABLED", .when(platforms: [.macOS, .windows])),
                 .headerSearchPath(
-                    "../../ThirdParty/skia/CSkiaBinary.artifactbundle/CSkiaBinary", .when(platforms: [.macOS]))
+                    "../../ThirdParty/skia/CSkiaBinary.artifactbundle/CSkiaBinary", .when(platforms: [.macOS])),
+                .headerSearchPath("../../ThirdParty/skia/windows-shared", .when(platforms: [.windows])),
+                // The Shared Skia headers (milestone 160) need C++20; the m144 bundle headers build as C++17.
+                .unsafeFlags(["-std=c++20"], .when(platforms: [.windows])),
             ],
             linkerSettings: [
+                .unsafeFlags(["-LThirdParty/skia/windows-shared/lib"], .when(platforms: [.windows])),
+                .linkedLibrary("skia", .when(platforms: [.windows])),
+                .linkedLibrary("skshaper", .when(platforms: [.windows])),
+                .linkedLibrary("skunicode_core", .when(platforms: [.windows])),
+                .linkedLibrary("skunicode_icu", .when(platforms: [.windows])),
                 // Skia's Ganesh Metal backend (E10-S2-T1) references Objective-C Metal classes in libSkiaAll.a.
                 .linkedFramework("Metal", .when(platforms: [.macOS])),
                 .linkedFramework("CoreFoundation", .when(platforms: [.macOS])),
@@ -92,7 +103,7 @@ let package = Package(
             name: "AdigaSkia",
             dependencies: [
                 "AdigaFoundation", "AdigaGraphics", "AdigaRenderer",
-                .target(name: "CSkia", condition: .when(platforms: [.macOS])),
+                .target(name: "CSkia", condition: .when(platforms: [.macOS, .windows])),
             ]
         ),
 

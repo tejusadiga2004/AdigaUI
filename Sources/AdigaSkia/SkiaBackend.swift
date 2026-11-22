@@ -2,7 +2,7 @@ import AdigaFoundation
 import AdigaGraphics
 import AdigaRenderer
 
-#if os(macOS)
+#if os(macOS) || os(Windows)
 import CSkia
 #endif
 
@@ -19,13 +19,14 @@ import CSkia
 /// - `LayerEffects.backdropFilter`: not applied.
 /// - Perspective terms of `transform` commands: only the 2D affine part is applied.
 ///
-/// Platforms: Skia is linked on macOS only. On other platforms `render(_:into:)` leaves the framebuffer unchanged.
+/// Platforms: Skia is linked on macOS and Windows (raster path). On other platforms `render(_:into:)` leaves the
+/// framebuffer unchanged.
 public struct SkiaBackend: RenderBackend {
     public let name = "skia"
 
     public init() {}
 
-    #if os(macOS)
+    #if os(macOS) || os(Windows)
     public func render(_ picture: Picture, into framebuffer: inout Framebuffer) {
         let width = framebuffer.width
         let height = framebuffer.height

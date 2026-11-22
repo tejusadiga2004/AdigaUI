@@ -1,6 +1,6 @@
 import Testing
 
-#if os(macOS)
+#if os(macOS) || os(Windows)
 import CSkia
 
 /// Input validation at the native boundary: malformed arrays are rejected, not read past their end.
