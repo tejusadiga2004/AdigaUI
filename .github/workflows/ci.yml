@@ -32,6 +32,13 @@ jobs:
         if: runner.os == 'macOS'
         run: sh scripts/skia/fetch-skia.sh
 
+      # The Windows Skia DLLs (ThirdParty/skia/windows-shared/bin) must be on PATH, or test binaries fail to start
+      # with STATUS_DLL_NOT_FOUND. GITHUB_PATH applies the entry to every later step.
+      - name: Add Skia DLLs to PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value "$env:GITHUB_WORKSPACE\ThirdParty\skia\windows-shared\bin"
+
       - name: Build
         run: swift build
 
