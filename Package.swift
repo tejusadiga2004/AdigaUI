@@ -115,12 +115,24 @@ let package = Package(
                 "AdigaFoundation", "AdigaGraphics", "AdigaPlatform", "AdigaRenderer", "AdigaFramework", "AdigaSkia",
             ]
         ),
+        // Windows embedder: window, message loop, DwmFlush vsync, mouse input and CPU presentation (E16-S1, M1 subset).
+        // The module is empty on other platforms.
+        .target(
+            name: "AdigaWin32",
+            dependencies: ["AdigaFoundation", "AdigaPlatform", "AdigaRenderer"],
+            linkerSettings: [
+                .linkedLibrary("user32", .when(platforms: [.windows])),
+                .linkedLibrary("gdi32", .when(platforms: [.windows])),
+                .linkedLibrary("dwmapi", .when(platforms: [.windows])),
+                .linkedLibrary("advapi32", .when(platforms: [.windows])),
+            ]
+        ),
         // M1 exit app: a counter driven by pointer taps (Examples/Counter). macOS only in practice; compiles elsewhere.
         .executableTarget(
             name: "CounterApp",
             dependencies: [
                 "AdigaFoundation", "AdigaFramework", "AdigaGraphics", "AdigaMacOS", "AdigaPlatform", "AdigaRenderer",
-                "AdigaSkia",
+                "AdigaSkia", "AdigaWin32",
             ],
             path: "Examples/Counter"
         ),

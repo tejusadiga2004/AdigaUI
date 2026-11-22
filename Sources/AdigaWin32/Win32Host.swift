@@ -1,0 +1,413 @@
+// Win32 embedder (E16-S1, M1 subset): one window, mouse and resize input, DPI scaling, a DwmFlush-based vsync
+// source, and CPU presentation with StretchDIBits. Windows only. The module is empty on other platforms.
+//
+// Threads:
+// - Main thread: runs `dispatchMain()`, so Swift's main actor, the app runtime and `DispatchQueue.main` work.
+// - UI thread: creates the window and runs the Win32 message loop. It only touches Sendable state.
+// - Vsync thread: waits on `DwmFlush` and hands callbacks to the main queue.
+//
+// Not yet: keyboard events, clipboard and cursors, live-resize throttling, and GPU presentation.
+
+#if os(Windows)
+import AdigaFoundation
+import AdigaPlatform
+import AdigaRenderer
+import Dispatch
+import Synchronization
+import WinSDK
+
+/// Monotonic time since an arbitrary start, from QueryPerformanceCounter.
+private func clockNow() -> Duration {
+    var counter = LARGE_INTEGER()
+    var frequency = LARGE_INTEGER()
+    QueryPerformanceCounter(&counter)
+    QueryPerformanceFrequency(&frequency)
+    return .seconds(Double(counter.QuadPart) / Double(frequency.QuadPart))
+}
+
+private final class ThreadBox: Sendable {
+    let body: @Sendable () -> Void
+
+    init(body: @escaping @Sendable () -> Void) {
+        self.body = body
+    }
+}
+
+/// Runs a closure on a new OS thread. The thread ends when the closure returns.
+private func startThread(_ body: @escaping @Sendable () -> Void) {
+    let box = Unmanaged.passRetained(ThreadBox(body: body)).toOpaque()
+    guard
+        let thread = CreateThread(
+            nil, 0,
+            { arg in
+                let box = Unmanaged<ThreadBox>.fromOpaque(arg!).takeRetainedValue()
+                box.body()
+                return 0
+            }, box, 0, nil)
+    else {
+        Unmanaged<ThreadBox>.fromOpaque(box).release()
+        fatalError("Win32Host: CreateThread failed with \(GetLastError())")
+    }
+    CloseHandle(thread)
+}
+
+/// Vsync from `DwmFlush`, which returns once per desktop composition. Callbacks run on the main queue, the same
+/// thread as the rest of the app, like the macOS display link.
+final class Win32Vsync: VsyncSource, Sendable {
+    private let pending = Mutex<[@Sendable (Duration) -> Void]>([])
+
+    func requestCallback(_ callback: @escaping @Sendable (Duration) -> Void) {
+        pending.withLock { $0.append(callback) }
+    }
+
+    /// Starts the thread that waits for compositions. Call once.
+    func start() {
+        startThread { [self] in self.waitForCompositions() }
+    }
+
+    private func waitForCompositions() {
+        while true {
+            // DwmFlush blocks until the next composition. If composition is off it returns at once, so pause.
+            if DwmFlush() < 0 {
+                Sleep(16)
+            }
+            guard pending.withLock({ !$0.isEmpty }) else { continue }
+            DispatchQueue.main.async { [self] in
+                let time = clockNow()
+                for callback in self.takePending() {
+                    callback(time)
+                }
+            }
+        }
+    }
+
+    private func takePending() -> [@Sendable (Duration) -> Void] {
+        pending.withLock { list in
+            let taken = list
+            list = []
+            return taken
+        }
+    }
+}
+
+/// Runs work on the main queue, like the macOS run loop.
+final class Win32RunLoop: AdigaFoundation.RunLoop, Sendable {
+    func post(_ work: @escaping @Sendable () -> Void) {
+        DispatchQueue.main.async(execute: work)
+    }
+
+    func postAfter(_ delay: Duration, _ work: @escaping @Sendable () -> Void) {
+        let parts = delay.components
+        let nanoseconds = Int(parts.seconds) * 1_000_000_000 + Int(parts.attoseconds / 1_000_000_000)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .nanoseconds(nanoseconds), execute: work)
+    }
+}
+
+/// BGRA bytes in top-down order, as `StretchDIBits` expects. Alpha is opaque because the window has no per-pixel
+/// alpha.
+struct BGRAFrame: Sendable {
+    let width: Int
+    let height: Int
+    let pixels: [UInt8]
+
+    init(_ framebuffer: Framebuffer) {
+        width = framebuffer.width
+        height = framebuffer.height
+        var bgra = [UInt8](repeating: 255, count: framebuffer.pixels.count)
+        framebuffer.pixels.withUnsafeBufferPointer { source in
+            bgra.withUnsafeMutableBufferPointer { target in
+                for i in stride(from: 0, to: source.count, by: 4) {
+                    target[i] = source[i + 2]
+                    target[i + 1] = source[i + 1]
+                    target[i + 2] = source[i]
+                }
+            }
+        }
+        pixels = bgra
+    }
+}
+
+/// A `RenderSurface` that copies each framebuffer into the window. `present(_:)` stores the frame and asks the
+/// window to repaint; the UI thread draws it in WM_PAINT. The window handle is stored as an integer so the
+/// surface stays Sendable.
+public final class Win32Surface: RenderSurface, @unchecked Sendable {
+    public let descriptor: NativeSurfaceDescriptor
+    private let window = Mutex<Int>(0)
+    private let lastFrame = Mutex<BGRAFrame?>(nil)
+
+    init(descriptor: NativeSurfaceDescriptor, window handle: HWND) {
+        self.descriptor = descriptor
+        window.withLock { $0 = Int(bitPattern: handle) }
+    }
+
+    public func present(_ framebuffer: Framebuffer) {
+        lastFrame.withLock { $0 = BGRAFrame(framebuffer) }
+        if let handle = Win32Surface.handle(window.withLock { $0 }) {
+            InvalidateRect(handle, nil, false)
+        }
+    }
+
+    /// Draws the last presented frame. Runs on the UI thread, from WM_PAINT.
+    func repaint(into hdc: HDC?, handle: HWND) {
+        guard let frame = lastFrame.withLock({ $0 }) else { return }
+        var clientRect = RECT()
+        GetClientRect(handle, &clientRect)
+        var info = BITMAPINFO()
+        info.bmiHeader.biSize = DWORD(MemoryLayout<BITMAPINFOHEADER>.size)
+        info.bmiHeader.biWidth = LONG(frame.width)
+        // A negative height makes the bitmap top-down, matching the framebuffer's origin.
+        info.bmiHeader.biHeight = LONG(-frame.height)
+        info.bmiHeader.biPlanes = 1
+        info.bmiHeader.biBitCount = 32
+        info.bmiHeader.biCompression = DWORD(BI_RGB)
+        frame.pixels.withUnsafeBytes { bytes in
+            _ = StretchDIBits(
+                hdc,
+                0, 0, clientRect.right - clientRect.left, clientRect.bottom - clientRect.top,
+                0, 0, LONG(frame.width), LONG(frame.height),
+                bytes.baseAddress, &info, UINT(DIB_RGB_COLORS), DWORD(SRCCOPY))
+        }
+    }
+
+    private static func handle(_ bits: Int) -> HWND? {
+        UnsafeMutablePointer<HWND__>(bitPattern: bits)
+    }
+}
+
+/// The window and its message handling. The window procedure reaches it through the window's user data.
+/// It runs on the UI thread, so it holds only Sendable state and never touches the main actor.
+final class Win32Window: Sendable {
+    private let input: AsyncStream<PlatformEvent>.Continuation
+    private let handle = Mutex<Int>(0)
+    private let surface = Mutex<Win32Surface?>(nil)
+
+    init(input: AsyncStream<PlatformEvent>.Continuation) {
+        self.input = input
+    }
+
+    /// Creates the window and runs its message loop. Call on the UI thread. Signals `ready` once the window exists.
+    func runMessageLoop(config: WindowConfig, ready: DispatchSemaphore) {
+        let instance = GetModuleHandleW(nil)
+        let className = "AdigaWindow"
+        // IDC_ARROW is the resource id 32512, passed as an integer resource pointer.
+        let cursor = LoadCursorW(nil, UnsafePointer<WCHAR>(bitPattern: 32512))
+        className.withCString(encodedAs: UTF16.self) { name in
+            var windowClass = WNDCLASSEXW()
+            windowClass.cbSize = UINT(MemoryLayout<WNDCLASSEXW>.size)
+            windowClass.style = UINT(CS_HREDRAW | CS_VREDRAW)
+            windowClass.lpfnWndProc = windowProcedure
+            windowClass.hInstance = instance
+            windowClass.hCursor = cursor
+            windowClass.lpszClassName = name
+            RegisterClassExW(&windowClass)
+        }
+
+        // The config size is in logical points. Scale it by the system DPI so the client area has that size on
+        // screen, and size the frame for that DPI.
+        let dpi = GetDpiForSystem()
+        let scale = Double(dpi) / 96
+        let style = DWORD(WS_OVERLAPPEDWINDOW)
+        var rect = RECT(
+            left: 0, top: 0,
+            right: LONG((Double(config.width) * scale).rounded()),
+            bottom: LONG((Double(config.height) * scale).rounded()))
+        AdjustWindowRectExForDpi(&rect, style, false, 0, dpi)
+
+        let created = className.withCString(encodedAs: UTF16.self) { name in
+            config.title.withCString(encodedAs: UTF16.self) { title in
+                CreateWindowExW(
+                    0, name, title, style,
+                    CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top,
+                    nil, nil, instance, nil)
+            }
+        }
+        guard let created else {
+            fatalError("Win32Host: CreateWindowExW failed with \(GetLastError())")
+        }
+        SetWindowLongPtrW(created, GWLP_USERDATA, LONG_PTR(Int(bitPattern: Unmanaged.passUnretained(self).toOpaque())))
+        handle.withLock { $0 = Int(bitPattern: created) }
+        ShowWindow(created, SW_SHOWDEFAULT)
+        UpdateWindow(created)
+        ready.signal()
+
+        var message = MSG()
+        while GetMessageW(&message, nil, 0, 0) {
+            TranslateMessage(&message)
+            DispatchMessageW(&message)
+        }
+    }
+
+    var windowHandle: HWND? {
+        UnsafeMutablePointer<HWND__>(bitPattern: handle.withLock { $0 })
+    }
+
+    func setSurface(_ value: Win32Surface) {
+        surface.withLock { $0 = value }
+    }
+
+    /// Pixels per logical point for this window.
+    var scale: Double {
+        guard let windowHandle else { return 1 }
+        return Double(GetDpiForWindow(windowHandle)) / 96
+    }
+
+    /// Handles one window message. Returns nil when the default window procedure should handle it.
+    func handleMessage(_ window: HWND, _ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
+        switch message {
+        case UINT(WM_LBUTTONDOWN):
+            SetCapture(window)
+            emitPointer(.down, lParam: lParam)
+            return 0
+        case UINT(WM_LBUTTONUP):
+            ReleaseCapture()
+            emitPointer(.up, lParam: lParam)
+            return 0
+        case UINT(WM_MOUSEMOVE):
+            // Only report moves while the button is held, as the macOS embedder does for drags.
+            if (UInt(wParam) & UInt(MK_LBUTTON)) != 0 {
+                emitPointer(.move, lParam: lParam)
+            }
+            return 0
+        case UINT(WM_MOUSEWHEEL):
+            emitScroll(window, wParam: wParam, lParam: lParam)
+            return 0
+        case UINT(WM_SIZE):
+            let width = Int(lParam & 0xFFFF)
+            let height = Int((lParam >> 16) & 0xFFFF)
+            input.yield(.resized(width: width, height: height, scale: scale))
+            return 0
+        case UINT(WM_PAINT):
+            var paint = PAINTSTRUCT()
+            let hdc = BeginPaint(window, &paint)
+            surface.withLock { $0 }?.repaint(into: hdc, handle: window)
+            EndPaint(window, &paint)
+            return 0
+        case UINT(WM_ERASEBKGND):
+            // Painting covers the whole client area, so skip the background erase to avoid flicker.
+            return 1
+        case UINT(WM_DESTROY):
+            // The window is the app: closing it ends the process, as the macOS embedder does.
+            ExitProcess(0)
+        default:
+            return nil
+        }
+    }
+
+    /// Client coordinates of the pointer in logical points (device pixels divided by the scale).
+    private func emitPointer(_ phase: PointerPhase, lParam: LPARAM) {
+        let x = Int(Int16(truncatingIfNeeded: lParam & 0xFFFF))
+        let y = Int(Int16(truncatingIfNeeded: (lParam >> 16) & 0xFFFF))
+        let position = Offset(dx: Double(x) / scale, dy: Double(y) / scale)
+        input.yield(.pointer(PointerEvent(phase: phase, position: position)))
+    }
+
+    /// Wheel events carry screen coordinates; convert them to client coordinates first.
+    private func emitScroll(_ window: HWND, wParam: WPARAM, lParam: LPARAM) {
+        var point = POINT(
+            x: LONG(Int16(truncatingIfNeeded: lParam & 0xFFFF)),
+            y: LONG(Int16(truncatingIfNeeded: (lParam >> 16) & 0xFFFF)))
+        ScreenToClient(window, &point)
+        let position = Offset(dx: Double(point.x) / scale, dy: Double(point.y) / scale)
+        // One wheel notch is WHEEL_DELTA (120). Report it as 40 logical points, the usual notch size.
+        let notches = Double(Int16(truncatingIfNeeded: (wParam >> 16) & 0xFFFF)) / Double(WHEEL_DELTA)
+        let delta = Offset(dx: 0, dy: notches * 40)
+        input.yield(.pointer(PointerEvent(phase: .scroll, position: position, scrollDelta: delta)))
+    }
+}
+
+/// The window procedure. It has no captures, so it finds the window through the window's user data.
+private let windowProcedure: WNDPROC = { handle, message, wParam, lParam in
+    guard let handle else { return DefWindowProcW(handle, message, wParam, lParam) }
+    let raw = GetWindowLongPtrW(handle, GWLP_USERDATA)
+    guard let pointer = UnsafeRawPointer(bitPattern: UInt(bitPattern: Int(raw))) else {
+        return DefWindowProcW(handle, message, wParam, lParam)
+    }
+    let window = Unmanaged<Win32Window>.fromOpaque(pointer).takeUnretainedValue()
+    return window.handleMessage(handle, message, wParam, lParam) ?? DefWindowProcW(handle, message, wParam, lParam)
+}
+
+/// The Win32 embedder: window, input, DPI, vsync and CPU presentation.
+///
+/// Create it on the main thread, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`, which
+/// runs the main queue and does not return. Closing the window ends the process.
+@MainActor
+public final class Win32Host: PlatformHost {
+    /// The surface that `runApp` presents frames to.
+    public let surface: any RenderSurface
+    public let inputEvents: AsyncStream<PlatformEvent>
+    public let runLoop: any AdigaFoundation.RunLoop
+    public let vsync: any VsyncSource
+
+    private let window: Win32Window
+    private let vsyncSource: Win32Vsync
+
+    /// Creates the window and shows it. Call before `runApp`.
+    /// - Parameter config: Title and client-area size in logical points.
+    public init(config: WindowConfig) {
+        // Per-monitor DPI awareness v2, so the client area is in device pixels and the DPI is reported correctly.
+        _ = SetProcessDpiAwarenessContext(UnsafeMutablePointer<DPI_AWARENESS_CONTEXT__>(bitPattern: -4))
+
+        let (stream, continuation) = AsyncStream<PlatformEvent>.makeStream()
+        inputEvents = stream
+        let window = Win32Window(input: continuation)
+        self.window = window
+
+        // The window must be created and pumped on one thread, so it gets its own.
+        let ready = DispatchSemaphore(value: 0)
+        startThread { window.runMessageLoop(config: config, ready: ready) }
+        ready.wait()
+
+        guard let handle = window.windowHandle else {
+            fatalError("Win32Host: the window was not created")
+        }
+        let scale = window.scale
+        let deviceWidth = Int((Double(config.width) * scale).rounded())
+        let deviceHeight = Int((Double(config.height) * scale).rounded())
+        let windowSurface = Win32Surface(
+            descriptor: NativeSurfaceDescriptor(
+                kind: .win32Window, width: deviceWidth, height: deviceHeight, scale: scale),
+            window: handle)
+        window.setSurface(windowSurface)
+        surface = windowSurface
+
+        vsyncSource = Win32Vsync()
+        vsync = vsyncSource
+        vsyncSource.start()
+        runLoop = Win32RunLoop()
+    }
+
+    /// Scale and dark-mode settings, read on each access.
+    public var systemInfo: SystemInfo {
+        SystemInfo(
+            devicePixelRatio: window.scale,
+            isDarkMode: Win32Host.appsUseDarkTheme(),
+            locale: Win32Host.userLocale())
+    }
+
+    /// Runs the main queue, which drives the app. Does not return; the process ends when the window closes.
+    public func run() -> Never {
+        dispatchMain()
+    }
+
+    /// Reads the Windows app theme setting. Light is 1; dark is 0.
+    private static func appsUseDarkTheme() -> Bool {
+        var value: DWORD = 1
+        var size = DWORD(MemoryLayout<DWORD>.size)
+        let status = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize".withCString(encodedAs: UTF16.self) {
+            subKey in
+            "AppsUseLightTheme".withCString(encodedAs: UTF16.self) { valueName in
+                RegGetValueW(HKEY_CURRENT_USER, subKey, valueName, DWORD(RRF_RT_REG_DWORD), nil, &value, &size)
+            }
+        }
+        return status == 0 && value == 0
+    }
+
+    /// The user's locale name, for example "en-US".
+    private static func userLocale() -> String {
+        var buffer = [WCHAR](repeating: 0, count: 85)
+        let length = GetUserDefaultLocaleName(&buffer, Int32(buffer.count))
+        guard length > 1 else { return "" }
+        return String(decodingCString: buffer, as: UTF16.self)
+    }
+}
+#endif

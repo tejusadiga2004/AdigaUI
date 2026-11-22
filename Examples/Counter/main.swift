@@ -1,8 +1,12 @@
-#if os(macOS)
+#if os(macOS) || os(Windows)
 import AdigaFoundation
 import AdigaFramework
 import AdigaGraphics
+#if os(macOS)
 import AdigaMacOS
+#elseif os(Windows)
+import AdigaWin32
+#endif
 import AdigaPlatform
 import AdigaRenderer
 import AdigaSkia
@@ -125,6 +129,7 @@ func printTickReport(_ ticks: [Duration]) {
     print("tick interval ms: " + stats(mean: mean, p95: p95, worst: worst))
 }
 
+#if os(macOS)
 /// Prints mean, p95 and worst for each Metal stage (drawable wait, Skia render, present commit).
 func printMetalStages(_ stages: [MetalFrameStages]) {
     guard !stages.isEmpty else { return }
@@ -138,6 +143,7 @@ func printMetalStages(_ stages: [MetalFrameStages]) {
     print("metal render ms: " + summary(stages.map(\.renderMs)))
     print("metal commit ms: " + summary(stages.map(\.commitMs)))
 }
+#endif
 
 /// Prints the mean, 95th-percentile and worst per-frame cost against the 60 Hz budget.
 @MainActor
@@ -153,10 +159,15 @@ func printFrameCosts(_ costs: [Double]) {
 
 // Top-level code runs on the main actor.
 // `--metal` presents pictures on the GPU through `SkiaMetalRenderer`; the default is the CPU path.
+#if os(macOS)
 let host = MacHost(
     config: WindowConfig(title: "Adiga Counter", width: 480, height: 320),
     presentation: flagOption("--metal") ? .metal : .cpu
 )
+#else
+// Windows: CPU presentation only. `--metal` is a macOS option.
+let host = Win32Host(config: WindowConfig(title: "Adiga Counter", width: 480, height: 320))
+#endif
 let surface: TimedSurface
 let runtimeSurface: any RenderSurface
 if let pictureSurface = host.surface as? any PictureSurface {
@@ -189,7 +200,9 @@ if runSeconds > 0 {
     Task { @MainActor in
         try? await Task.sleep(for: .milliseconds(Int(runSeconds * 1000)))
         printReport(surface, tapsPerSecond: tapsPerSecond)
+        #if os(macOS)
         printTickReport(host.recentTicks)
+        #endif
         exit(0)
     }
 }
@@ -211,9 +224,11 @@ if pumpFrames > 0 {
             costs.append(milliseconds(from: start, to: clock.now))
         }
         printFrameCosts(costs)
+        #if os(macOS)
         if let metal = host.surface as? MetalSurface {
             printMetalStages(metal.stages)
         }
+        #endif
         exit(0)
     }
 }
