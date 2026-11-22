@@ -17,7 +17,7 @@ jobs:
       matrix:
         # Windows uses the Testing library shipped with the Swift toolchain (see Package.swift: the swift-testing
         # product is linked only on macOS and Linux).
-        os: [macos-15, ubuntu-24.04, windows-latest]
+        os: [macos-15, ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
