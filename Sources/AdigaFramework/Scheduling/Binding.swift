@@ -8,7 +8,7 @@ import AdigaPlatform
 /// Not yet: `runApp` and root attachment, and the Build/Pipeline wiring (E8-S2-T1..T3). These need the
 /// Element and render trees, which land in later M1 tasks.
 @MainActor
-public final class Binding {
+public final class AdigaBinding {
     /// The scheduler that runs this binding's frames.
     public let scheduler: FrameScheduler
 

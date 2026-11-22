@@ -3,10 +3,19 @@
 These are review levels, not claims that an AI replaces engineers at those levels.
 Add repository-specific criteria in `.github/local-review-criteria.md`.
 Every round must consider all three levels and all 18 criteria below, regardless
-of change size. Each criterion needs `reviewed`, `not_applicable`, or `incomplete`
+of change size. Use three concurrent level reviewers and one coordinating
+assistant as described in `parallel-review.md`; present results in level order.
+The coordinator also records the adaptive diagram decision under `diagrams.md`,
+based on change nature and meaningful code volume. Diagrams are explanatory,
+not replacements for any review criterion or verification evidence.
+Both committed and pre-commit reviews must cover the same criteria and gates.
+Pre-commit mode uses a pinned Git tree and requires exact content-to-commit
+binding before PR publication; follow `working-tree.md`.
+Each criterion needs `reviewed`, `not_applicable`, or `incomplete`
 plus concrete evidence or a reason. A genuinely irrelevant criterion may be not
 applicable; an entire level cannot be skipped. Missing context or important
-unavailable validation is incomplete, not not-applicable.
+unavailable validation is incomplete, not not-applicable, except for unavailable
+build execution as described below.
 
 ## Level 1 - Developer / Peer Review
 
@@ -63,7 +72,20 @@ levels. Keep uncertainty in limitations, rather than asserting an unverified bug
 
 - Checks are `passed`, `failed`, or `not_run`; explain failures and skips.
 - Failed checks block the gate. Important skipped checks also require an
-  `incomplete` criterion and level. Nonessential skips may remain explicit limitations.
+  `incomplete` criterion and level, subject to the build-execution policy below.
+  Nonessential skips may remain explicit limitations.
+- Successful local builds or builds on every supported platform are not mandatory.
+  If a build cannot run because the environment, toolchain, dependencies, credentials,
+  or target platform is unavailable, record it as `not_run` with the exact reason
+  and disclose the limitation. This alone must not create a finding, make a
+  criterion/level incomplete, or block a pass. Review build configuration and
+  cross-platform compatibility from available code evidence; do not mark those
+  criteria not applicable merely because execution is unavailable.
+- A build that actually runs and fails remains `failed` and blocks a pass;
+  do not relabel an observed failure as `not_run`. Never claim an unavailable
+  build passed. Missing design/context evidence or concrete code defects still
+  affect the review normally. A local pass does not certify build success or
+  replace repository CI/branch-protection requirements.
 - Finding status is `open`, `resolved`, `dismissed`, or `accepted`.
 - `resolved` and `dismissed` require evidence; `accepted` requires an explicit
   developer decision recorded in evidence. Accepted blocking risks never pass.

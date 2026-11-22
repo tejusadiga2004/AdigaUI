@@ -1,0 +1,117 @@
+import AdigaFoundation
+import AdigaGraphics
+
+/// Parent data for `RenderStack` children: where a positioned child sits and how big it is (Flutter's StackParentData).
+/// A child with no edge and no size set is not positioned. It sits at the top left.
+public final class StackParentData: BoxParentData {
+    /// Distance from the left edge, or nil.
+    public var left: Double?
+    /// Distance from the top edge, or nil.
+    public var top: Double?
+    /// Distance from the right edge, or nil.
+    public var right: Double?
+    /// Distance from the bottom edge, or nil.
+    public var bottom: Double?
+    /// Fixed width, or nil.
+    public var width: Double?
+    /// Fixed height, or nil.
+    public var height: Double?
+
+    /// True when any edge or size is set.
+    public var isPositioned: Bool {
+        left != nil || top != nil || right != nil || bottom != nil || width != nil || height != nil
+    }
+}
+
+/// Lays its children over one another (Flutter's RenderStack, M1 subset).
+///
+/// Children that are not positioned are laid out loosely and sit at the top left. They size the stack when there are
+/// any. Without them, the stack takes the biggest bounded size, or the smallest allowed size. Positioned children
+/// are placed from their edges and sized by their edges or their width and height.
+///
+/// Not yet: alignment of non-positioned children, and `StackFit`.
+public final class RenderStack: RenderBox {
+    private var boxes: [RenderBox] {
+        renderChildren.compactMap { $0 as? RenderBox }
+    }
+
+    public override func setupParentData(_ child: RenderObject) {
+        if !(child.parentData is StackParentData) {
+            child.parentData = StackParentData()
+        }
+    }
+
+    public override func performLayout(constraints: BoxConstraints) -> Size {
+        let children = boxes
+        var sizedWidth = 0.0
+        var sizedHeight = 0.0
+        var hasUnpositioned = false
+        for child in children where !isPositioned(child) {
+            child.layout(constraints.loosened, parentUsesSize: true)
+            setBoxOffset(.zero, for: child)
+            hasUnpositioned = true
+            sizedWidth = Swift.max(sizedWidth, child.size.width)
+            sizedHeight = Swift.max(sizedHeight, child.size.height)
+        }
+
+        let width =
+            hasUnpositioned ? sizedWidth : (constraints.hasBoundedWidth ? constraints.maxWidth : constraints.minWidth)
+        let height =
+            hasUnpositioned
+            ? sizedHeight : (constraints.hasBoundedHeight ? constraints.maxHeight : constraints.minHeight)
+        let size = constraints.constrain(Size(width: width, height: height))
+
+        for child in children where isPositioned(child) {
+            layoutPositioned(child, in: size)
+        }
+        return size
+    }
+
+    public override func hitTestChildren(_ result: inout HitTestResult, position: Offset) -> Bool {
+        for child in boxes.reversed() {
+            if child.hitTest(&result, position: position - boxOffset(of: child)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    public override func paint(into canvas: inout Canvas, offset: Offset) {
+        for child in boxes {
+            child.paintNode(into: &canvas, offset: offset + boxOffset(of: child))
+        }
+    }
+
+    private func isPositioned(_ child: RenderBox) -> Bool {
+        (child.parentData as? StackParentData)?.isPositioned ?? false
+    }
+
+    /// Sizes a positioned child from its edges or its fixed size, then places it.
+    private func layoutPositioned(_ child: RenderBox, in size: Size) {
+        guard let data = child.parentData as? StackParentData else { return }
+        let horizontal = axisRange(start: data.left, end: data.right, length: data.width, extent: size.width)
+        let vertical = axisRange(start: data.top, end: data.bottom, length: data.height, extent: size.height)
+        child.layout(
+            BoxConstraints(
+                minWidth: horizontal.lower, maxWidth: horizontal.upper,
+                minHeight: vertical.lower, maxHeight: vertical.upper),
+            parentUsesSize: true)
+        let x = data.left ?? (data.right.map { size.width - $0 - child.size.width } ?? 0)
+        let y = data.top ?? (data.bottom.map { size.height - $0 - child.size.height } ?? 0)
+        setBoxOffset(Offset(dx: x, dy: y), for: child)
+    }
+
+    /// The allowed range along one axis. Both edges fix the length. A length fixes it. Otherwise it is loose.
+    private func axisRange(
+        start: Double?, end: Double?, length: Double?, extent: Double
+    ) -> (lower: Double, upper: Double) {
+        if let start, let end {
+            let fixed = Swift.max(0, extent - start - end)
+            return (fixed, fixed)
+        }
+        if let length {
+            return (length, length)
+        }
+        return (0, extent)
+    }
+}

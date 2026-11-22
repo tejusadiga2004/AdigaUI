@@ -19,6 +19,7 @@ open class ComponentElement: Element {
 
     public override func performMount() {
         dynamicProperties.adopt(widget, owner: self)
+        (widget as? any ComponentWidget)?.initState(context: self)
         performRebuild()
     }
 
@@ -31,6 +32,7 @@ open class ComponentElement: Element {
     public override func performRebuild() {
         let built = buildWidget()
         child = updateChild(child, built, slot: slot)
+        reapplyParentDataAbove()
     }
 
     /// Produces the widget for the child subtree. Subclasses may override this.
@@ -45,7 +47,14 @@ open class ComponentElement: Element {
         child?.updateSlot(slot)
     }
 
+    override func forgetChild(_ removed: Element) {
+        if child === removed {
+            child = nil
+        }
+    }
+
     public override func performUnmount() {
+        (widget as? any ComponentWidget)?.dispose(context: self)
         dynamicProperties.release()
         child = nil
     }

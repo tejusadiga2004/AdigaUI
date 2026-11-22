@@ -32,6 +32,13 @@ public func canUpdate(_ oldWidget: any Widget, _ newWidget: any Widget) -> Bool 
 public protocol ComponentWidget: Widget {
     /// Describes this widget's subtree. Called on mount, on update, and on `Element.rebuild()`.
     func build(context: any BuildContext) -> any Widget
+
+    /// Called once, when the element mounts, after `@State` storage is in place and before the first build.
+    /// Writes to `@State` here are allowed and show up in that first build. Default: does nothing.
+    func initState(context: any BuildContext)
+
+    /// Called once, when the element unmounts, before its `@State` storage is released. Default: does nothing.
+    func dispose(context: any BuildContext)
 }
 
 extension ComponentWidget {
@@ -39,4 +46,10 @@ extension ComponentWidget {
     public func createElement() -> Element {
         ComponentElement(self)
     }
+
+    /// Default: nothing to set up.
+    public func initState(context: any BuildContext) {}
+
+    /// Default: nothing to tear down.
+    public func dispose(context: any BuildContext) {}
 }

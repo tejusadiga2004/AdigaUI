@@ -3,8 +3,9 @@
 /// Lifecycle: `mount(parent:slot:)` → active ⇄ `update(_:)` / `rebuild()` → `unmount()`.
 /// Subclasses override the `perform…` hooks. Reconciliation lives here (Design §4.4).
 ///
-/// Not yet: deactivate and the inactive list, GlobalKey reinsertion, and `BuildOwner` dirty
-/// tracking (E4-S2-T5, E5). `unmount()` runs immediately instead of at end of frame.
+/// An element whose widget has a global key is deactivated instead of unmounted when its parent drops it. The
+/// build owner keeps it for the rest of the build scope, so a parent can reinsert it. Otherwise `unmount()` runs
+/// at once. Deactivated elements keep their state; `BuildOwner.finalizeTree()` unmounts the ones never reinserted.
 @MainActor
 open class Element: BuildContext {
     /// The widget this element currently reflects.
@@ -29,6 +30,10 @@ open class Element: BuildContext {
     /// `true` from `markNeedsBuild()` until the element rebuilds or is updated by its parent.
     public private(set) var dirty: Bool = false
 
+    /// `true` while the element waits in the build owner's inactive list (see the type comment).
+    /// A deactivated element is still `mounted`, but it has no parent and its render object is out of the tree.
+    public private(set) var deactivated: Bool = false
+
     /// Creates an unmounted element for `widget`.
     public init(_ widget: any Widget) {
         self.widget = widget
@@ -45,7 +50,100 @@ open class Element: BuildContext {
         self.owner = owner ?? parent?.owner
         self.depth = (parent?.depth ?? -1) + 1
         mounted = true
+        if let key = widget.key, key.isGlobal {
+            self.owner?.register(self, key: key)
+        }
         performMount()
+    }
+
+    /// Moves a deactivated element under `parent`. Its render object rejoins the tree in `performActivate()`.
+    /// Its state is kept. The caller updates it with `update(_:)` right after.
+    final func activate(parent: Element, slot: Int?) {
+        precondition(deactivated, "activate(parent:slot:) requires a deactivated element")
+        self.parent = parent
+        self.slot = slot
+        self.owner = parent.owner
+        setDepth((parent.depth) + 1)
+        deactivated = false
+        setGlobalRegistration(true)
+        performActivate()
+        if !(self is RenderObjectElement) {
+            forEachTopmostRenderElement { $0.performActivate() }
+        }
+        reapplyParentDataAbove()
+    }
+
+    /// Takes this element out of the tree and keeps it in the build owner's inactive list. Its subtree's global
+    /// keys are unregistered too, so `BuildOwner.element(for:)` never returns an element outside the tree.
+    final func deactivate() {
+        guard mounted, !deactivated else { return }
+        setGlobalRegistration(false)
+        deactivated = true
+        dirty = false
+        parent = nil
+        performDeactivate()
+        if !(self is RenderObjectElement) {
+            forEachTopmostRenderElement { $0.performDeactivate() }
+        }
+    }
+
+    /// Sets this subtree's depth. Used when an element moves to another parent.
+    private func setDepth(_ newDepth: Int) {
+        depth = newDepth
+        visitChildren { $0.setDepth(newDepth + 1) }
+    }
+
+    /// Registers or unregisters the global keys in this subtree with the build owner.
+    private func setGlobalRegistration(_ registered: Bool) {
+        if let key = widget.key, key.isGlobal, let owner {
+            if registered {
+                owner.register(self, key: key)
+            } else {
+                owner.unregister(self, key: key)
+            }
+        }
+        visitChildren { $0.setGlobalRegistration(registered) }
+    }
+
+    /// `true` when this element, or an ancestor, is deactivated. Such an element is outside the tree.
+    private var isDetached: Bool {
+        var current: Element? = self
+        while let element = current {
+            if element.deactivated {
+                return true
+            }
+            current = element.parent
+        }
+        return false
+    }
+
+    /// Calls `body` on each topmost render-object element below this element. Elements deactivated on their own are
+    /// skipped, because the build owner moves them together with their render objects.
+    final func forEachTopmostRenderElement(_ body: (RenderObjectElement) -> Void) {
+        visitChildren { child in
+            guard !child.deactivated else { return }
+            if let renderElement = child as? RenderObjectElement {
+                body(renderElement)
+            } else {
+                child.forEachTopmostRenderElement(body)
+            }
+        }
+    }
+
+    /// Drops `child` from this element's child list without unmounting it. Used when a global key moves the child to
+    /// another parent. Elements that keep child lists override this.
+    func forgetChild(_ child: Element) {}
+
+    /// Reapplies parent data from the nearest `ParentDataElement` above this element, when no render object is between.
+    final func reapplyParentDataAbove() {
+        var current = parent
+        while let element = current, !(element is RenderObjectElement) {
+            if let parentData = element as? ParentDataElement {
+                parentData.refreshParentData()
+                return
+            }
+            current = element.parent
+        }
     }
 
     /// Replaces the configuring widget. `newWidget` must satisfy `canUpdate` with the current one.
@@ -60,7 +158,7 @@ open class Element: BuildContext {
 
     /// Re-runs the element's own build step without a new widget. No-op when unmounted.
     public final func rebuild() {
-        guard mounted else { return }
+        guard mounted, !isDetached else { return }
         dirty = false
         performRebuild()
     }
@@ -70,7 +168,7 @@ open class Element: BuildContext {
     /// Repeated calls before the rebuild share one entry. No-op when unmounted, or when the element
     /// has no owner (a root mounted without one).
     public final func markNeedsBuild() {
-        guard mounted, let owner, !dirty else { return }
+        guard mounted, !isDetached, let owner, !dirty else { return }
         dirty = true
         owner.scheduleBuild(for: self)
     }
@@ -85,9 +183,19 @@ open class Element: BuildContext {
     /// Detaches the subtree bottom-up, then the element itself.
     public final func unmount() {
         guard mounted else { return }
-        visitChildren { $0.unmount() }
+        if let key = widget.key, key.isGlobal {
+            owner?.unregister(self, key: key)
+        }
+        // A global-key descendant that was deactivated on its own stays in the inactive list. It is not unmounted here.
+        // A child a global key moved to another parent is no longer ours to unmount, even though this list may still hold it.
+        visitChildren { child in
+            if child.parent === self, !child.deactivated {
+                child.unmount()
+            }
+        }
         performUnmount()
         mounted = false
+        deactivated = false
         parent = nil
     }
 
@@ -125,6 +233,12 @@ open class Element: BuildContext {
     /// Releases subclass resources. Children are already unmounted.
     open func performUnmount() {}
 
+    /// Takes the render object out of the tree. Called when the element is deactivated.
+    open func performDeactivate() {}
+
+    /// Puts the render object back into the tree under the new parent. Called after `activate(parent:slot:)`.
+    open func performActivate() {}
+
     // MARK: Reconciliation (Design §4.4)
 
     /// Reconciles one child. Returns the element that now holds `newWidget`, or `nil` if none.
@@ -135,7 +249,7 @@ open class Element: BuildContext {
     /// - Otherwise `child` is unmounted and a new element is inflated.
     public final func updateChild(_ child: Element?, _ newWidget: (any Widget)?, slot: Int?) -> Element? {
         guard let newWidget else {
-            child?.unmount()
+            if let child { discard(child) }
             return nil
         }
         guard let child else {
@@ -144,7 +258,7 @@ open class Element: BuildContext {
         if canUpdate(child.widget, newWidget) {
             return reconcile(child, newWidget, slot: slot)
         }
-        child.unmount()
+        discard(child)
         return inflate(newWidget, slot: slot)
     }
 
@@ -185,7 +299,7 @@ open class Element: BuildContext {
         } else if newTop > newBottom {
             // Only removals remain.
             while oldTop <= oldBottom {
-                oldChildren[oldTop].unmount()
+                discard(oldChildren[oldTop])
                 oldTop += 1
             }
         } else {
@@ -249,21 +363,107 @@ open class Element: BuildContext {
         }
 
         for oldIndex in oldRange where !consumed[oldIndex] {
-            oldChildren[oldIndex].unmount()
+            discard(oldChildren[oldIndex])
         }
     }
 
     /// Updates `child` to `newWidget`. Caller must have checked `canUpdate`.
     private func reconcile(_ child: Element, _ newWidget: any Widget, slot: Int?) -> Element {
+        // A global-key element may have moved to another parent during this reconcile. Inflate instead of updating it.
+        guard child.parent === self else { return inflate(newWidget, slot: slot) }
         child.updateSlot(slot)
         child.update(newWidget)
         return child
     }
 
-    /// Creates and mounts an element for `widget` as a child of `self`.
+    /// Creates and mounts an element for `widget` as a child of `self`. A global key reuses a deactivated element
+    /// with a matching widget, so its state survives the move.
     public final func inflate(_ widget: any Widget, slot: Int?) -> Element {
+        if let key = widget.key, key.isGlobal, let owner {
+            stealActiveGlobalElement(key, owner: owner)
+        }
+        if let key = widget.key, key.isGlobal, let owner, let reused = owner.takeInactive(key: key, matching: widget) {
+            reused.activate(parent: self, slot: slot)
+            reused.update(widget)
+            return reused
+        }
         let element = widget.createElement()
         element.mount(parent: self, slot: slot)
         return element
+    }
+
+    /// Removes `element` from this parent. A global-key element is deactivated for the rest of the build scope.
+    /// Any other element is unmounted now, after the global-key elements inside it are deactivated, so that they
+    /// can still be reinserted elsewhere.
+    private func discard(_ element: Element) {
+        // A stale snapshot may still list an element that a global key moved elsewhere. Only remove our own children.
+        guard element.parent === self else { return }
+        // Global-key descendants are deactivated on both branches. Otherwise a global-key element nested under a
+        // dropped global-key ancestor stays mounted, and a reinsertion in the same build scope creates a new element.
+        if let owner {
+            deactivateGlobalDescendants(of: element, owner: owner)
+        }
+        if let key = element.widget.key, key.isGlobal, let owner {
+            owner.deactivate(element, key: key)
+        } else {
+            element.unmount()
+        }
+    }
+
+    /// A global key can move its element from a parent that is still active. Drop that element from the old parent
+    /// and deactivate it, so this inflate reuses it. Without this, a reverse-order move creates a new element and loses
+    /// state. An ancestor of `self` is never moved, because that would create a cycle.
+    private func stealActiveGlobalElement(_ key: Key, owner: BuildOwner) {
+        guard let active = owner.element(for: key), !active.deactivated, let old = active.parent, old !== self else {
+            return
+        }
+        var ancestor: Element? = self
+        while let element = ancestor {
+            if element === active { return }
+            ancestor = element.parent
+        }
+        old.forgetChild(active)
+        // Nested global keys are deactivated first, as on the discard path, so a same-scope reinsert finds them.
+        deactivateGlobalDescendants(of: active, owner: owner)
+        owner.deactivate(active, key: key)
+    }
+
+    /// Deactivates every global-key element below `element`, nested ones first. Deactivating a global key unregisters
+    /// its whole subtree, so a nested global key must already be in the inactive list when its ancestor is deactivated.
+    /// It does not touch `element` itself.
+    private func deactivateGlobalDescendants(of element: Element, owner: BuildOwner) {
+        element.visitChildren { child in
+            deactivateGlobalDescendants(of: child, owner: owner)
+            if let key = child.widget.key, key.isGlobal {
+                owner.deactivate(child, key: key)
+            }
+        }
+    }
+
+    // MARK: Ancestor lookup and inherited data
+
+    /// The nearest ancestor element that satisfies `predicate`, or `nil`. Excludes this element.
+    public final func findAncestorElement(where predicate: (Element) -> Bool) -> Element? {
+        var ancestor = parent
+        while let element = ancestor {
+            if predicate(element) {
+                return element
+            }
+            ancestor = element.parent
+        }
+        return nil
+    }
+
+    /// Returns the nearest `InheritedWidget` of type `T` above this element and registers this element as its
+    /// dependent. When that widget changes, this element is marked for rebuild. Returns `nil` when none exists.
+    public final func dependOnInheritedWidget<T: InheritedWidget>(of type: T.Type) -> T? {
+        guard let ancestor = findAncestorElement(where: { ($0 as? InheritedElement)?.widget is T }),
+            let inherited = ancestor as? InheritedElement,
+            let widget = inherited.widget as? T
+        else {
+            return nil
+        }
+        inherited.addDependent(self)
+        return widget
     }
 }

@@ -13,7 +13,8 @@ public enum PictureCodecError: Error, Equatable, Sendable {
 ///
 /// Layout: the magic bytes `ADPL`, a version byte, a varint command count, then one tagged record per command.
 /// Counts and color values are LEB128 varints. Coordinates and other reals are 8-byte little-endian
-/// IEEE-754 bit patterns, so decoding is exact. There are no field names.
+/// IEEE-754 bit patterns, so decoding is exact. There are no field names. Tag 13 is `drawShadow`: path, color
+/// (varint), offset dx and dy, then blurRadius.
 public enum PictureCodec {
     public static let version: UInt8 = 1
     static let magic: [UInt8] = [0x41, 0x44, 0x50, 0x4C]  // "ADPL"
@@ -273,6 +274,18 @@ private struct Writer {
         case .transform(let m):
             u8(11)
             matrix(m)
+        case .drawImage(let image, let r):
+            u8(12)
+            varint(UInt64(image.width))
+            varint(UInt64(image.height))
+            bytes.append(contentsOf: image.rgba)
+            rect(r)
+        case .drawShadow(let pa, let shadow):
+            u8(13)
+            path(pa)
+            color(shadow.color)
+            offset(shadow.offset)
+            double(shadow.blurRadius)
         }
     }
 }
@@ -543,6 +556,30 @@ private struct Reader {
         case 9: return .saveLayer(try effects())
         case 10: return .clipPath(try path())
         case 11: return .transform(try matrix())
+        case 12:
+            let width = try varint()
+            let height = try varint()
+            let limit = UInt64(Int.max)
+            guard width <= limit, height <= limit else {
+                throw PictureCodecError.malformed("image dimensions overflow")
+            }
+            let (pixelCount, overflow) = width.multipliedReportingOverflow(by: height)
+            guard !overflow, pixelCount <= UInt64.max / 4 else {
+                throw PictureCodecError.malformed("image dimensions overflow")
+            }
+            let byteCount = pixelCount * 4
+            guard byteCount <= UInt64(bytes.count - index) else { throw PictureCodecError.truncated }
+            let end = index + Int(byteCount)
+            let rgba = Array(bytes[index..<end])
+            index = end
+            let destination = try rect()
+            return .drawImage(RasterImage(width: Int(width), height: Int(height), rgba: rgba), destination)
+        case 13:
+            let shadowPath = try path()
+            let shadowColor = try color()
+            let shadowOffset = try offset()
+            let blur = try double()
+            return .drawShadow(shadowPath, Shadow(color: shadowColor, offset: shadowOffset, blurRadius: blur))
         case let t: throw PictureCodecError.badTag(t)
         }
     }

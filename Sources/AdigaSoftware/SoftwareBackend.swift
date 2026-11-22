@@ -8,7 +8,8 @@ import AdigaRenderer
 /// for rects, rounded rects and paths, solid colors and gradient shaders, nonzero and even-odd fill rules,
 /// source-over blending, anti-aliasing (4 sub-scanlines), and offscreen layers with opacity and color filters.
 /// Limits: strokes are built in local space, so non-uniform scale distorts them as a plain transform would;
-/// backdrop filters and image filters are ignored; image draws are not implemented; stroke joins other than round.
+/// backdrop filters and image filters are ignored; image draws are nearest-neighbour and not anti-aliased;
+/// shadows are filled hard-edged and their blur (`Shadow.blurRadius`) is ignored; stroke joins other than round.
 public struct SoftwareBackend: RenderBackend {
     public let name = "software"
 
@@ -70,9 +71,58 @@ public struct SoftwareBackend: RenderBackend {
                 draw(path, paint: paint, state: stack[top], into: &fb)
             case .drawPath(let path, let paint):
                 draw(path, paint: paint, state: stack[top], into: &fb)
+            case .drawImage(let image, let rect):
+                drawImage(image, in: rect, state: stack[top], into: &fb)
+            case .drawShadow(let path, let shadow):
+                drawShadow(path, shadow, state: stack[top], into: &fb)
             }
             i += 1
         }
+    }
+
+    /// Nearest-neighbour image draw. Each device pixel center is mapped back into the image through the inverse
+    /// matrix, so transforms and clips apply. Image edges are not anti-aliased.
+    private static func drawImage(_ image: RasterImage, in rect: Rect, state: State, into fb: inout Framebuffer) {
+        guard image.width > 0, image.height > 0, rect.width > 0, rect.height > 0 else { return }
+        guard let inverse = state.matrix.inverted() else { return }
+        let corners = [rect.topLeft, rect.topRight, rect.bottomRight, rect.bottomLeft].map {
+            state.matrix.transformPoint($0)
+        }
+        guard let bounds = PolygonGeometry.bounds([corners]) else { return }
+        let x0 = Int(Swift.max(0, bounds.left.rounded(.down)))
+        let x1 = Int(Swift.min(Double(fb.width), bounds.right.rounded(.up)))
+        let y0 = Int(Swift.max(0, bounds.top.rounded(.down)))
+        let y1 = Int(Swift.min(Double(fb.height), bounds.bottom.rounded(.up)))
+        guard x0 < x1, y0 < y1 else { return }
+
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let center = Offset(dx: Double(x) + 0.5, dy: Double(y) + 0.5)
+                let local = inverse.transformPoint(center)
+                guard local.dx >= rect.left, local.dx < rect.right, local.dy >= rect.top, local.dy < rect.bottom else {
+                    continue
+                }
+                guard state.clips.allSatisfy({ $0.contains(center) }) else { continue }
+                let u: Double = (local.dx - rect.left) / rect.width
+                let v: Double = (local.dy - rect.top) / rect.height
+                let sx = Swift.min(image.width - 1, Int(u * Double(image.width)))
+                let sy = Swift.min(image.height - 1, Int(v * Double(image.height)))
+                let i = (sy * image.width + sx) * 4
+                let packed: UInt32 = UInt32(image.rgba[i + 3]) << 24
+                let withRed: UInt32 = packed | UInt32(image.rgba[i]) << 16
+                let withGreen: UInt32 = withRed | UInt32(image.rgba[i + 1]) << 8
+                let color = Color(value: withGreen | UInt32(image.rgba[i + 2]))
+                Rasterizer.blend(color: color, coverage: 1, x: x, y: y, into: &fb)
+            }
+        }
+    }
+
+    /// Fills the path in `shadow.color`, shifted by `shadow.offset` in local space, with no blur. The shift is
+    /// applied through the matrix, so clips and anti-aliasing behave as for an ordinary fill.
+    private static func drawShadow(_ path: Path, _ shadow: Shadow, state: State, into fb: inout Framebuffer) {
+        var shifted = state
+        shifted.matrix = state.matrix * Matrix4.translation(shadow.offset.dx, shadow.offset.dy)
+        draw(path, paint: Paint(color: shadow.color), state: shifted, into: &fb)
     }
 
     /// Index of the `restore` that closes a layer whose body starts at `from`. Returns `upTo` if unbalanced.
