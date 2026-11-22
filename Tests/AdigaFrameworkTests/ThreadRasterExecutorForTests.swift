@@ -7,10 +7,12 @@ import AdigaFramework
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(WinSDK)
+import WinSDK
 #endif
 
-#if canImport(Darwin) || canImport(Glibc)
-/// Boxes a job so it can cross the pthread boundary.
+#if canImport(Darwin) || canImport(Glibc) || canImport(WinSDK)
+/// Boxes a job so it can cross the thread boundary.
 private final class RasterJobBox: Sendable {
     let job: @Sendable () -> Void
 
@@ -19,10 +21,10 @@ private final class RasterJobBox: Sendable {
     }
 }
 
-/// Runs each drain on a detached POSIX thread, so raster work stays off the UI thread.
-/// `RasterThread` guarantees one drain at a time, so the jobs still run serially.
+/// Runs each drain on a detached OS thread (pthread on Apple and Linux, CreateThread on Windows), so raster work
+/// stays off the UI thread. `RasterThread` guarantees one drain at a time, so the jobs still run serially.
 ///
-/// Not yet: thread reuse (a new thread starts for each drain) and Windows support.
+/// Not yet: thread reuse (a new thread starts for each drain).
 public struct ThreadRasterExecutor: RasterExecutor {
     /// Creates a thread-backed executor.
     public init() {}
@@ -30,6 +32,22 @@ public struct ThreadRasterExecutor: RasterExecutor {
     /// Starts a detached thread that runs `job`.
     public func execute(_ job: @escaping @Sendable () -> Void) {
         let box = Unmanaged.passRetained(RasterJobBox(job: job)).toOpaque()
+        #if canImport(WinSDK)
+        let handle = CreateThread(
+            nil, 0,
+            { arg in
+                rasterThreadEntry(arg!)
+                return 0
+            },
+            box, 0, nil)
+        guard let handle else {
+            Unmanaged<RasterJobBox>.fromOpaque(box).release()
+            // Without a thread the queue cannot drain, so the failure is fatal.
+            fatalError("ThreadRasterExecutor: CreateThread failed with \(GetLastError())")
+        }
+        // The thread runs to completion on its own; closing the handle only drops our reference to it.
+        CloseHandle(handle)
+        #else
         #if canImport(Glibc)
         var thread: pthread_t = 0
         let started = pthread_create(
@@ -56,6 +74,7 @@ public struct ThreadRasterExecutor: RasterExecutor {
         pthread_detach(thread)
         #else
         pthread_detach(thread!)  // pthread_create succeeded, so the handle was written
+        #endif
         #endif
     }
 }

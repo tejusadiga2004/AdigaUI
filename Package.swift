@@ -118,7 +118,7 @@ let package = Package(
             name: "AdigaFrameworkTests",
             dependencies: [
                 "AdigaFramework", "AdigaTesting", "AdigaPlatform", "AdigaRenderer", "AdigaSoftware",
-                .product(name: "Testing", package: "swift-testing"),
+                .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ],
             exclude: ["Goldens"]
         ),
@@ -126,13 +126,13 @@ let package = Package(
             name: "AdigaSkiaTests",
             dependencies: [
                 "AdigaSkia", "AdigaSoftware", "AdigaGraphics", "AdigaRenderer",
-                .product(name: "Testing", package: "swift-testing"),
+                .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ]
         ),
         .testTarget(
             name: "AdigaFoundationTests",
             dependencies: [
-                "AdigaFoundation", .product(name: "Testing", package: "swift-testing"),
+                "AdigaFoundation", .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
                 .product(
                     name: "FoundationEssentials", package: "swift-foundation",
                     condition: .when(platforms: [.linux, .windows])),
@@ -141,7 +141,7 @@ let package = Package(
         .testTarget(
             name: "AdigaGraphicsTests",
             dependencies: [
-                "AdigaGraphics", .product(name: "Testing", package: "swift-testing"),
+                "AdigaGraphics", .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
                 .product(
                     name: "FoundationEssentials", package: "swift-foundation",
                     condition: .when(platforms: [.linux, .windows])),
@@ -150,7 +150,7 @@ let package = Package(
         .testTarget(
             name: "AdigaSoftwareTests",
             dependencies: [
-                "AdigaSoftware", "AdigaTesting", "CSkia", .product(name: "Testing", package: "swift-testing"),
+                "AdigaSoftware", "AdigaTesting", "CSkia", .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
                 .product(
                     name: "FoundationEssentials", package: "swift-foundation",
                     condition: .when(platforms: [.linux, .windows])),
@@ -160,7 +160,7 @@ let package = Package(
             name: "AdigaTestingTests",
             dependencies: [
                 "AdigaTesting", "AdigaSoftware", "AdigaPlatform",
-                .product(name: "Testing", package: "swift-testing"),
+                .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
                 .product(
                     name: "FoundationEssentials", package: "swift-foundation",
                     condition: .when(platforms: [.linux, .windows])),

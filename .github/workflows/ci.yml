@@ -15,9 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows is disabled for now: the Testing product fails to link against FoundationEssentials on Windows.
-        # Re-add windows-latest here to re-enable it.
-        os: [macos-15, ubuntu-24.04]
+        # Windows uses the Testing library shipped with the Swift toolchain (see Package.swift: the swift-testing
+        # product is linked only on macOS and Linux).
+        os: [macos-15, ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
