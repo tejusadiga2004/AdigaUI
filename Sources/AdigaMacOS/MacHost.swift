@@ -3,6 +3,8 @@ import AppKit
 import AdigaFoundation
 import AdigaPlatform
 import AdigaRenderer
+import AdigaSkia
+import Metal
 import QuartzCore
 import Synchronization
 
@@ -156,17 +158,24 @@ public final class MacSurface: RenderSurface, @unchecked Sendable {
     }
 }
 
+/// How the host presents frames. `.cpu` rasterizes into a `CALayer` (`MacSurface`). `.metal` draws pictures on
+/// the GPU into a `CAMetalLayer` (`MetalSurface`).
+public enum MacPresentation: Sendable {
+    case cpu
+    case metal
+}
+
 /// The macOS embedder: one window, one content view, the display-link vsync, and mouse and resize input.
 ///
 /// Create it on the main actor, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`.
-/// Not yet: menu bar and keyboard events (E11-S1-T6, T10), Metal presentation (E10-S2-T1), clipboard and cursors
+/// Not yet: menu bar and keyboard events (E11-S1-T6, T10), clipboard and cursors
 /// (E11-S1-T8), and live-resize throttling (E11-S1-T9).
 @MainActor
 public final class MacHost: PlatformHost {
     /// The window that shows the app.
     public let window: NSWindow
-    /// The surface that `runApp` presents frames to.
-    public let surface: MacSurface
+    /// The surface that `runApp` presents frames to: `MacSurface` for `.cpu`, `MetalSurface` for `.metal`.
+    public let surface: any RenderSurface
 
     public let inputEvents: AsyncStream<PlatformEvent>
     public let runLoop: any AdigaFoundation.RunLoop
@@ -178,7 +187,11 @@ public final class MacHost: PlatformHost {
     private var displayLink: CADisplayLink?
 
     /// Creates the window and makes it key. Call before `runApp`.
-    public init(config: WindowConfig) {
+    /// - Parameters:
+    ///   - config: Title and content size in logical points.
+    ///   - presentation: `.cpu` (default) presents CPU-rasterized frames. `.metal` renders on the GPU and fails with
+    ///     `preconditionFailure` when no Metal device exists.
+    public init(config: WindowConfig, presentation: MacPresentation = .cpu) {
         let application = NSApplication.shared
         appDelegate = MacAppDelegate()
         application.delegate = appDelegate
@@ -195,24 +208,60 @@ public final class MacHost: PlatformHost {
         window.isReleasedWhenClosed = false
 
         view = MacView(frame: contentRect)
-        view.wantsLayer = true
-        window.contentView = view
-
         let scale = Double(window.backingScaleFactor)
-        guard let layer = view.layer else {
-            preconditionFailure("A layer-backed NSView must have a layer")
-        }
-        layer.contentsScale = window.backingScaleFactor
-        layer.contentsGravity = .resize
-        surface = MacSurface(
-            layer: layer,
-            descriptor: NativeSurfaceDescriptor(
-                kind: .caLayer,
-                width: Int((Double(config.width) * scale).rounded()),
-                height: Int((Double(config.height) * scale).rounded()),
-                scale: scale
+        let pixelWidth = Int((Double(config.width) * scale).rounded())
+        let pixelHeight = Int((Double(config.height) * scale).rounded())
+
+        switch presentation {
+        case .cpu:
+            view.wantsLayer = true
+            window.contentView = view
+            guard let layer = view.layer else {
+                preconditionFailure("A layer-backed NSView must have a layer")
+            }
+            layer.contentsScale = window.backingScaleFactor
+            layer.contentsGravity = .resize
+            surface = MacSurface(
+                layer: layer,
+                descriptor: NativeSurfaceDescriptor(
+                    kind: .caLayer,
+                    width: pixelWidth,
+                    height: pixelHeight,
+                    scale: scale
+                )
             )
-        )
+        case .metal:
+            guard let device = MTLCreateSystemDefaultDevice() else {
+                preconditionFailure("Metal presentation needs a system default Metal device")
+            }
+            let metalLayer = CAMetalLayer()
+            metalLayer.device = device
+            metalLayer.pixelFormat = .bgra8Unorm
+            metalLayer.framebufferOnly = true
+            metalLayer.contentsScale = window.backingScaleFactor
+            // AppKit takes the view's layer only if it is set before `wantsLayer` turns layer backing on.
+            // Setting `view.layer` after `wantsLayer = true` would replace the layer AppKit already created.
+            view.layer = metalLayer
+            view.wantsLayer = true
+            window.contentView = view
+            guard let queue = device.makeCommandQueue() else {
+                preconditionFailure("Metal presentation needs a command queue")
+            }
+            guard let renderer = SkiaMetalRenderer(device: device, queue: queue) else {
+                preconditionFailure("Skia could not create a Metal renderer")
+            }
+            surface = MetalSurface(
+                layer: metalLayer,
+                queue: queue,
+                renderer: renderer,
+                descriptor: NativeSurfaceDescriptor(
+                    kind: .metalLayer,
+                    width: pixelWidth,
+                    height: pixelHeight,
+                    scale: scale
+                )
+            )
+        }
 
         let (stream, continuation) = AsyncStream<PlatformEvent>.makeStream()
         inputEvents = stream

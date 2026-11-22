@@ -11,19 +11,23 @@ import Synchronization
 
 /// Wraps a surface and records when each frame is presented, for the frame-rate report.
 final class TimedSurface: RenderSurface, @unchecked Sendable {
-    let inner: MacSurface
+    let inner: any RenderSurface
     private let presentTimes = Mutex<[ContinuousClock.Instant]>([])
 
-    init(inner: MacSurface) {
+    init(inner: any RenderSurface) {
         self.inner = inner
     }
 
     var descriptor: NativeSurfaceDescriptor { inner.descriptor }
 
     func present(_ framebuffer: Framebuffer) {
+        recordPresent()
+        inner.present(framebuffer)
+    }
+
+    func recordPresent() {
         let now = ContinuousClock.now
         presentTimes.withLock { $0.append(now) }
-        inner.present(framebuffer)
     }
 
     /// Frame intervals in milliseconds, in presentation order.
@@ -38,6 +42,29 @@ final class TimedSurface: RenderSurface, @unchecked Sendable {
     var lastPresent: ContinuousClock.Instant? { presentTimes.withLock { $0.last } }
 }
 
+/// Picture-surface counterpart of `TimedSurface`. `AppRuntime` sends pictures only to a `PictureSurface`, so the
+/// wrapper around a Metal surface must conform too. `timing` records the times for the report.
+final class TimedPictureSurface: PictureSurface, @unchecked Sendable {
+    let inner: any PictureSurface
+    let timing: TimedSurface
+
+    init(inner: any PictureSurface) {
+        self.inner = inner
+        timing = TimedSurface(inner: inner)
+    }
+
+    var descriptor: NativeSurfaceDescriptor { inner.descriptor }
+
+    func present(_ framebuffer: Framebuffer) {
+        inner.present(framebuffer)
+    }
+
+    func present(picture: Picture, width: Int, height: Int, background: Color) {
+        timing.recordPresent()
+        inner.present(picture: picture, width: width, height: height, background: background)
+    }
+}
+
 func milliseconds(from start: ContinuousClock.Instant, to end: ContinuousClock.Instant) -> Double {
     let parts = (end - start).components
     return Double(parts.seconds) * 1000 + Double(parts.attoseconds) / 1e15
@@ -48,6 +75,11 @@ func numericOption(_ name: String) -> Double? {
     let arguments = CommandLine.arguments
     guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
     return Double(arguments[index + 1])
+}
+
+/// True when the command line contains `name` as a bare flag.
+func flagOption(_ name: String) -> Bool {
+    CommandLine.arguments.contains(name)
 }
 
 @MainActor
@@ -93,6 +125,20 @@ func printTickReport(_ ticks: [Duration]) {
     print("tick interval ms: " + stats(mean: mean, p95: p95, worst: worst))
 }
 
+/// Prints mean, p95 and worst for each Metal stage (drawable wait, Skia render, present commit).
+func printMetalStages(_ stages: [MetalFrameStages]) {
+    guard !stages.isEmpty else { return }
+    func summary(_ values: [Double]) -> String {
+        let sorted = values.sorted()
+        let mean = values.reduce(0, +) / Double(values.count)
+        let p95 = sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
+        return stats(mean: mean, p95: p95, worst: sorted.last ?? 0)
+    }
+    print("metal drawable wait ms: " + summary(stages.map(\.drawableWaitMs)))
+    print("metal render ms: " + summary(stages.map(\.renderMs)))
+    print("metal commit ms: " + summary(stages.map(\.commitMs)))
+}
+
 /// Prints the mean, 95th-percentile and worst per-frame cost against the 60 Hz budget.
 @MainActor
 func printFrameCosts(_ costs: [Double]) {
@@ -106,9 +152,22 @@ func printFrameCosts(_ costs: [Double]) {
 }
 
 // Top-level code runs on the main actor.
-let host = MacHost(config: WindowConfig(title: "Adiga Counter", width: 480, height: 320))
-let surface = TimedSurface(inner: host.surface)
-let runtime = runApp(CounterApp(), host: host, surface: surface, backend: SkiaBackend())
+// `--metal` presents pictures on the GPU through `SkiaMetalRenderer`; the default is the CPU path.
+let host = MacHost(
+    config: WindowConfig(title: "Adiga Counter", width: 480, height: 320),
+    presentation: flagOption("--metal") ? .metal : .cpu
+)
+let surface: TimedSurface
+let runtimeSurface: any RenderSurface
+if let pictureSurface = host.surface as? any PictureSurface {
+    let timed = TimedPictureSurface(inner: pictureSurface)
+    surface = timed.timing
+    runtimeSurface = timed
+} else {
+    surface = TimedSurface(inner: host.surface)
+    runtimeSurface = surface
+}
+let runtime = runApp(CounterApp(), host: host, surface: runtimeSurface, backend: SkiaBackend())
 
 // Optional measurement mode: `--seconds S` runs for S seconds and prints a report, and
 // `--taps-per-second T` sends synthetic taps through the runtime's pointer path (hit test, listener, rebuild, frame).
@@ -152,6 +211,9 @@ if pumpFrames > 0 {
             costs.append(milliseconds(from: start, to: clock.now))
         }
         printFrameCosts(costs)
+        if let metal = host.surface as? MetalSurface {
+            printMetalStages(metal.stages)
+        }
         exit(0)
     }
 }

@@ -47,7 +47,8 @@ public struct SkiaBackend: RenderBackend {
         }
     }
 
-    private static func execute(_ command: DrawCommand, on canvas: OpaquePointer) {
+    /// Draws one command on `canvas`. Shared by the raster path and `SkiaMetalRenderer`, so both backends draw identically.
+    static func execute(_ command: DrawCommand, on canvas: OpaquePointer) {
         switch command {
         case .save:
             check(adiga_skia_save(canvas))
@@ -103,6 +104,17 @@ public struct SkiaBackend: RenderBackend {
                             canvas, points, counts, closed, count, pointCount,
                             path.fillRule == .evenOdd ? 1 : 0, cPaint)
                     }
+                })
+        case .drawImage(let image, let rect):
+            // Nearest-neighbour, not anti-aliased, matching the software backend. The shim copies the pixels, so the
+            // buffer pointer is only used inside this closure.
+            guard image.width > 0, image.height > 0, rect.width > 0, rect.height > 0 else { return }
+            check(
+                image.rgba.withUnsafeBufferPointer { buffer in
+                    adiga_skia_draw_image(
+                        canvas, buffer.baseAddress, buffer.count,
+                        Int32(image.width), Int32(image.height),
+                        Float(rect.left), Float(rect.top), Float(rect.right), Float(rect.bottom))
                 })
         }
     }

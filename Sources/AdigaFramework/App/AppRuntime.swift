@@ -139,6 +139,7 @@ public final class AppRuntime {
     }
 
     /// Runs one frame now, without waiting for vsync. Returns the presented framebuffer, or `nil` if the frame presented nothing.
+    /// For a `PictureSurface` the frame is presented as a picture, so this returns `nil` even though the frame ran.
     @discardableResult
     public func pumpFrame() -> Framebuffer? {
         let before = presentCount
@@ -217,6 +218,13 @@ public final class AppRuntime {
         canvas.transform(Matrix4.scale(pixelScale, pixelScale))
         canvas.draw(picture)
         canvas.restore()
+        if let pictureSurface = surface as? any PictureSurface {
+            pictureSurface.present(
+                picture: canvas.finish(), width: pixelWidth, height: pixelHeight, background: background)
+            lastFramebuffer = nil
+            presentCount += 1
+            return
+        }
         var framebuffer = Framebuffer(width: pixelWidth, height: pixelHeight, fill: background)
         backend.render(canvas.finish(), into: &framebuffer)
         surface.present(framebuffer)

@@ -1,6 +1,7 @@
 #ifndef ADIGA_SKIA_H
 #define ADIGA_SKIA_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -129,11 +130,41 @@ int adiga_skia_draw_rect(adiga_skia_canvas* canvas, float left, float top, float
 int adiga_skia_draw_rrect(adiga_skia_canvas* canvas, float left, float top, float right, float bottom,
                           const float* radii, const adiga_skia_paint* paint);
 
+/// Draws an RGBA8 straight-alpha image (`width` x `height`, row-major, 4 bytes per pixel, `byte_count` bytes in total)
+/// stretched into the destination rectangle (left, top, right, bottom) in local space. Sampling is nearest-neighbour
+/// and the image edges are not anti-aliased, matching the software backend. The canvas clip and matrix apply.
+/// Returns -1 when `rgba` is NULL, `width` or `height` is not positive, `byte_count` is not width * height * 4,
+/// the destination is empty or not finite, or Skia cannot create the image. The pixels are copied, so `rgba` only
+/// has to stay valid for the duration of the call.
+int adiga_skia_draw_image(adiga_skia_canvas* canvas, const uint8_t* rgba, size_t byte_count,
+                          int32_t width, int32_t height, float left, float top, float right, float bottom);
+
 /// Fills or strokes a path given as polylines (same layout and validation as adiga_skia_clip_polygons).
 /// `closed[i]` is 1 when contour i is closed, 0 when open (open contours are only meaningful for strokes).
 int adiga_skia_draw_polygons(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
                              const int32_t* closed, int32_t contour_count, int32_t point_count,
                              int32_t even_odd, const adiga_skia_paint* paint);
+
+/*
+ * Metal (macOS, E10-S2-T1). `device`, `queue` and `texture` are Objective-C object pointers (id<MTLDevice>,
+ * id<MTLCommandQueue>, id<MTLTexture>) passed as opaque pointers. The shim retains each one for its own lifetime.
+ *
+ * A Metal canvas is drawn with the same calls as a raster canvas. adiga_skia_canvas_flush then submits the work to
+ * the queue and does not read pixels back. Submit the presenting command buffer on the same queue afterwards, so the
+ * drawable is presented after Skia's work.
+ */
+typedef struct adiga_skia_metal_context adiga_skia_metal_context;
+
+/// Creates a Ganesh Metal context. Returns NULL on failure.
+adiga_skia_metal_context* adiga_skia_metal_context_create(const void* device, const void* queue);
+
+/// Destroys the context. Destroy every Metal canvas made from it first.
+void adiga_skia_metal_context_destroy(adiga_skia_metal_context* context);
+
+/// Creates a canvas that draws into `texture`, a render target of width x height in MTLPixelFormatBGRA8Unorm.
+/// The canvas starts empty and transparent: the texture is not cleared. Returns NULL on failure.
+adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* context, const void* texture,
+                                                  int32_t width, int32_t height);
 
 #ifdef __cplusplus
 }

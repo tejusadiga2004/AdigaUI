@@ -273,6 +273,12 @@ private struct Writer {
         case .transform(let m):
             u8(11)
             matrix(m)
+        case .drawImage(let image, let r):
+            u8(12)
+            varint(UInt64(image.width))
+            varint(UInt64(image.height))
+            bytes.append(contentsOf: image.rgba)
+            rect(r)
         }
     }
 }
@@ -543,6 +549,24 @@ private struct Reader {
         case 9: return .saveLayer(try effects())
         case 10: return .clipPath(try path())
         case 11: return .transform(try matrix())
+        case 12:
+            let width = try varint()
+            let height = try varint()
+            let limit = UInt64(Int.max)
+            guard width <= limit, height <= limit else {
+                throw PictureCodecError.malformed("image dimensions overflow")
+            }
+            let (pixelCount, overflow) = width.multipliedReportingOverflow(by: height)
+            guard !overflow, pixelCount <= UInt64.max / 4 else {
+                throw PictureCodecError.malformed("image dimensions overflow")
+            }
+            let byteCount = pixelCount * 4
+            guard byteCount <= UInt64(bytes.count - index) else { throw PictureCodecError.truncated }
+            let end = index + Int(byteCount)
+            let rgba = Array(bytes[index..<end])
+            index = end
+            let destination = try rect()
+            return .drawImage(RasterImage(width: Int(width), height: Int(height), rgba: rgba), destination)
         case let t: throw PictureCodecError.badTag(t)
         }
     }

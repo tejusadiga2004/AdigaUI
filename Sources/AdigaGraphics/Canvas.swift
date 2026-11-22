@@ -16,6 +16,8 @@ public enum DrawCommand: Hashable, Sendable {
     case clipPath(Path)
     /// Post-multiplies the current matrix: points drawn after this are transformed by `matrix` first.
     case transform(Matrix4)
+    /// Draws `image` stretched over the destination rectangle, given in the current local coordinates.
+    case drawImage(RasterImage, Rect)
 }
 
 /// An immutable, recorded sequence of drawing commands.
@@ -90,6 +92,11 @@ public struct Canvas: Sendable {
         commands.append(.drawPath(path, paint))
     }
 
+    /// Draws `image` stretched over `rect` (current local coordinates). Sampling is nearest-neighbour.
+    public mutating func drawImage(_ image: RasterImage, in rect: Rect) {
+        commands.append(.drawImage(image, rect))
+    }
+
     public mutating func drawLine(from a: Offset, to b: Offset, _ paint: Paint) {
         var path = Path()
         path.moveTo(a)
@@ -141,6 +148,8 @@ extension Picture {
                 if let b = path.bounds {
                     add(deviceBounds(b, matrices[top], paint.style == .stroke ? paint.strokeWidth / 2 : 0))
                 }
+            case .drawImage(_, let rect):
+                add(deviceBounds(rect, matrices[top], 0))
             case .drawColor, .clipRect, .clipRRect, .clipPath:
                 break
             }

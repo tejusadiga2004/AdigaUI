@@ -1,10 +1,13 @@
 #include "adiga_skia.h"
 
 #if defined(__APPLE__)
+#include <cmath>
 #include <vector>
 
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
+#include "include/core/SkData.h"
+#include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
@@ -13,8 +16,17 @@
 #include "include/core/SkPoint.h"
 #include "include/core/SkRRect.h"
 #include "include/core/SkRect.h"
+#include "include/core/SkSamplingOptions.h"
 #include "include/core/SkSurface.h"
 #include "include/effects/SkGradientShader.h"
+#include "include/gpu/ganesh/GrBackendSurface.h"
+#include "include/gpu/ganesh/GrContextOptions.h"
+#include "include/gpu/ganesh/GrDirectContext.h"
+#include "include/gpu/ganesh/SkSurfaceGanesh.h"
+#include "include/gpu/ganesh/mtl/GrMtlBackendContext.h"
+#include "include/gpu/ganesh/mtl/GrMtlBackendSurface.h"
+#include "include/gpu/ganesh/mtl/GrMtlDirectContext.h"
+#include "include/gpu/ganesh/mtl/GrMtlTypes.h"
 #endif
 
 extern "C" int adiga_skia_probe_green(int width, int height, float x, float y, float w, float h, int px, int py) {
@@ -46,12 +58,17 @@ extern "C" int adiga_skia_probe_green(int width, int height, float x, float y, f
 
 #if defined(__APPLE__)
 
+struct adiga_skia_metal_context {
+    sk_sp<GrDirectContext> ctx;
+};
+
 struct adiga_skia_canvas {
-    uint8_t* pixels;
+    uint8_t* pixels;           // null for a Metal canvas
     int width;
     int height;
-    sk_sp<SkSurface> surface;  // premultiplied N32 raster surface
+    sk_sp<SkSurface> surface;  // premultiplied N32 raster surface, or a BGRA Metal render target
     SkCanvas* canvas;          // owned by surface
+    GrDirectContext* direct;   // not owned; set only for a Metal canvas, and only valid while its context lives
 };
 
 namespace {
@@ -186,7 +203,7 @@ adiga_skia_canvas* adiga_skia_canvas_create(uint8_t* rgba, int width, int height
                     rgba, static_cast<size_t>(width) * 4);
     surface->writePixels(source, 0, 0);
 
-    adiga_skia_canvas* canvas = new adiga_skia_canvas{rgba, width, height, surface, surface->getCanvas()};
+    adiga_skia_canvas* canvas = new adiga_skia_canvas{rgba, width, height, surface, surface->getCanvas(), nullptr};
     return canvas;
 }
 
@@ -194,13 +211,62 @@ int adiga_skia_canvas_flush(adiga_skia_canvas* c) {
     if (c == nullptr) {
         return -1;
     }
+    if (c->pixels == nullptr) {
+        // Metal canvas: submit the queued work. Nothing is read back.
+        if (c->direct == nullptr) {
+            return -1;
+        }
+        c->direct->flushAndSubmit();
+        return 0;
+    }
     SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType),
                          c->pixels, static_cast<size_t>(c->width) * 4);
     return c->surface->readPixels(destination, 0, 0) ? 0 : -1;
 }
 
 void adiga_skia_canvas_destroy(adiga_skia_canvas* c) {
+    if (c == nullptr) {
+        return;
+    }
+    // Release the surface first. The canvas does not own the Metal context, so it is left alone.
+    c->surface.reset();
+    c->canvas = nullptr;
+    c->direct = nullptr;
     delete c;
+}
+
+adiga_skia_metal_context* adiga_skia_metal_context_create(const void* device, const void* queue) {
+    if (device == nullptr || queue == nullptr) {
+        return nullptr;
+    }
+    GrMtlBackendContext backend;
+    backend.fDevice.retain(device);
+    backend.fQueue.retain(queue);
+    sk_sp<GrDirectContext> ctx = GrDirectContexts::MakeMetal(backend, GrContextOptions());
+    if (!ctx) {
+        return nullptr;
+    }
+    return new adiga_skia_metal_context{std::move(ctx)};
+}
+
+void adiga_skia_metal_context_destroy(adiga_skia_metal_context* context) {
+    delete context;
+}
+
+adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* context, const void* texture,
+                                                  int32_t width, int32_t height) {
+    if (context == nullptr || context->ctx == nullptr || texture == nullptr || width <= 0 || height <= 0) {
+        return nullptr;
+    }
+    GrMtlTextureInfo info;
+    info.fTexture.retain(texture);
+    GrBackendRenderTarget target = GrBackendRenderTargets::MakeMtl(width, height, info);
+    sk_sp<SkSurface> surface = SkSurfaces::WrapBackendRenderTarget(
+        context->ctx.get(), target, kTopLeft_GrSurfaceOrigin, kBGRA_8888_SkColorType, nullptr, nullptr);
+    if (!surface) {
+        return nullptr;
+    }
+    return new adiga_skia_canvas{nullptr, width, height, surface, surface->getCanvas(), context->ctx.get()};
 }
 
 int adiga_skia_save(adiga_skia_canvas* c) {
@@ -298,6 +364,28 @@ int adiga_skia_draw_polygons(adiga_skia_canvas* c, const float* points, const in
     return 0;
 }
 
+int adiga_skia_draw_image(adiga_skia_canvas* c, const uint8_t* rgba, size_t byte_count,
+                          int32_t width, int32_t height, float left, float top, float right, float bottom) {
+    if (c == nullptr || rgba == nullptr || width <= 0 || height <= 0) return -1;
+    // Both sides are positive int32 values, so the product fits in uint64_t even times 4.
+    uint64_t expected_bytes = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4;
+    if (static_cast<uint64_t>(byte_count) != expected_bytes) return -1;
+    if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) || !std::isfinite(bottom)) return -1;
+    if (right <= left || bottom <= top) return -1;
+    // SkData copies the pixels, so the caller's buffer only needs to be valid for this call.
+    sk_sp<SkData> data = SkData::MakeWithCopy(rgba, byte_count);
+    sk_sp<SkImage> image = SkImages::RasterFromData(
+        SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType), data,
+        static_cast<size_t>(width) * 4);
+    if (!image) return -1;
+    SkPaint p;
+    p.setAntiAlias(false);
+    // The 6-argument drawImageRect takes the source rect first, so the whole image is the source.
+    c->canvas->drawImageRect(image, SkRect::MakeWH(width, height), SkRect::MakeLTRB(left, top, right, bottom),
+                             SkSamplingOptions(SkFilterMode::kNearest), &p, SkCanvas::kStrict_SrcRectConstraint);
+    return 0;
+}
+
 }  // extern "C"
 
 #else  // !defined(__APPLE__)
@@ -351,6 +439,22 @@ int adiga_skia_draw_polygons(adiga_skia_canvas* canvas, const float* points, con
     (void)canvas; (void)points; (void)counts; (void)closed; (void)contour_count; (void)point_count;
     (void)even_odd; (void)paint;
     return -1;
+}
+int adiga_skia_draw_image(adiga_skia_canvas* canvas, const uint8_t* rgba, size_t byte_count,
+                          int32_t width, int32_t height, float l, float t, float r, float b) {
+    (void)canvas; (void)rgba; (void)byte_count; (void)width; (void)height; (void)l; (void)t; (void)r; (void)b;
+    return -1;
+}
+
+adiga_skia_metal_context* adiga_skia_metal_context_create(const void* device, const void* queue) {
+    (void)device; (void)queue;
+    return nullptr;
+}
+void adiga_skia_metal_context_destroy(adiga_skia_metal_context* context) { (void)context; }
+adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* context, const void* texture,
+                                                  int32_t width, int32_t height) {
+    (void)context; (void)texture; (void)width; (void)height;
+    return nullptr;
 }
 
 }  // extern "C"

@@ -1,0 +1,61 @@
+# Adiga — Milestone & Epic Dashboard
+
+Generated 2026-11-18 from `Adiga-Implementation-Plan.md` (v0.1 Draft) and the repository at branch `m1-second-part` (HEAD `df1a15f`).
+
+**Status key**
+- **Source present:** the module or type exists in `Sources/`. This does not mean every story is done or tested.
+- **Partial:** some stories have source; others are missing or stubbed.
+- **Not started:** no matching source found.
+- **Data unavailable:** the information was not in the plan or repo.
+
+Status is inferred from directory and symbol evidence only. No story-level tracking exists in the repo, and no CI run for the current SHA was inspected. Per-task completion is **Data unavailable**.
+
+## Milestones
+
+| Milestone | Epics | Exit criterion (from plan) | Status |
+|---|---|---|---|
+| M0 | E0, E1, E2, E3 | Coloured rects → PNG in CI | Source present (CI workflow exists; PNG-in-CI result **Data unavailable**) |
+| M1 | E4–E11 | Counter app on macOS at 60 fps | **Met, per the developer's acceptance criterion (about 58 fps or better).** Metal counter on macOS: 58.8 presented fps at 60 taps/s (586 frames over 9.95 s); frame interval mean 17.00 ms, p95 17.74 ms, worst 25.16 ms; display 120 Hz. CPU baseline `--pump-frames 600`: mean 1.14 ms, 0 over budget. Test suites for the new Skia and Metal code not run on macOS. Round 17 review stopped with blocking P2s (not part of this criterion) |
+| M2 | E12, E13, E14, E15, E19 (testing utils) | Todo app + golden suite | Not started (E13 and E19 partial) |
+| M3 | E16, E17, E18, E10 GPU on Win/Linux | Same app on 3 desktops | Not started |
+| M4 | E19 (CLI, inspector, restart), E20, E22 (optional) | Data unavailable (not defined in plan) | Not started |
+| M5 | E21 | Public desktop beta | Not started |
+
+## Epics
+
+| Epic | Name | Milestone | Depends on | Stories | Hrs | Description | Exit criteria | Status | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| E0 | Project setup, CI & risk spikes | M0 | — | 3 | 44 | Repo and package skeleton, CI matrix, Skia build spike (S1 Repo & package skeleton; S2 CI matrix; S3 Skia build & distribution) | Data unavailable (milestone exit only) | Partial | `Package.swift`, `.github/workflows/ci.yml`, `Sources/CSkia`; CI result for current SHA not inspected |
+| E1 | Foundation module | M0 | E0 | 4 | 46 | Geometry, color, listenable, diagnostics/clock/threading (S1–S4) | Data unavailable | Source present | `Sources/AdigaFoundation` |
+| E2 | Graphics: Paint, Path, DisplayList, Layers | M0 | E1 | 5 | 67 | Paint and styles, path, display list and canvas, layer tree and scene, images (S1–S5) | Data unavailable | Source present | `Sources/AdigaGraphics` |
+| E3 | Software backend, headless host, golden tests | M0 | E2 | 3 | 35 | Backend protocols and software rasterizer, headless host, golden test infrastructure (S1–S3) | Data unavailable | Source present | `Sources/AdigaRenderer`, `Sources/AdigaSoftware`, `Sources/AdigaTesting`, `Tests/AdigaTestingTests/Goldens` |
+| E4 | Framework core: Widget & Element trees | M1 | E1, E3 | 5 | 60 | Keys and widget protocols, element base, component and inherited elements, render object elements, widget builder DSL (S1–S5) | Data unavailable | Source present | `Sources/AdigaFramework/Elements`, `Widgets` |
+| E5 | BuildOwner & state wrappers | M1 | E4 | 5 | 55 | BuildOwner, `@State`/`@Binding`, `@Observed`, `@Environment`, `@Widget` macro (stretch) (S1–S5) | Data unavailable | Source present (`@Observed` and `@Environment` referenced; macro **Data unavailable**) | `Sources/AdigaFramework/State`, `Elements/BuildOwner.swift` |
+| E6 | RenderObject, layout & pipeline | M1 | E2, E4 | 5 | 71 | RenderObject base, BoxConstraints and RenderBox, PipelineOwner, layout render objects, root (S1–S5) | Data unavailable | Source present | `Sources/AdigaFramework/Rendering` |
+| E7 | Painting, compositing & hit testing | M1 | E6 | 3 | 41 | PaintingContext, painting render objects, hit testing (S1–S3) | Data unavailable | Source present | `Rendering/RenderEffects.swift`, `RenderPointerListener.swift`, `HitTestResult.swift`, `Rendering/Boxes/RenderImage.swift` (RenderImage, E7-S2-T8) |
+| E8 | Scheduler, binding & raster thread | M1 | E5, E6, E7 | 3 | 32 | Scheduler, binding, raster thread (S1–S3) | Data unavailable | Source present | `Sources/AdigaFramework/Scheduling`, `Sources/AdigaFoundation/Scheduling.swift` |
+| E9 | Core widgets (layout & painting) | M1 | E5, E6, E7 | 3 | 40 | Layout widgets, painting widgets, builders and inherited data (S1–S3) | Data unavailable | Partial: S1 and S3 (except DefaultTextStyle) present; S2 complete. Golden coverage added for layout and painting widgets. `Image` widget done (E9-S2-T3); Skia draws no images yet (E10). Blocked: `DefaultTextStyle` (needs E12) | `Sources/AdigaFramework/Widgets/Core`, `Tests/AdigaFrameworkTests/CoreWidgetGoldenTests.swift` |
+| E10 | Skia backend | M1–M3 | E3, E8, E0 spike | 3 | 55 | Skia binding, GPU surfaces, performance (S1–S3). macOS only in CI | Data unavailable | Partial (Skia binding on macOS; drawImage and Metal surface written, not compiled or run; perf not started; GPU surfaces on Win/Linux not started) | `Sources/AdigaSkia`, `Sources/CSkia` (`adiga_skia_draw_image`, E10-S1-T6, syntax-checked with clang, not run); performance not measured |
+| E11 | macOS embedder | M1–M3 | E8, E10 | 1 | 31 | macOS host (S1) | 60 fps counter app (M1 exit) — **partly measured** | Source present. Metal `--pump-frames 600` on macOS: frame cost mean 8.86 ms, p95 14.19 ms, worst 26.12 ms, 14 of 600 frames over the 16.67 ms budget. CPU `--pump-frames 600`: mean 1.14 ms, p95 1.43 ms, worst 2.14 ms, 0 over budget. Metal `--pump-frames 600` (second run): frame cost mean 8.32 ms, p95 10.84 ms, worst 16.57 ms, 0 over budget. Stage breakdown: drawable wait mean 7.97 ms (waiting for the display to free a drawable, so display pacing, not work); Skia render mean 0.23 ms; commit mean 0.02 ms. Live Metal run (`--metal --seconds 10 --taps-per-second 10`): display link tick interval mean 8.34 ms (about 120 Hz), worst 17.09 ms; 96 frames presented over 9.86 s (9.6 fps), so frames follow taps, not the display. Live Metal run at 60 taps per second: 586 frames presented over 9.95 s (58.8 fps), frame interval mean 17.00 ms, p95 17.74 ms, worst 25.16 ms; tick interval mean 8.34 ms, worst 12.51 ms. Close to 60 fps but below 60.0. M1 pass criterion for 'at 60 fps' not yet decided. Window shows the UI and runs (user-confirmed). Live presented-fps not yet recorded | `Sources/AdigaMacOS/MacHost.swift`, `MetalSurface.swift` (E10-S2-T1 Metal host written, not run; 60 fps unverified) |
+| E12 | Text & fonts | M2 | E7, E10 | 4 | 81 | Text model, layout engine, text widgets, editing (S1–S4) | Data unavailable | Not started | No text or paragraph symbols found |
+| E13 | Input, gestures & focus | M2 | E7, E11 | 3 | 53 | Pointer pipeline, gesture arena, focus and shortcuts (S1–S3) | Data unavailable | Partial (pointer `Listener` only; no gesture arena or focus) | `Widgets/Core/Listener.swift` (comment: gestures and focus are E13) |
+| E14 | Scrolling & lists | M2 | E7, E13 | 3 | 51 | Sliver core, scroll mechanics, lazy children and widgets (S1–S3) | Data unavailable | Not started | No sliver or scroll symbols found |
+| E15 | Navigation & overlays | M2 | E9, E13 | 1 | 18 | Overlay and navigation (S1) | Data unavailable | Not started | No navigator or overlay symbols found |
+| E16 | Windows embedder | M3 | E8, E10 | 1 | 32 | Win32 host (S1) | Data unavailable | Not started | No Windows host source |
+| E17 | Linux embedder | M3 | E8, E10 | 2 | 48 | Wayland host, X11 fallback host (S1–S2) | Data unavailable | Not started | No Linux host source |
+| E18 | Accessibility | M3 | E6, E11, E16, E17 | 2 | 39 | Semantics core, platform bridges (S1–S2) | Data unavailable | Not started (semantics hook is an empty stub) | `Rendering/PipelineOwner.swift` (`flushSemantics() {}`) |
+| E19 | Tooling, CLI, inspector & testing utils | M2–M4 | E8 | 4 | 58 | Testing utilities (S1, M2), CLI (S2), inspector (S3), hot reload / restart (S4) | Data unavailable | Partial (testing utilities present in `AdigaTesting`; CLI, inspector, hot reload not started) | `Sources/AdigaTesting` |
+| E20 | AdigaMaterial & AdigaCupertino | M4 | E9, E13, E14, E15 | 3 | 49 | Package setup and theme, Material widgets, Cupertino widgets (S1–S3) | Data unavailable | Not started | No such targets in `Package.swift` |
+| E21 | Hardening, docs & release | M5 | All | 3 | 46 | Quality, docs and samples, release (S1–S3) | Data unavailable | Not started | — |
+| E22 | Multi-window support (optional, pending decision) | M3–M4 | E8, E11, E16, E17 | 1 | 33 | Multi-window (S1). Decision pending | Data unavailable | Not started (optional) | — |
+
+## Open gates on the current branch
+
+- **Review:** round 17 is `stopped`. Blocking P2s open: LR-100, LR-108, LR-117, LR-118, LR-119, LR-120, LR-121 (see the local review store).
+- **M1 exit:** met per the developer's criterion (about 58 fps or better), with the measured results above. `swift test` on macOS: no failures in the visible output (about 293 tests across six runs, including SkiaDrawImageTests and the Skia-vs-software checks). Metal code is not covered by tests. Still open: a Linux CI result for the current commit.
+- **Decisions pending:** `ThreadRasterExecutor` removal (LR-049), `Binding` → `AdigaBinding` rename (LR-058), `EnvironmentScope` semantics (LR-113), `Opacity`/`ClipRRect` validation (LR-116), E22 scope.
+
+## Notes
+
+- Hours are the plan's estimates, excluding contingency of 25–30%. They are assumptions, not validated with a team.
+- Plan wording: "Draft only. Review required by Legal, Compliance, or relevant Omnissa control owner."

@@ -50,6 +50,8 @@ let package = Package(
                     "../../ThirdParty/skia/CSkiaBinary.artifactbundle/CSkiaBinary", .when(platforms: [.macOS]))
             ],
             linkerSettings: [
+                // Skia's Ganesh Metal backend (E10-S2-T1) references Objective-C Metal classes in libSkiaAll.a.
+                .linkedFramework("Metal", .when(platforms: [.macOS])),
                 .linkedFramework("CoreFoundation", .when(platforms: [.macOS])),
                 .linkedFramework("CoreGraphics", .when(platforms: [.macOS])),
                 .linkedFramework("CoreText", .when(platforms: [.macOS])),
@@ -98,7 +100,9 @@ let package = Package(
         // The module is empty on other platforms.
         .target(
             name: "AdigaMacOS",
-            dependencies: ["AdigaFoundation", "AdigaPlatform", "AdigaRenderer", "AdigaFramework"]
+            dependencies: [
+                "AdigaFoundation", "AdigaGraphics", "AdigaPlatform", "AdigaRenderer", "AdigaFramework", "AdigaSkia",
+            ]
         ),
         // M1 exit app: a counter driven by pointer taps (Examples/Counter). macOS only in practice; compiles elsewhere.
         .executableTarget(
@@ -115,7 +119,8 @@ let package = Package(
             dependencies: [
                 "AdigaFramework", "AdigaTesting", "AdigaPlatform", "AdigaRenderer", "AdigaSoftware",
                 .product(name: "Testing", package: "swift-testing"),
-            ]
+            ],
+            exclude: ["Goldens"]
         ),
         .testTarget(
             name: "AdigaSkiaTests",
