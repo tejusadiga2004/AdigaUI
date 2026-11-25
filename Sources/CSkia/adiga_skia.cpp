@@ -327,6 +327,24 @@ adiga_skia_canvas* adiga_skia_canvas_create(uint8_t* rgba, int width, int height
     return canvas;
 }
 
+// Converts premultiplied RGBA to straight alpha in place, rounding to nearest. Opaque and fully transparent pixels are
+// exact; the rest divide by alpha.
+static void unpremultiplyRGBA(uint8_t* pixels, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        uint8_t* p = pixels + 4 * i;
+        uint32_t alpha = p[3];
+        if (alpha == 255) continue;
+        if (alpha == 0) {
+            p[0] = p[1] = p[2] = 0;
+            continue;
+        }
+        for (int channel = 0; channel < 3; ++channel) {
+            uint32_t value = (static_cast<uint32_t>(p[channel]) * 255 + alpha / 2) / alpha;
+            p[channel] = static_cast<uint8_t>(value > 255 ? 255 : value);
+        }
+    }
+}
+
 int adiga_skia_canvas_flush(adiga_skia_canvas* c) {
     if (c == nullptr) {
         return -1;
@@ -339,10 +357,17 @@ int adiga_skia_canvas_flush(adiga_skia_canvas* c) {
         c->direct->flushAndSubmit();
         return 0;
     }
-    SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType,
-                                           c->opaque ? kPremul_SkAlphaType : kUnpremul_SkAlphaType),
+    // Read back premultiplied: Skia only swizzles here, which is fast. Translucent frames then unpremultiply in a
+    // plain loop, because Skia's own premultiplied-to-straight conversion is the slow part (see the opaque path above).
+    SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType, kPremul_SkAlphaType),
                          c->pixels, static_cast<size_t>(c->width) * 4);
-    return c->surface->readPixels(destination, 0, 0) ? 0 : -1;
+    if (!c->surface->readPixels(destination, 0, 0)) {
+        return -1;
+    }
+    if (!c->opaque) {
+        unpremultiplyRGBA(c->pixels, static_cast<size_t>(c->width) * static_cast<size_t>(c->height));
+    }
+    return 0;
 }
 
 void adiga_skia_canvas_destroy(adiga_skia_canvas* c) {
