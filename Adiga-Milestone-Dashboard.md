@@ -49,6 +49,29 @@ Status is inferred from directory and symbol evidence only. No story-level track
 | E21 | Hardening, docs & release | M5 | All | 3 | 46 | Quality, docs and samples, release (S1–S3) | Data unavailable | Not started | — |
 | E22 | Multi-window support (optional, pending decision) | M3–M4 | E8, E11, E16, E17 | 1 | 33 | Multi-window (S1). Decision pending | Data unavailable | Not started (optional) | — |
 
+## E14 task breakdown (Scrolling & lists, M2)
+
+Source: [Adiga-Implementation-Plan.md](Adiga-Implementation-Plan.md), E14. Status: all tasks not started (no sliver or scroll code exists yet). Dependencies: E7, E13 (the drag gesture needs the E13 gesture arena, which is not built).
+
+| ID | Task | Hrs | Status |
+|---|---|---|---|
+| E14-S1-T1 | SliverConstraints and SliverGeometry | 4 | Not started |
+| E14-S1-T2 | RenderViewport | 4 | Not started |
+| E14-S1-T3 | RenderSliverList | 4 | Not started |
+| E14-S1-T4 | RenderSliverGrid | 4 | Not started |
+| E14-S1-T5 | RenderSliverPadding and ToBoxAdapter | 3 | Not started |
+| E14-S2-T1 | ScrollPosition and ScrollController | 4 | Not started |
+| E14-S2-T2 | ScrollPhysics (clamping only) | 2 | Not started |
+| E14-S2-T3 | Wheel and trackpad input | 3 | Not started |
+| E14-S2-T4 | Drag scrolling (needs E13 gesture arena) | 3 | Not started |
+| E14-S2-T5 | Scrollbar widget | 4 | Not started |
+| E14-S3-T1 | SliverChildDelegate lazy element creation | 4 | Not started |
+| E14-S3-T2 | Keep-alive support | 4 | Not started |
+| E14-S3-T3 | ListView, GridView, CustomScrollView and ScrollView widgets | 4 | Not started |
+| E14-S3-T4 | Scroll widget tests and goldens | 4 | Not started |
+
+Story totals: S1 19 h, S2 16 h, S3 16 h. Epic total 51 h.
+
 ## Open gates on the current branch
 
 - **Review:** round 17 is `stopped`. Blocking P2s open: LR-100, LR-108, LR-117, LR-118, LR-119, LR-120, LR-121 (see the local review store).
