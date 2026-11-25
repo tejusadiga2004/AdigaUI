@@ -45,6 +45,9 @@ public final class AppRuntime {
     public private(set) var lastPicture: Picture?
     /// The hit path of the most recent pointer event, or `nil` if none has arrived.
     public private(set) var lastPointerHit: HitTestResult?
+
+    /// The listeners that received the current pointer-down. Its moves and up go to these until the pointer lifts.
+    private var pointerTargets: [RenderPointerListener] = []
     /// Number of frames presented to the surface.
     public private(set) var presentCount = 0
 
@@ -186,14 +189,31 @@ public final class AppRuntime {
         return result
     }
 
-    /// Hit tests `event.position`, records the path in `lastPointerHit`, and delivers the event to every
-    /// `RenderPointerListener` in the path, topmost first.
+    /// Hit tests `event.position` and records the path in `lastPointerHit`. A pointer-down goes to every
+    /// `RenderPointerListener` in the path, topmost first, and those listeners receive that pointer's moves and up
+    /// until it lifts, wherever it goes. A scroll goes to the listeners in the path.
     @discardableResult
     public func handlePointerEvent(_ event: PointerEvent) -> HitTestResult {
         let result = hitTest(event.position)
         lastPointerHit = result
-        for entry in result.path {
-            (entry.target as? RenderPointerListener)?.handle(event)
+        switch event.phase {
+        case .down:
+            pointerTargets = result.path.compactMap { $0.target as? RenderPointerListener }
+            for listener in pointerTargets {
+                listener.handle(event)
+            }
+        case .move, .up:
+            let targets = pointerTargets
+            if event.phase == .up {
+                pointerTargets = []
+            }
+            for listener in targets {
+                listener.handle(event)
+            }
+        case .scroll:
+            for entry in result.path {
+                (entry.target as? RenderPointerListener)?.handle(event)
+            }
         }
         return result
     }

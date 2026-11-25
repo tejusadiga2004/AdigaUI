@@ -3,8 +3,8 @@ import AdigaFoundation
 /// A scrollable area: slivers in a viewport, a scrollbar on its right edge, and wheel or trackpad scrolling
 /// (Flutter's CustomScrollView with a scrollbar). Scrolling moves `controller`.
 ///
-/// Wheel and trackpad deltas are applied as `-dy`, so a scroll toward the bottom moves the content up. This sign is
-/// set by hand; check it on screen against the platform's natural-scrolling setting.
+/// Wheel, trackpad and vertical drag deltas are applied as `-dy`, so a scroll toward the bottom moves the content up.
+/// The sign is set by hand; check it on screen against the platform's natural-scrolling setting.
 public struct ScrollView: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
@@ -38,6 +38,7 @@ public struct ScrollView: ComponentWidget {
         }
         return Listener(
             onScroll: { delta in controller.scrollBy(-delta.dy) },
+            onVerticalDragUpdate: { dy in controller.scrollBy(-dy) },
             child: Stack(children: stackChildren))
     }
 }
