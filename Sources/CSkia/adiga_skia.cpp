@@ -81,6 +81,7 @@ struct adiga_skia_canvas {
     sk_sp<SkSurface> surface;  // premultiplied N32 raster surface, or a BGRA Metal render target
     SkCanvas* canvas;          // owned by surface
     GrDirectContext* direct;   // not owned; set only for a Metal canvas, and only valid while its context lives
+    bool opaque;               // every input pixel had alpha 255, so premultiplied and straight pixels are identical
 };
 
 namespace {
@@ -295,12 +296,24 @@ adiga_skia_canvas* adiga_skia_canvas_create(uint8_t* rgba, int width, int height
     if (!surface) {
         return nullptr;
     }
-    // Load the caller's straight-alpha pixels into the premultiplied surface.
-    SkPixmap source(SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType),
+    // Fully opaque input (the usual case: an opaque window background) has no straight/premultiplied difference,
+    // so both the load and the readback can skip the per-pixel alpha conversion, which dominated the frame cost.
+    size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+    bool opaque = true;
+    for (size_t i = 0; i < pixelCount; ++i) {
+        if (rgba[i * 4 + 3] != 255) {
+            opaque = false;
+            break;
+        }
+    }
+    // Load the caller's pixels into the premultiplied surface.
+    SkPixmap source(SkImageInfo::Make(width, height, kRGBA_8888_SkColorType,
+                                      opaque ? kPremul_SkAlphaType : kUnpremul_SkAlphaType),
                     rgba, static_cast<size_t>(width) * 4);
     surface->writePixels(source, 0, 0);
 
-    adiga_skia_canvas* canvas = new adiga_skia_canvas{rgba, width, height, surface, surface->getCanvas(), nullptr};
+    adiga_skia_canvas* canvas =
+        new adiga_skia_canvas{rgba, width, height, surface, surface->getCanvas(), nullptr, opaque};
     return canvas;
 }
 
@@ -316,7 +329,8 @@ int adiga_skia_canvas_flush(adiga_skia_canvas* c) {
         c->direct->flushAndSubmit();
         return 0;
     }
-    SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType),
+    SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType,
+                                           c->opaque ? kPremul_SkAlphaType : kUnpremul_SkAlphaType),
                          c->pixels, static_cast<size_t>(c->width) * 4);
     return c->surface->readPixels(destination, 0, 0) ? 0 : -1;
 }
@@ -364,7 +378,7 @@ adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* cont
     if (!surface) {
         return nullptr;
     }
-    return new adiga_skia_canvas{nullptr, width, height, surface, surface->getCanvas(), context->ctx.get()};
+    return new adiga_skia_canvas{nullptr, width, height, surface, surface->getCanvas(), context->ctx.get(), false};
 }
 #else  // Metal exists only on Apple; other enabled platforms get stubs that fail.
 adiga_skia_metal_context* adiga_skia_metal_context_create(const void* device, const void* queue) {
