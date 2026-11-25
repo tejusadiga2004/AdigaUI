@@ -9,11 +9,15 @@
 import AdigaFoundation
 import AdigaGraphics
 import CSkia
+import Synchronization
 
 /// Draws pictures on the GPU with Skia's Direct3D 12 backend and presents them to a window. Main thread only.
 public final class SkiaD3DRenderer: @unchecked Sendable {
     /// The CSkia presenter. Owned by this object and destroyed in `deinit`.
     private let presenter: OpaquePointer
+    /// GPU milliseconds of each frame whose timestamps were read, oldest first. Filled on the main thread.
+    private let gpuSamples = Mutex<[Double]>([])
+    private var lastGpuSample: Double = -1
 
     /// Creates the presenter for `window` (an HWND) with an initial size in device pixels. Returns nil if Direct3D 12
     /// or the Skia context cannot be created on this machine.
@@ -23,6 +27,9 @@ public final class SkiaD3DRenderer: @unchecked Sendable {
         }
         self.presenter = presenter
     }
+
+    /// GPU milliseconds of the frames read so far, oldest first.
+    public var gpuMilliseconds: [Double] { gpuSamples.withLock { $0 } }
 
     deinit {
         adiga_d3d_presenter_destroy(presenter)
@@ -35,6 +42,12 @@ public final class SkiaD3DRenderer: @unchecked Sendable {
         guard width > 0, height > 0 else { return false }
         guard let canvas = adiga_d3d_presenter_begin(presenter, Int32(width), Int32(height)) else {
             return false
+        }
+        // Timing is read by the presenter in `begin`, so a new value shows up here one or more frames late.
+        let gpuMs = adiga_d3d_presenter_last_gpu_ms(presenter)
+        if gpuMs >= 0, gpuMs != lastGpuSample {
+            lastGpuSample = gpuMs
+            gpuSamples.withLock { $0.append(gpuMs) }
         }
         SkiaBackend.execute(.drawColor(background), on: canvas)
         for command in picture.commands {

@@ -222,6 +222,10 @@ adiga_skia_canvas* adiga_d3d_presenter_begin(adiga_d3d_presenter* presenter, int
 /// Submits the canvas's work, copies the target into the back buffer, and presents. Returns 0 on success.
 int adiga_d3d_presenter_end(adiga_d3d_presenter* presenter, adiga_skia_canvas* canvas);
 
+/// GPU milliseconds of the most recent frame whose timestamps have been read, or -1 if none. Timing is read without
+/// waiting for the GPU, so a value may lag the frame by one or two frames.
+double adiga_d3d_presenter_last_gpu_ms(adiga_d3d_presenter* presenter);
+
 #ifdef __cplusplus
 }
 #endif

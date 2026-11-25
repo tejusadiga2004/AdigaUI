@@ -20,6 +20,9 @@ public final class Win32D3DSurface: PictureSurface, @unchecked Sendable {
         self.descriptor = descriptor
     }
 
+    /// GPU milliseconds of the frames whose timestamps were read, oldest first.
+    public var gpuMilliseconds: [Double] { renderer.gpuMilliseconds }
+
     /// Does nothing. The Direct3D surface takes pictures through `present(picture:width:height:background:)`.
     public func present(_ framebuffer: Framebuffer) {}
 

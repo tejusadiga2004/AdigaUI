@@ -145,6 +145,19 @@ func printMetalStages(_ stages: [MetalFrameStages]) {
 }
 #endif
 
+/// Prints the GPU time of the frames whose timestamps were read (Direct3D path only). Values lag by a frame or two.
+func printGpuTimes(_ times: [Double]) {
+    guard !times.isEmpty else {
+        print("gpu frame time ms: no timestamps read")
+        return
+    }
+    let sorted = times.sorted()
+    let mean = times.reduce(0, +) / Double(times.count)
+    let p95 = sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
+    print("gpu frame samples: \(times.count)")
+    print("gpu frame time ms: " + stats(mean: mean, p95: p95, worst: sorted.last ?? 0))
+}
+
 /// Prints the mean, 95th-percentile and worst per-frame cost against the 60 Hz budget.
 @MainActor
 func printFrameCosts(_ costs: [Double]) {
@@ -239,6 +252,10 @@ if pumpFrames > 0 {
         #if os(macOS)
         if let metal = host.surface as? MetalSurface {
             printMetalStages(metal.stages)
+        }
+        #elseif os(Windows)
+        if let d3d = host.surface as? Win32D3DSurface {
+            printGpuTimes(d3d.gpuMilliseconds)
         }
         #endif
         exit(0)

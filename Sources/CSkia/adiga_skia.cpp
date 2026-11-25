@@ -634,6 +634,19 @@ struct adiga_d3d_presenter {
     Microsoft::WRL::ComPtr<ID3D12Resource> offscreen;
     int32_t width = 0;
     int32_t height = 0;
+    // GPU timing (optional). Two slots alternate by frame: a slot's start stamp is recorded on its own list, and the
+    // slot is reused only after the GPU has finished its frame, so timing never blocks a frame.
+    bool timingReady = false;
+    uint64_t frameIndex = 0;
+    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> timingAllocators[2];
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> timingLists[2];
+    Microsoft::WRL::ComPtr<ID3D12QueryHeap> queryHeap;      // 4 timestamps: slot s uses entries 2s and 2s+1
+    Microsoft::WRL::ComPtr<ID3D12Resource> readback;        // 4 UINT64 values: slot s at byte offset 16s
+    UINT64 timestampFrequency = 0;
+    bool slotStarted[2] = {false, false};   // this frame's start stamp was recorded
+    bool slotWritten[2] = {false, false};   // the slot's stamps were resolved and wait to be read
+    UINT64 slotFence[2] = {0, 0};           // fence value that signals the slot's frame is finished
+    double lastGpuMilliseconds = -1;
     // Declared last so it is destroyed first, while the COM objects above are still alive.
     sk_sp<GrDirectContext> direct;
 
@@ -669,6 +682,57 @@ bool createOffscreen(adiga_d3d_presenter* p, int32_t width, int32_t height) {
     return SUCCEEDED(p->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                                                         D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
                                                         IID_PPV_ARGS(&p->offscreen)));
+}
+
+// Creates the timestamp query heap, its readback buffer and the per-slot lists. Failure leaves timing off.
+void setupTiming(adiga_d3d_presenter* p) {
+    D3D12_QUERY_HEAP_DESC heapDesc{};
+    heapDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    heapDesc.Count = 4;
+    if (FAILED(p->device->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&p->queryHeap)))) return;
+    if (FAILED(p->queue->GetTimestampFrequency(&p->timestampFrequency)) || p->timestampFrequency == 0) return;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = 4 * sizeof(UINT64);
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.Format = DXGI_FORMAT_UNKNOWN;
+    desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    if (FAILED(p->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                                  D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                  IID_PPV_ARGS(&p->readback)))) {
+        return;
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (FAILED(p->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                     IID_PPV_ARGS(&p->timingAllocators[i]))) ||
+            FAILED(p->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, p->timingAllocators[i].Get(),
+                                                nullptr, IID_PPV_ARGS(&p->timingLists[i])))) {
+            return;
+        }
+        p->timingLists[i]->Close();
+    }
+    p->timingReady = true;
+}
+
+// Reads a slot's stamps after the GPU has finished its frame.
+void readGpuTiming(adiga_d3d_presenter* p, int slot) {
+    if (!p->slotWritten[slot]) return;
+    p->slotWritten[slot] = false;
+    D3D12_RANGE range{static_cast<SIZE_T>(16 * slot), static_cast<SIZE_T>(16 * slot + 2 * sizeof(UINT64))};
+    UINT64* stamps = nullptr;
+    if (FAILED(p->readback->Map(0, &range, reinterpret_cast<void**>(&stamps)))) return;
+    UINT64 start = stamps[2 * slot];
+    UINT64 end = stamps[2 * slot + 1];
+    D3D12_RANGE written{0, 0};
+    p->readback->Unmap(0, &written);
+    if (end > start) {
+        p->lastGpuMilliseconds = static_cast<double>(end - start) * 1000.0 / static_cast<double>(p->timestampFrequency);
+    }
 }
 
 void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
@@ -748,6 +812,7 @@ adiga_d3d_presenter* adiga_d3d_presenter_create(void* hwnd, int32_t width, int32
     p->fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (p->fenceEvent == nullptr) return nullptr;
     if (!createOffscreen(p.get(), width, height)) return nullptr;
+    setupTiming(p.get());
     p->width = width;
     p->height = height;
 
@@ -774,6 +839,23 @@ adiga_skia_canvas* adiga_d3d_presenter_begin(adiga_d3d_presenter* p, int32_t wid
     if (p == nullptr || width <= 0 || height <= 0 || !resize(p, width, height)) {
         return nullptr;
     }
+    // Start stamp on this frame's slot, recorded before Skia's work. The slot is free when its previous frame has
+    // finished on the GPU, which is checked without waiting.
+    int slot = static_cast<int>(p->frameIndex % 2);
+    p->frameIndex++;
+    p->slotStarted[slot] = false;
+    if (p->timingReady && p->fence->GetCompletedValue() >= p->slotFence[slot]) {
+        readGpuTiming(p, slot);
+        ID3D12GraphicsCommandList* list = p->timingLists[slot].Get();
+        if (SUCCEEDED(p->timingAllocators[slot]->Reset()) && SUCCEEDED(list->Reset(p->timingAllocators[slot].Get(), nullptr))) {
+            list->EndQuery(p->queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(2 * slot));
+            if (SUCCEEDED(list->Close())) {
+                ID3D12CommandList* lists[] = {list};
+                p->queue->ExecuteCommandLists(1, lists);
+                p->slotStarted[slot] = true;
+            }
+        }
+    }
     // The info adopts one reference. Skia's render target takes its own copy, so release this one after wrapping.
     p->offscreen->AddRef();
     GrD3DTextureResourceInfo info(p->offscreen.Get(), nullptr, D3D12_RESOURCE_STATE_RENDER_TARGET, kD3DFormat, 1, 1,
@@ -785,6 +867,10 @@ adiga_skia_canvas* adiga_d3d_presenter_begin(adiga_d3d_presenter* p, int32_t wid
         return nullptr;
     }
     return new adiga_skia_canvas{nullptr, width, height, surface, surface->getCanvas(), p->direct.get(), false};
+}
+
+double adiga_d3d_presenter_last_gpu_ms(adiga_d3d_presenter* p) {
+    return p == nullptr ? -1 : p->lastGpuMilliseconds;
 }
 
 int adiga_d3d_presenter_end(adiga_d3d_presenter* p, adiga_skia_canvas* canvas) {
@@ -810,6 +896,17 @@ int adiga_d3d_presenter_end(adiga_d3d_presenter* p, adiga_skia_canvas* canvas) {
     p->list->CopyResource(back.Get(), p->offscreen.Get());
     transition(p->list.Get(), p->offscreen.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(p->list.Get(), back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+    // The slot of this frame: its start stamp is in the slot, recorded in begin for the same frame index.
+    int slot = static_cast<int>((p->frameIndex + 1) % 2);
+    if (p->slotStarted[slot]) {
+        // End stamp after the copy, then resolve this slot's two stamps into the readback buffer.
+        p->list->EndQuery(p->queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(2 * slot + 1));
+        p->list->ResolveQueryData(p->queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(2 * slot), 2,
+                                  p->readback.Get(), 16 * slot);
+        p->slotWritten[slot] = true;
+        p->slotStarted[slot] = false;
+        p->slotFence[slot] = p->fenceValue + 1;  // the value this frame's Signal below will reach
+    }
     if (FAILED(p->list->Close())) return -1;
 
     ID3D12CommandList* lists[] = {p->list.Get()};
