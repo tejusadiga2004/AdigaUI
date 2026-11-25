@@ -219,8 +219,13 @@ void adiga_d3d_presenter_destroy(adiga_d3d_presenter* presenter);
 /// Returns a canvas that draws into the offscreen target at width x height, or NULL on failure.
 adiga_skia_canvas* adiga_d3d_presenter_begin(adiga_d3d_presenter* presenter, int32_t width, int32_t height);
 
-/// Submits the canvas's work, copies the target into the back buffer, and presents. Returns 0 on success.
+/// Submits the canvas's work, copies the target into the back buffer, and presents. Returns 0 on success, -2 when the
+/// device or swap chain failed (for example the device was removed): destroy the presenter and create a new one.
 int adiga_d3d_presenter_end(adiga_d3d_presenter* presenter, adiga_skia_canvas* canvas);
+
+/// GPU milliseconds of the most recent frame whose timestamps have been read, or -1 if none. Timing is read without
+/// waiting for the GPU, so a value may lag the frame by one or two frames.
+double adiga_d3d_presenter_last_gpu_ms(adiga_d3d_presenter* presenter);
 
 #ifdef __cplusplus
 }

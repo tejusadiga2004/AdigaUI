@@ -327,6 +327,24 @@ adiga_skia_canvas* adiga_skia_canvas_create(uint8_t* rgba, int width, int height
     return canvas;
 }
 
+// Converts premultiplied RGBA to straight alpha in place, rounding to nearest. Opaque and fully transparent pixels are
+// exact; the rest divide by alpha.
+static void unpremultiplyRGBA(uint8_t* pixels, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        uint8_t* p = pixels + 4 * i;
+        uint32_t alpha = p[3];
+        if (alpha == 255) continue;
+        if (alpha == 0) {
+            p[0] = p[1] = p[2] = 0;
+            continue;
+        }
+        for (int channel = 0; channel < 3; ++channel) {
+            uint32_t value = (static_cast<uint32_t>(p[channel]) * 255 + alpha / 2) / alpha;
+            p[channel] = static_cast<uint8_t>(value > 255 ? 255 : value);
+        }
+    }
+}
+
 int adiga_skia_canvas_flush(adiga_skia_canvas* c) {
     if (c == nullptr) {
         return -1;
@@ -339,10 +357,17 @@ int adiga_skia_canvas_flush(adiga_skia_canvas* c) {
         c->direct->flushAndSubmit();
         return 0;
     }
-    SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType,
-                                           c->opaque ? kPremul_SkAlphaType : kUnpremul_SkAlphaType),
+    // Read back premultiplied: Skia only swizzles here, which is fast. Translucent frames then unpremultiply in a
+    // plain loop, because Skia's own premultiplied-to-straight conversion is the slow part (see the opaque path above).
+    SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType, kPremul_SkAlphaType),
                          c->pixels, static_cast<size_t>(c->width) * 4);
-    return c->surface->readPixels(destination, 0, 0) ? 0 : -1;
+    if (!c->surface->readPixels(destination, 0, 0)) {
+        return -1;
+    }
+    if (!c->opaque) {
+        unpremultiplyRGBA(c->pixels, static_cast<size_t>(c->width) * static_cast<size_t>(c->height));
+    }
+    return 0;
 }
 
 void adiga_skia_canvas_destroy(adiga_skia_canvas* c) {
@@ -634,6 +659,19 @@ struct adiga_d3d_presenter {
     Microsoft::WRL::ComPtr<ID3D12Resource> offscreen;
     int32_t width = 0;
     int32_t height = 0;
+    // GPU timing (optional). Two slots alternate by frame: a slot's start stamp is recorded on its own list, and the
+    // slot is reused only after the GPU has finished its frame, so timing never blocks a frame.
+    bool timingReady = false;
+    uint64_t frameIndex = 0;
+    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> timingAllocators[2];
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> timingLists[2];
+    Microsoft::WRL::ComPtr<ID3D12QueryHeap> queryHeap;      // 4 timestamps: slot s uses entries 2s and 2s+1
+    Microsoft::WRL::ComPtr<ID3D12Resource> readback;        // 4 UINT64 values: slot s at byte offset 16s
+    UINT64 timestampFrequency = 0;
+    bool slotStarted[2] = {false, false};   // this frame's start stamp was recorded
+    bool slotWritten[2] = {false, false};   // the slot's stamps were resolved and wait to be read
+    UINT64 slotFence[2] = {0, 0};           // fence value that signals the slot's frame is finished
+    double lastGpuMilliseconds = -1;
     // Declared last so it is destroyed first, while the COM objects above are still alive.
     sk_sp<GrDirectContext> direct;
 
@@ -649,8 +687,10 @@ namespace {
 // Blocks until the last submitted frame has finished on the GPU.
 void waitForGpu(adiga_d3d_presenter* p) {
     if (p->fence->GetCompletedValue() < p->fenceValue) {
-        p->fence->SetEventOnCompletion(p->fenceValue, p->fenceEvent);
-        WaitForSingleObject(p->fenceEvent, INFINITE);
+        // If the device was removed the event never fires, so only wait when the fence could be armed.
+        if (SUCCEEDED(p->fence->SetEventOnCompletion(p->fenceValue, p->fenceEvent))) {
+            WaitForSingleObject(p->fenceEvent, INFINITE);
+        }
     }
 }
 
@@ -669,6 +709,57 @@ bool createOffscreen(adiga_d3d_presenter* p, int32_t width, int32_t height) {
     return SUCCEEDED(p->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                                                         D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
                                                         IID_PPV_ARGS(&p->offscreen)));
+}
+
+// Creates the timestamp query heap, its readback buffer and the per-slot lists. Failure leaves timing off.
+void setupTiming(adiga_d3d_presenter* p) {
+    D3D12_QUERY_HEAP_DESC heapDesc{};
+    heapDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    heapDesc.Count = 4;
+    if (FAILED(p->device->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&p->queryHeap)))) return;
+    if (FAILED(p->queue->GetTimestampFrequency(&p->timestampFrequency)) || p->timestampFrequency == 0) return;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = 4 * sizeof(UINT64);
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.Format = DXGI_FORMAT_UNKNOWN;
+    desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    if (FAILED(p->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                                  D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                  IID_PPV_ARGS(&p->readback)))) {
+        return;
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (FAILED(p->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                     IID_PPV_ARGS(&p->timingAllocators[i]))) ||
+            FAILED(p->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, p->timingAllocators[i].Get(),
+                                                nullptr, IID_PPV_ARGS(&p->timingLists[i])))) {
+            return;
+        }
+        p->timingLists[i]->Close();
+    }
+    p->timingReady = true;
+}
+
+// Reads a slot's stamps after the GPU has finished its frame.
+void readGpuTiming(adiga_d3d_presenter* p, int slot) {
+    if (!p->slotWritten[slot]) return;
+    p->slotWritten[slot] = false;
+    D3D12_RANGE range{static_cast<SIZE_T>(16 * slot), static_cast<SIZE_T>(16 * slot + 2 * sizeof(UINT64))};
+    UINT64* stamps = nullptr;
+    if (FAILED(p->readback->Map(0, &range, reinterpret_cast<void**>(&stamps)))) return;
+    UINT64 start = stamps[2 * slot];
+    UINT64 end = stamps[2 * slot + 1];
+    D3D12_RANGE written{0, 0};
+    p->readback->Unmap(0, &written);
+    if (end > start) {
+        p->lastGpuMilliseconds = static_cast<double>(end - start) * 1000.0 / static_cast<double>(p->timestampFrequency);
+    }
 }
 
 void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
@@ -748,6 +839,7 @@ adiga_d3d_presenter* adiga_d3d_presenter_create(void* hwnd, int32_t width, int32
     p->fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (p->fenceEvent == nullptr) return nullptr;
     if (!createOffscreen(p.get(), width, height)) return nullptr;
+    setupTiming(p.get());
     p->width = width;
     p->height = height;
 
@@ -774,6 +866,23 @@ adiga_skia_canvas* adiga_d3d_presenter_begin(adiga_d3d_presenter* p, int32_t wid
     if (p == nullptr || width <= 0 || height <= 0 || !resize(p, width, height)) {
         return nullptr;
     }
+    // Start stamp on this frame's slot, recorded before Skia's work. The slot is free when its previous frame has
+    // finished on the GPU, which is checked without waiting.
+    int slot = static_cast<int>(p->frameIndex % 2);
+    p->frameIndex++;
+    p->slotStarted[slot] = false;
+    if (p->timingReady && p->fence->GetCompletedValue() >= p->slotFence[slot]) {
+        readGpuTiming(p, slot);
+        ID3D12GraphicsCommandList* list = p->timingLists[slot].Get();
+        if (SUCCEEDED(p->timingAllocators[slot]->Reset()) && SUCCEEDED(list->Reset(p->timingAllocators[slot].Get(), nullptr))) {
+            list->EndQuery(p->queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(2 * slot));
+            if (SUCCEEDED(list->Close())) {
+                ID3D12CommandList* lists[] = {list};
+                p->queue->ExecuteCommandLists(1, lists);
+                p->slotStarted[slot] = true;
+            }
+        }
+    }
     // The info adopts one reference. Skia's render target takes its own copy, so release this one after wrapping.
     p->offscreen->AddRef();
     GrD3DTextureResourceInfo info(p->offscreen.Get(), nullptr, D3D12_RESOURCE_STATE_RENDER_TARGET, kD3DFormat, 1, 1,
@@ -785,6 +894,10 @@ adiga_skia_canvas* adiga_d3d_presenter_begin(adiga_d3d_presenter* p, int32_t wid
         return nullptr;
     }
     return new adiga_skia_canvas{nullptr, width, height, surface, surface->getCanvas(), p->direct.get(), false};
+}
+
+double adiga_d3d_presenter_last_gpu_ms(adiga_d3d_presenter* p) {
+    return p == nullptr ? -1 : p->lastGpuMilliseconds;
 }
 
 int adiga_d3d_presenter_end(adiga_d3d_presenter* p, adiga_skia_canvas* canvas) {
@@ -800,23 +913,35 @@ int adiga_d3d_presenter_end(adiga_d3d_presenter* p, adiga_skia_canvas* canvas) {
     waitForGpu(p);
     Microsoft::WRL::ComPtr<ID3D12Resource> back;
     if (FAILED(p->swapChain->GetBuffer(p->swapChain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)))) {
-        return -1;
+        return -2;
     }
     if (FAILED(p->allocator->Reset()) || FAILED(p->list->Reset(p->allocator.Get(), nullptr))) {
-        return -1;
+        return -2;
     }
     transition(p->list.Get(), p->offscreen.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
     transition(p->list.Get(), back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
     p->list->CopyResource(back.Get(), p->offscreen.Get());
     transition(p->list.Get(), p->offscreen.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(p->list.Get(), back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
-    if (FAILED(p->list->Close())) return -1;
+    // The slot of this frame: its start stamp is in the slot, recorded in begin for the same frame index.
+    int slot = static_cast<int>((p->frameIndex + 1) % 2);
+    if (p->slotStarted[slot]) {
+        // End stamp after the copy, then resolve this slot's two stamps into the readback buffer.
+        p->list->EndQuery(p->queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(2 * slot + 1));
+        p->list->ResolveQueryData(p->queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(2 * slot), 2,
+                                  p->readback.Get(), 16 * slot);
+        p->slotWritten[slot] = true;
+        p->slotStarted[slot] = false;
+        p->slotFence[slot] = p->fenceValue + 1;  // the value this frame's Signal below will reach
+    }
+    if (FAILED(p->list->Close())) return -2;
 
     ID3D12CommandList* lists[] = {p->list.Get()};
     p->queue->ExecuteCommandLists(1, lists);
-    p->swapChain->Present(0, 0);
+    HRESULT presented = p->swapChain->Present(0, 0);
     p->queue->Signal(p->fence.Get(), ++p->fenceValue);
-    return 0;
+    // Present fails when the device is removed or reset. The frame is lost, and the caller must rebuild.
+    return FAILED(presented) ? -2 : 0;
 }
 
 }  // extern "C"

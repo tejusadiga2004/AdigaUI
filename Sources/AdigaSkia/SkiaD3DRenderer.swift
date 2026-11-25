@@ -9,23 +9,35 @@
 import AdigaFoundation
 import AdigaGraphics
 import CSkia
+import Synchronization
 
 /// Draws pictures on the GPU with Skia's Direct3D 12 backend and presents them to a window. Main thread only.
 public final class SkiaD3DRenderer: @unchecked Sendable {
-    /// The CSkia presenter. Owned by this object and destroyed in `deinit`.
-    private let presenter: OpaquePointer
+    /// The window the presenter draws into. Kept so the presenter can be rebuilt after a device loss.
+    private let window: UnsafeMutableRawPointer
+    /// The CSkia presenter. Nil after a device loss until the next frame rebuilds it. Destroyed in `deinit`.
+    private var presenter: OpaquePointer?
+    /// GPU milliseconds of each frame whose timestamps were read, oldest first. Filled on the main thread.
+    private let gpuSamples = Mutex<[Double]>([])
+    private var lastGpuSample: Double = -1
 
     /// Creates the presenter for `window` (an HWND) with an initial size in device pixels. Returns nil if Direct3D 12
     /// or the Skia context cannot be created on this machine.
     public init?(window: UnsafeMutableRawPointer, width: Int, height: Int) {
+        self.window = window
         guard let presenter = adiga_d3d_presenter_create(window, Int32(width), Int32(height)) else {
             return nil
         }
         self.presenter = presenter
     }
 
+    /// GPU milliseconds of the frames read so far, oldest first.
+    public var gpuMilliseconds: [Double] { gpuSamples.withLock { $0 } }
+
     deinit {
-        adiga_d3d_presenter_destroy(presenter)
+        if let presenter {
+            adiga_d3d_presenter_destroy(presenter)
+        }
     }
 
     /// Draws `picture` over a solid `background` at `width` x `height` device pixels and presents it. Returns false
@@ -33,15 +45,39 @@ public final class SkiaD3DRenderer: @unchecked Sendable {
     @discardableResult
     public func render(_ picture: AdigaGraphics.Picture, background: Color, width: Int, height: Int) -> Bool {
         guard width > 0, height > 0 else { return false }
+        guard let presenter = currentPresenter(width: width, height: height) else { return false }
         guard let canvas = adiga_d3d_presenter_begin(presenter, Int32(width), Int32(height)) else {
             return false
+        }
+        // Timing is read by the presenter in `begin`, so a new value shows up here one or more frames late.
+        let gpuMs = adiga_d3d_presenter_last_gpu_ms(presenter)
+        if gpuMs >= 0, gpuMs != lastGpuSample {
+            lastGpuSample = gpuMs
+            gpuSamples.withLock { $0.append(gpuMs) }
         }
         SkiaBackend.execute(.drawColor(background), on: canvas)
         for command in picture.commands {
             SkiaBackend.execute(command, on: canvas)
         }
         // `end` releases the canvas itself, so it is not destroyed here.
-        return adiga_d3d_presenter_end(presenter, canvas) == 0
+        let status = adiga_d3d_presenter_end(presenter, canvas)
+        if status == -2 {
+            // The device or swap chain failed, for example because the device was removed. This frame is lost; the
+            // next frame builds a new presenter.
+            adiga_d3d_presenter_destroy(presenter)
+            self.presenter = nil
+            lastGpuSample = -1
+            return false
+        }
+        return status == 0
+    }
+
+    /// The live presenter, created again when it was dropped after a device loss.
+    private func currentPresenter(width: Int, height: Int) -> OpaquePointer? {
+        if let presenter { return presenter }
+        guard let created = adiga_d3d_presenter_create(window, Int32(width), Int32(height)) else { return nil }
+        presenter = created
+        return created
     }
 }
 #endif
