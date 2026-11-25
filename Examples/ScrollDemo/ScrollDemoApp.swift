@@ -38,8 +38,11 @@ public struct ScrollDemoApp: ComponentWidget {
                 child: ColoredBox(color: Color(value: 0xFFF2_F2F7), child: ProgressBar(controller: controller))),
             Expanded(
                 child: Listener(
+                    onScroll: { delta in
+                        print("wheel dy \(delta.dy) offset \(controller.offset)")
+                    },
                     onVerticalDragUpdate: { dy in
-                        print("drag dy \(dy)")
+                        print("drag dy \(dy) offset \(controller.offset)")
                     },
                     child: ScrollView(controller: controller, slivers: [SliverList(children: rows)]))),
         ])
