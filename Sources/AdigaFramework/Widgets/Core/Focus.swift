@@ -1,10 +1,36 @@
 import AdigaFoundation
 
-/// Attaches `node` to the app's focus manager while the child is mounted (Flutter's Focus, with a node the caller owns).
+/// A focusable area (Flutter's Focus, with a node the caller owns). Tapping the child gives it focus.
 ///
-/// The node's `onKey` and `shortcuts` receive key presses while it has focus. Call `node.requestFocus()` to take focus,
-/// for example from a `GestureDetector`'s `onTap`. When the widget leaves the tree, the node loses focus.
-public struct Focus: SingleChildRenderObjectWidget {
+/// The node's `onKey` and `shortcuts` receive key presses while it has focus. Tab and Shift-Tab move focus between
+/// the focusable areas in the order they were attached. Call `node.requestFocus()` to take focus from anywhere else.
+/// When the widget leaves the tree, the node loses focus and leaves the traversal order.
+public struct Focus: ComponentWidget {
+    /// Identity among siblings.
+    public var key: Key?
+    /// The node this area uses. The caller keeps it, so it can request focus and set handlers.
+    public var node: FocusNode
+    /// The child. A tap on it gives this area focus.
+    public var child: (any Widget)?
+
+    /// Creates a focusable area for `node` around `child`.
+    public init(key: Key? = nil, node: FocusNode, child: (any Widget)? = nil) {
+        self.key = key
+        self.node = node
+        self.child = child
+    }
+
+    /// Attaches the node, and wraps the child in a tap listener that requests focus.
+    public func build(context: any BuildContext) -> any Widget {
+        let focusNode = node
+        return FocusAttach(
+            node: focusNode,
+            child: Listener(onTap: { focusNode.requestFocus() }, child: child))
+    }
+}
+
+/// Attaches `node` to the owner's focus manager while mounted. `Focus` builds this around its child.
+public struct FocusAttach: SingleChildRenderObjectWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The node this widget attaches. The caller keeps it, so it can request focus and set handlers.
@@ -52,9 +78,10 @@ public final class RenderFocus: RenderProxyBox {
         if let manager = owner?.focusManager {
             // Only a box with a focus manager touches focus state, and it is always on the main actor.
             MainActor.assumeIsolated {
-                oldNode.manager?.release(oldNode)
+                oldNode.manager?.unregister(oldNode)
                 oldNode.manager = nil
                 newNode.manager = manager
+                manager.register(newNode)
             }
             isBound = true
         }
@@ -68,6 +95,7 @@ public final class RenderFocus: RenderProxyBox {
         let focusNode = node
         MainActor.assumeIsolated {
             focusNode.manager = manager
+            manager.register(focusNode)
         }
         isBound = true
     }
@@ -77,7 +105,7 @@ public final class RenderFocus: RenderProxyBox {
         if isBound {
             let focusNode = node
             MainActor.assumeIsolated {
-                focusNode.manager?.release(focusNode)
+                focusNode.manager?.unregister(focusNode)
                 focusNode.manager = nil
             }
             isBound = false

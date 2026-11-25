@@ -59,7 +59,7 @@ public final class FocusNode: ChangeNotifier {
 /// Holds the focused node for one app and routes key events to it (Flutter's FocusManager, one primary focus).
 ///
 /// The manager also tracks the modifier keys held down, from the key events it sees, so shortcuts can match them.
-/// A key that no node uses is dropped. Tab traversal between nodes is not built yet.
+/// A key that no node uses is dropped, except Tab, which moves focus through the attached nodes in attach order.
 @MainActor
 public final class FocusManager {
     /// The node that receives keys, or nil.
@@ -67,6 +67,9 @@ public final class FocusManager {
 
     /// The modifier names currently held, from key-down and key-up events.
     private var heldModifiers: Set<String> = []
+
+    /// Nodes that can take focus, in the order they were attached. Tab moves through them.
+    private var traversal: [FocusNode] = []
 
     private static let modifierNames: Set<String> = [
         Shortcut.command, Shortcut.shift, Shortcut.option, Shortcut.control,
@@ -103,15 +106,47 @@ public final class FocusManager {
             }
             return false
         }
-        guard event.isDown, let node = primaryFocus else { return false }
-        if node.onKey?(event) == true {
+        guard event.isDown else { return false }
+        if let node = primaryFocus {
+            if node.onKey?(event) == true {
+                return true
+            }
+            if let shortcut = node.shortcuts.first(where: { matches($0, key: event.key) }) {
+                shortcut.action()
+                return true
+            }
+        }
+        // Tab moves focus when the focused node did not use it. Shift-Tab moves backward.
+        if event.key == "Tab" {
+            focusNext(backward: heldModifiers.contains(Shortcut.shift))
             return true
         }
-        guard let shortcut = node.shortcuts.first(where: { matches($0, key: event.key) }) else {
-            return false
+        return false
+    }
+
+    /// Adds `node` to the traversal order, in attach order. Called when a `Focus` widget attaches.
+    public func register(_ node: FocusNode) {
+        guard !traversal.contains(where: { $0 === node }) else { return }
+        traversal.append(node)
+    }
+
+    /// Removes `node` from the traversal order and clears its focus. Called when a `Focus` widget detaches.
+    public func unregister(_ node: FocusNode) {
+        traversal.removeAll { $0 === node }
+        release(node)
+    }
+
+    /// Moves focus to the next node in traversal order, or the previous one when `backward`. Wraps around.
+    public func focusNext(backward: Bool) {
+        guard !traversal.isEmpty else { return }
+        let count = traversal.count
+        let next: Int
+        if let current = primaryFocus, let index = traversal.firstIndex(where: { $0 === current }) {
+            next = backward ? (index + count - 1) % count : (index + 1) % count
+        } else {
+            next = backward ? count - 1 : 0
         }
-        shortcut.action()
-        return true
+        requestFocus(traversal[next])
     }
 
     private func matches(_ shortcut: Shortcut, key: String) -> Bool {

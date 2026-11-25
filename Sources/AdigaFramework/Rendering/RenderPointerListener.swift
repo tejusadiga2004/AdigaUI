@@ -46,8 +46,11 @@ public final class RenderPointerListener: RenderProxyBox {
     /// Called when the pointer moves off this box, or leaves the window.
     public var onHoverExit: (@MainActor () -> Void)?
 
+    /// The cursor shown while the pointer is over this box. The innermost box that sets one wins.
+    public var hoverCursor: CursorShape?
+
     /// Whether this box wants hover events at all. `AppRuntime` only tracks hover for these.
-    public var hasHoverHandlers: Bool { onHoverEnter != nil || onHoverExit != nil }
+    public var hasHoverHandlers: Bool { onHoverEnter != nil || onHoverExit != nil || hoverCursor != nil }
 
     /// The arena for the current pointer, from its down until its up.
     private var arena: GestureArena?
@@ -69,11 +72,13 @@ public final class RenderPointerListener: RenderProxyBox {
         onMagnify: (@MainActor (Double) -> Void)? = nil,
         onHoverEnter: (@MainActor () -> Void)? = nil,
         onHoverExit: (@MainActor () -> Void)? = nil,
+        hoverCursor: CursorShape? = nil,
         child: RenderBox? = nil
     ) {
         self.onMagnify = onMagnify
         self.onHoverEnter = onHoverEnter
         self.onHoverExit = onHoverExit
+        self.hoverCursor = hoverCursor
         self.onPointerDown = onPointerDown
         self.onScroll = onScroll
         self.onTap = onTap

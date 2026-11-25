@@ -22,6 +22,14 @@ public enum CursorShape: Hashable, Sendable {
     case notAllowed
 }
 
+/// A host that can set the cursor shape directly, for hover (`MouseRegion`). Hosts that cannot set it do not conform,
+/// and hover then leaves the cursor alone. Main thread only.
+@MainActor
+public protocol CursorSetting: AnyObject {
+    /// Shows `shape` until the next call.
+    func setCursor(_ shape: CursorShape)
+}
+
 /// A rectangle that shows `shape` while the pointer is inside it. Coordinates are logical points, origin at the top left.
 public struct CursorRegion: Hashable, Sendable {
     public var rect: Rect

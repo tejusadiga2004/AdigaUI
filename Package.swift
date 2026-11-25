@@ -26,6 +26,7 @@ let package = Package(
         .library(name: "AdigaMacOS", targets: ["AdigaMacOS"]),
         .executable(name: "Counter", targets: ["CounterApp"]),
         .executable(name: "ScrollDemo", targets: ["ScrollDemoApp"]),
+        .executable(name: "InputDemo", targets: ["InputDemoApp"]),
     ],
     dependencies: [
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
@@ -147,6 +148,14 @@ let package = Package(
                 "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/ScrollDemo"
+        ),
+        // E13 on-screen checks: hover, cursor, tap, double tap, long press, pinch, focus, Tab and shortcuts.
+        .executableTarget(
+            name: "InputDemoApp",
+            dependencies: [
+                "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+            ],
+            path: "Examples/InputDemo"
         ),
 
         .testTarget(

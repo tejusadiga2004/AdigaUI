@@ -1,4 +1,5 @@
 import AdigaFoundation
+import AdigaPlatform
 
 /// Calls `onPointerDown` when a pointer goes down inside it or its child, and `onScroll` for scroll events there
 /// (Flutter's Listener, with taps and vertical drags through a gesture arena).
@@ -32,6 +33,8 @@ public struct Listener: SingleChildRenderObjectWidget {
     public var onHoverEnter: (@MainActor () -> Void)?
     /// Called when the pointer moves off this widget, or leaves the window.
     public var onHoverExit: (@MainActor () -> Void)?
+    /// The cursor shown while the pointer is over this widget, if the host can set cursors.
+    public var hoverCursor: CursorShape?
     /// The child, or nil for an empty hit area.
     public var child: (any Widget)?
 
@@ -48,10 +51,12 @@ public struct Listener: SingleChildRenderObjectWidget {
         onMagnify: (@MainActor (Double) -> Void)? = nil,
         onHoverEnter: (@MainActor () -> Void)? = nil,
         onHoverExit: (@MainActor () -> Void)? = nil,
+        hoverCursor: CursorShape? = nil,
         child: (any Widget)? = nil
     ) {
         self.onHoverEnter = onHoverEnter
         self.onHoverExit = onHoverExit
+        self.hoverCursor = hoverCursor
         self.key = key
         self.onPointerDown = onPointerDown
         self.onScroll = onScroll
@@ -76,7 +81,8 @@ public struct Listener: SingleChildRenderObjectWidget {
             onDoubleTap: onDoubleTap,
             onMagnify: onMagnify,
             onHoverEnter: onHoverEnter,
-            onHoverExit: onHoverExit)
+            onHoverExit: onHoverExit,
+            hoverCursor: hoverCursor)
     }
 
     /// Replaces the handlers on an existing `RenderPointerListener`.
@@ -92,5 +98,6 @@ public struct Listener: SingleChildRenderObjectWidget {
         listener.onMagnify = onMagnify
         listener.onHoverEnter = onHoverEnter
         listener.onHoverExit = onHoverExit
+        listener.hoverCursor = hoverCursor
     }
 }

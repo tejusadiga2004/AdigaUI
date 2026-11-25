@@ -51,6 +51,11 @@ public final class AppRuntime {
 
     /// The boxes the pointer is over, for hover. Updated by `.hover` and `.exit` events.
     private var hoveredListeners: [RenderPointerListener] = []
+
+    /// The host, if it can set the cursor. Hosts that cannot set it leave this nil.
+    private let cursorHost: (any CursorSetting)?
+    /// The cursor last sent to the host.
+    private var lastCursor: CursorShape = .arrow
     /// Number of frames presented to the surface.
     public private(set) var presentCount = 0
 
@@ -122,6 +127,7 @@ public final class AppRuntime {
         self.surface = surface
         self.backend = backend
         self.background = background
+        self.cursorHost = host as? CursorSetting
         self.vsync = vsync
         self.runLoop = runLoop
         self.systemInfo = host.systemInfo
@@ -245,6 +251,16 @@ public final class AppRuntime {
         for listener in current where !previous.contains(where: { $0 === listener }) {
             listener.enterHover()
         }
+        updateCursor(current)
+    }
+
+    /// Shows the innermost hovered box's cursor, or the arrow when none sets one. Only a change is sent to the host.
+    private func updateCursor(_ current: [RenderPointerListener]) {
+        guard let cursorHost else { return }
+        let shape = current.first(where: { $0.hoverCursor != nil })?.hoverCursor ?? .arrow
+        guard shape != lastCursor else { return }
+        lastCursor = shape
+        cursorHost.setCursor(shape)
     }
 
     /// Routes a key press or release to the focused node, or to its shortcuts. Returns whether a handler used it.

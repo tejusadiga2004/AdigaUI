@@ -122,6 +122,70 @@ struct FocusTests {
         #expect(notified == 2)
     }
 
+    @Test func tabMovesFocusThroughRegisteredNodesAndWraps() {
+        let manager = FocusManager()
+        let first = FocusNode()
+        let second = FocusNode()
+        let third = FocusNode()
+        for node in [first, second, third] {
+            node.manager = manager
+            manager.register(node)
+        }
+        // With nothing focused, Tab takes the first node.
+        #expect(manager.handleKey(KeyEvent(key: "Tab", isDown: true)) == true)
+        #expect(first.hasFocus)
+        #expect(manager.handleKey(KeyEvent(key: "Tab", isDown: true)) == true)
+        #expect(second.hasFocus)
+        #expect(manager.handleKey(KeyEvent(key: "Tab", isDown: true)) == true)
+        #expect(third.hasFocus)
+        // Past the last node, Tab wraps to the first.
+        #expect(manager.handleKey(KeyEvent(key: "Tab", isDown: true)) == true)
+        #expect(first.hasFocus)
+    }
+
+    @Test func shiftTabMovesBackward() {
+        let manager = FocusManager()
+        let first = FocusNode()
+        let second = FocusNode()
+        for node in [first, second] {
+            node.manager = manager
+            manager.register(node)
+        }
+        second.requestFocus()
+        _ = manager.handleKey(KeyEvent(key: "Shift", isDown: true))
+        #expect(manager.handleKey(KeyEvent(key: "Tab", isDown: true)) == true)
+        #expect(first.hasFocus)
+        _ = manager.handleKey(KeyEvent(key: "Shift", isDown: false))
+    }
+
+    @Test func aNodeThatUsesTabKeepsIt() {
+        let manager = FocusManager()
+        let first = FocusNode()
+        let second = FocusNode()
+        for node in [first, second] {
+            node.manager = manager
+            manager.register(node)
+        }
+        first.onKey = { $0.key == "Tab" }
+        first.requestFocus()
+        #expect(manager.handleKey(KeyEvent(key: "Tab", isDown: true)) == true)
+        #expect(first.hasFocus)
+    }
+
+    @Test func aTapOnAFocusWidgetGivesItFocus() {
+        let node = FocusNode()
+        let runtime = runApp(
+            Focus(node: node, child: SizedBox(width: 50, height: 50)),
+            host: HeadlessPlatform(), surface: HeadlessSurface(width: 50, height: 50), backend: SoftwareBackend())
+        _ = runtime.pumpFrame()
+
+        #expect(!node.hasFocus)
+        runtime.handlePointerEvent(PointerEvent(phase: .down, position: Offset(dx: 10, dy: 10)))
+        runtime.handlePointerEvent(PointerEvent(phase: .up, position: Offset(dx: 10, dy: 10)))
+        #expect(node.hasFocus)
+        runtime.stop()
+    }
+
     @Test func aFocusWidgetAttachesItsNodeWhenMounted() {
         let node = FocusNode()
         var seen: [String] = []

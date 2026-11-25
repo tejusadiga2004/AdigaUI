@@ -303,7 +303,7 @@ public enum MacPresentation: Sendable {
 /// Keyboard input (E11-S1-T6), the clipboard and cursor shapes (E11-S1-T8), live-resize throttling (E11-S1-T9), the
 /// menu bar and activation or termination events (E11-S1-T10) are in place.
 @MainActor
-public final class MacHost: PlatformHost {
+public final class MacHost: PlatformHost, CursorSetting {
     /// The window that shows the app.
     public let window: NSWindow
     /// The surface that `runApp` presents frames to: `MacSurface` for `.cpu`, `MetalSurface` for `.metal`.
