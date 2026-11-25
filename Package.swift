@@ -196,7 +196,7 @@ let package = Package(
         .testTarget(
             name: "AdigaMacOSTests",
             dependencies: [
-                "AdigaMacOS",
+                "AdigaMacOS", "AdigaFoundation", "AdigaGraphics", "AdigaRenderer", "AdigaSkia",
                 .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ]
         ),

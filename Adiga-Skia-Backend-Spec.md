@@ -81,7 +81,7 @@ Hours are from the plan. Status is from source read in this session; per-task co
 | E10-S2-T1 | Metal surface (macOS) | 4 | Written, not compiled or run: shim context and canvas (`adiga_skia_metal_*`), `SkiaMetalRenderer`, `PictureSurface` seam, `MetalSurface`, `MacHost(presentation: .metal)`, Counter `--metal` | Built on macOS. `Counter --metal --pump-frames 600`: mean 8.86 ms, p95 14.19 ms, worst 26.12 ms, 14 of 600 over budget. Live window check pending |
 | E10-S2-T2 | Vulkan/GL (Linux) | 4 | Not started | M3 |
 | E10-S2-T3 | D3D12 or Vulkan (Windows) | 4 | Not started | M3 |
-| E10-S2-T4 | Context lifecycle, resize, present | 4 | Partial: Metal context create/destroy and per-frame drawable present written, not run | Verify resize and drawable reuse on macOS |
+| E10-S2-T4 | Context lifecycle, resize, present | 4 | Partial: Metal resize verified (drawable size follows the request; zero-size frames skipped; two `MetalSurfaceTests` pass on a GPU device; window resize checked by hand). Drawable reuse over many frames not yet measured | Measure drawable reuse over a timed run on macOS |
 | E10-S2-T5 | Retained layer raster cache | 4 | Not started | Only if needed for 60 fps |
 | E10-S2-T6 | Shader/pipeline warm-up | 3 | Not started | Only if needed for 60 fps |
 | E10-S3-T1 | Benchmark scenes | 3 | Not found | Add scenes: lists, text, blur, clips |

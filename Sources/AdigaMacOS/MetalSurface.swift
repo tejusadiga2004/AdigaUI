@@ -46,8 +46,10 @@ public final class MetalSurface: PictureSurface, @unchecked Sendable {
     public private(set) var stages: [MetalFrameStages] = []
 
     /// Renders `picture` into the next drawable and presents it. Skips the frame when no drawable is free or rendering fails.
-    /// `width` and `height` are device pixels. Main thread only.
+    /// `width` and `height` are device pixels. A zero-size frame, such as a window with no visible area, is skipped
+    /// so the layer keeps its last drawable size. Main thread only.
     public func present(picture: AdigaGraphics.Picture, width: Int, height: Int, background: Color) {
+        guard width > 0, height > 0 else { return }
         let clock = ContinuousClock()
         let start = clock.now
         let size = CGSize(width: width, height: height)
