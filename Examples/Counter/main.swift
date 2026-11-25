@@ -152,10 +152,10 @@ func printFrameCosts(_ costs: [Double]) {
 }
 
 // Top-level code runs on the main actor.
-// `--metal` presents pictures on the GPU through `SkiaMetalRenderer`; the default is the CPU path.
+// Pictures are presented on the GPU through `SkiaMetalRenderer` by default; `--cpu` selects the CPU path.
 let host = MacHost(
     config: WindowConfig(title: "Adiga Counter", width: 480, height: 320),
-    presentation: flagOption("--metal") ? .metal : .cpu
+    presentation: flagOption("--cpu") ? .cpu : .metal
 )
 let surface: TimedSurface
 let runtimeSurface: any RenderSurface
