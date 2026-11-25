@@ -1,0 +1,47 @@
+// SkiaD3DRenderer: GPU presentation of pictures with Skia's Direct3D 12 backend (Windows).
+//
+// The renderer owns a presenter from the CSkia shim: a D3D12 device and queue, a DXGI swap chain on the window, and an
+// offscreen target. `render` draws the picture into the target and presents it with one call. Draw commands are
+// executed by `SkiaBackend.execute(_:on:)`, the same code the raster and Metal paths use. Windows only; the file
+// compiles to nothing elsewhere.
+
+#if os(Windows)
+import AdigaFoundation
+import AdigaGraphics
+import CSkia
+
+/// Draws pictures on the GPU with Skia's Direct3D 12 backend and presents them to a window. Main thread only.
+public final class SkiaD3DRenderer: @unchecked Sendable {
+    /// The CSkia presenter. Owned by this object and destroyed in `deinit`.
+    private let presenter: OpaquePointer
+
+    /// Creates the presenter for `window` (an HWND) with an initial size in device pixels. Returns nil if Direct3D 12
+    /// or the Skia context cannot be created on this machine.
+    public init?(window: UnsafeMutableRawPointer, width: Int, height: Int) {
+        guard let presenter = adiga_d3d_presenter_create(window, Int32(width), Int32(height)) else {
+            return nil
+        }
+        self.presenter = presenter
+    }
+
+    deinit {
+        adiga_d3d_presenter_destroy(presenter)
+    }
+
+    /// Draws `picture` over a solid `background` at `width` x `height` device pixels and presents it. Returns false
+    /// when the frame could not be drawn or presented.
+    @discardableResult
+    public func render(_ picture: AdigaGraphics.Picture, background: Color, width: Int, height: Int) -> Bool {
+        guard width > 0, height > 0 else { return false }
+        guard let canvas = adiga_d3d_presenter_begin(presenter, Int32(width), Int32(height)) else {
+            return false
+        }
+        SkiaBackend.execute(.drawColor(background), on: canvas)
+        for command in picture.commands {
+            SkiaBackend.execute(command, on: canvas)
+        }
+        // `end` releases the canvas itself, so it is not destroyed here.
+        return adiga_d3d_presenter_end(presenter, canvas) == 0
+    }
+}
+#endif

@@ -158,15 +158,17 @@ func printFrameCosts(_ costs: [Double]) {
 }
 
 // Top-level code runs on the main actor.
-// On macOS the default presents pictures on the GPU through `SkiaMetalRenderer`; `--cpu` selects the CPU path.
+// Pictures are presented on the GPU by default (Metal on macOS, Direct3D 12 on Windows); `--cpu` selects the CPU path.
 #if os(macOS)
 let host = MacHost(
     config: WindowConfig(title: "Adiga Counter", width: 480, height: 320),
     presentation: flagOption("--cpu") ? .cpu : .metal
 )
 #else
-// Windows: CPU presentation only. `--cpu` is accepted there too, and Metal is a macOS option.
-let host = Win32Host(config: WindowConfig(title: "Adiga Counter", width: 480, height: 320))
+let host = Win32Host(
+    config: WindowConfig(title: "Adiga Counter", width: 480, height: 320),
+    presentation: flagOption("--cpu") ? .cpu : .d3d12
+)
 #endif
 
 #if os(macOS)

@@ -1,17 +1,18 @@
 // Win32 embedder (E16-S1, M1 subset): one window, mouse and resize input, DPI scaling, a DwmFlush-based vsync
-// source, and CPU presentation with StretchDIBits. Windows only. The module is empty on other platforms.
+// source, and presentation with Direct3D 12 (default) or CPU StretchDIBits. Windows only. The module is empty elsewhere.
 //
 // Threads:
 // - Main thread: runs `dispatchMain()`, so Swift's main actor, the app runtime and `DispatchQueue.main` work.
 // - UI thread: creates the window and runs the Win32 message loop. It only touches Sendable state.
 // - Vsync thread: waits on `DwmFlush` and hands callbacks to the main queue.
 //
-// Not yet: keyboard events, clipboard and cursors, live-resize throttling, and GPU presentation.
+// Not yet: keyboard events, clipboard and cursors, and live-resize throttling.
 
 #if os(Windows)
 import AdigaFoundation
 import AdigaPlatform
 import AdigaRenderer
+import AdigaSkia
 import Dispatch
 import Synchronization
 import WinSDK
@@ -326,7 +327,14 @@ private let windowProcedure: WNDPROC = { handle, message, wParam, lParam in
     return window.handleMessage(handle, message, wParam, lParam) ?? DefWindowProcW(handle, message, wParam, lParam)
 }
 
-/// The Win32 embedder: window, input, DPI, vsync and CPU presentation.
+/// How the Win32 host presents frames. `.d3d12` renders pictures on the GPU into a DXGI swap chain (`Win32D3DSurface`).
+/// `.cpu` rasterizes into the window with StretchDIBits (`Win32Surface`).
+public enum Win32Presentation: Sendable {
+    case d3d12
+    case cpu
+}
+
+/// The Win32 embedder: window, input, DPI, vsync and frame presentation.
 ///
 /// Create it on the main thread, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`, which
 /// runs the main queue and does not return. Closing the window ends the process.
@@ -342,8 +350,11 @@ public final class Win32Host: PlatformHost {
     private let vsyncSource: Win32Vsync
 
     /// Creates the window and shows it. Call before `runApp`.
-    /// - Parameter config: Title and client-area size in logical points.
-    public init(config: WindowConfig) {
+    /// - Parameters:
+    ///   - config: Title and client-area size in logical points.
+    ///   - presentation: `.d3d12` (default) renders on the GPU and fails with `fatalError` when Direct3D 12 is not
+    ///     available. `.cpu` presents CPU-rasterized frames.
+    public init(config: WindowConfig, presentation: Win32Presentation = .d3d12) {
         // Per-monitor DPI awareness v2, so the client area is in device pixels and the DPI is reported correctly.
         _ = SetProcessDpiAwarenessContext(UnsafeMutablePointer<DPI_AWARENESS_CONTEXT__>(bitPattern: -4))
 
@@ -363,12 +374,22 @@ public final class Win32Host: PlatformHost {
         let scale = window.scale
         let deviceWidth = Int((Double(config.width) * scale).rounded())
         let deviceHeight = Int((Double(config.height) * scale).rounded())
-        let windowSurface = Win32Surface(
-            descriptor: NativeSurfaceDescriptor(
-                kind: .win32Window, width: deviceWidth, height: deviceHeight, scale: scale),
-            window: handle)
-        window.setSurface(windowSurface)
-        surface = windowSurface
+        let descriptor = NativeSurfaceDescriptor(
+            kind: .win32Window, width: deviceWidth, height: deviceHeight, scale: scale)
+        switch presentation {
+        case .cpu:
+            let windowSurface = Win32Surface(descriptor: descriptor, window: handle)
+            window.setSurface(windowSurface)
+            surface = windowSurface
+        case .d3d12:
+            guard
+                let renderer = SkiaD3DRenderer(
+                    window: UnsafeMutableRawPointer(handle), width: deviceWidth, height: deviceHeight)
+            else {
+                fatalError("Win32Host: Direct3D 12 presentation is unavailable; run with --cpu")
+            }
+            surface = Win32D3DSurface(renderer: renderer, descriptor: descriptor)
+        }
 
         vsyncSource = Win32Vsync()
         vsync = vsyncSource

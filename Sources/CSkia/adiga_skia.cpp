@@ -2,6 +2,7 @@
 
 #if defined(ADIGA_SKIA_ENABLED)
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "include/core/SkBlurTypes.h"
@@ -33,6 +34,15 @@
 #include "include/gpu/ganesh/GrContextOptions.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
+#if defined(_WIN32)
+// Direct3D 12 comes from the Windows SDK. Skia's D3D headers include windows.h, so they follow it.
+#include <d3d12.h>
+#include <dxgi1_4.h>
+#include <wrl/client.h>
+#include "include/gpu/ganesh/d3d/GrD3DBackendContext.h"
+#include "include/gpu/ganesh/d3d/GrD3DBackendSurface.h"
+#include "include/gpu/ganesh/d3d/GrD3DDirectContext.h"
+#endif
 #if defined(__APPLE__)
 #include "include/gpu/ganesh/mtl/GrMtlBackendContext.h"
 #include "include/gpu/ganesh/mtl/GrMtlBackendSurface.h"
@@ -81,6 +91,7 @@ struct adiga_skia_canvas {
     sk_sp<SkSurface> surface;  // premultiplied N32 raster surface, or a BGRA Metal render target
     SkCanvas* canvas;          // owned by surface
     GrDirectContext* direct;   // not owned; set only for a Metal canvas, and only valid while its context lives
+    bool opaque;               // every input pixel had alpha 255, so premultiplied and straight pixels are identical
 };
 
 namespace {
@@ -295,12 +306,24 @@ adiga_skia_canvas* adiga_skia_canvas_create(uint8_t* rgba, int width, int height
     if (!surface) {
         return nullptr;
     }
-    // Load the caller's straight-alpha pixels into the premultiplied surface.
-    SkPixmap source(SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType),
+    // Fully opaque input (the usual case: an opaque window background) has no straight/premultiplied difference,
+    // so both the load and the readback can skip the per-pixel alpha conversion, which dominated the frame cost.
+    size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+    bool opaque = true;
+    for (size_t i = 0; i < pixelCount; ++i) {
+        if (rgba[i * 4 + 3] != 255) {
+            opaque = false;
+            break;
+        }
+    }
+    // Load the caller's pixels into the premultiplied surface.
+    SkPixmap source(SkImageInfo::Make(width, height, kRGBA_8888_SkColorType,
+                                      opaque ? kPremul_SkAlphaType : kUnpremul_SkAlphaType),
                     rgba, static_cast<size_t>(width) * 4);
     surface->writePixels(source, 0, 0);
 
-    adiga_skia_canvas* canvas = new adiga_skia_canvas{rgba, width, height, surface, surface->getCanvas(), nullptr};
+    adiga_skia_canvas* canvas =
+        new adiga_skia_canvas{rgba, width, height, surface, surface->getCanvas(), nullptr, opaque};
     return canvas;
 }
 
@@ -316,7 +339,8 @@ int adiga_skia_canvas_flush(adiga_skia_canvas* c) {
         c->direct->flushAndSubmit();
         return 0;
     }
-    SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType),
+    SkPixmap destination(SkImageInfo::Make(c->width, c->height, kRGBA_8888_SkColorType,
+                                           c->opaque ? kPremul_SkAlphaType : kUnpremul_SkAlphaType),
                          c->pixels, static_cast<size_t>(c->width) * 4);
     return c->surface->readPixels(destination, 0, 0) ? 0 : -1;
 }
@@ -364,7 +388,7 @@ adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* cont
     if (!surface) {
         return nullptr;
     }
-    return new adiga_skia_canvas{nullptr, width, height, surface, surface->getCanvas(), context->ctx.get()};
+    return new adiga_skia_canvas{nullptr, width, height, surface, surface->getCanvas(), context->ctx.get(), false};
 }
 #else  // Metal exists only on Apple; other enabled platforms get stubs that fail.
 adiga_skia_metal_context* adiga_skia_metal_context_create(const void* device, const void* queue) {
@@ -553,6 +577,250 @@ int adiga_skia_draw_image(adiga_skia_canvas* c, const uint8_t* rgba, size_t byte
 }
 
 }  // extern "C"
+
+#if defined(_WIN32)
+// Direct3D 12 presentation (Windows). Skia draws into an offscreen render target that this file owns. Each frame the
+// target is copied into the swap chain's back buffer and presented. The queue orders Skia's submissions before the
+// copy, and a fence keeps the copy's command allocator from being reused while the GPU still reads it.
+namespace {
+
+// Skia needs a reference for each resource and an opaque allocation token. Plain committed resources are enough.
+class AdigaD3DAlloc : public GrD3DAlloc {};
+
+class AdigaD3DAllocator : public GrD3DMemoryAllocator {
+public:
+    explicit AdigaD3DAllocator(ID3D12Device* device) : fDevice(device) {}
+
+    gr_cp<ID3D12Resource> createResource(D3D12_HEAP_TYPE heapType, const D3D12_RESOURCE_DESC* desc,
+                                         D3D12_RESOURCE_STATES initialState, sk_sp<GrD3DAlloc>* allocation,
+                                         const D3D12_CLEAR_VALUE* clearValue) override {
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = heapType;
+        ID3D12Resource* resource = nullptr;
+        if (FAILED(fDevice->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, desc, initialState, clearValue,
+                                                    IID_PPV_ARGS(&resource)))) {
+            return gr_cp<ID3D12Resource>();
+        }
+        if (allocation) {
+            *allocation = sk_sp<GrD3DAlloc>(new AdigaD3DAlloc());
+        }
+        return gr_cp<ID3D12Resource>(resource);  // adopts the reference CreateCommittedResource returned
+    }
+
+    gr_cp<ID3D12Resource> createAliasingResource(sk_sp<GrD3DAlloc>&, uint64_t, const D3D12_RESOURCE_DESC*,
+                                                 D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE*) override {
+        return gr_cp<ID3D12Resource>();
+    }
+
+private:
+    ID3D12Device* fDevice;  // the presenter's context holds the device, so it outlives this allocator
+};
+
+constexpr DXGI_FORMAT kD3DFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+constexpr UINT kD3DBufferCount = 2;
+
+}  // namespace
+
+struct adiga_d3d_presenter {
+    Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+    Microsoft::WRL::ComPtr<ID3D12Device> device;
+    Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+    Microsoft::WRL::ComPtr<IDXGISwapChain3> swapChain;
+    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
+    Microsoft::WRL::ComPtr<ID3D12Fence> fence;
+    HANDLE fenceEvent = nullptr;
+    UINT64 fenceValue = 0;
+    Microsoft::WRL::ComPtr<ID3D12Resource> offscreen;
+    int32_t width = 0;
+    int32_t height = 0;
+    // Declared last so it is destroyed first, while the COM objects above are still alive.
+    sk_sp<GrDirectContext> direct;
+
+    ~adiga_d3d_presenter() {
+        if (fenceEvent != nullptr) {
+            CloseHandle(fenceEvent);
+        }
+    }
+};
+
+namespace {
+
+// Blocks until the last submitted frame has finished on the GPU.
+void waitForGpu(adiga_d3d_presenter* p) {
+    if (p->fence->GetCompletedValue() < p->fenceValue) {
+        p->fence->SetEventOnCompletion(p->fenceValue, p->fenceEvent);
+        WaitForSingleObject(p->fenceEvent, INFINITE);
+    }
+}
+
+bool createOffscreen(adiga_d3d_presenter* p, int32_t width, int32_t height) {
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width = static_cast<UINT64>(width);
+    desc.Height = static_cast<UINT>(height);
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.Format = kD3DFormat;
+    desc.SampleDesc.Count = 1;
+    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    return SUCCEEDED(p->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                                        D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
+                                                        IID_PPV_ARGS(&p->offscreen)));
+}
+
+void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
+                D3D12_RESOURCE_STATES after) {
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = resource;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = before;
+    barrier.Transition.StateAfter = after;
+    list->ResourceBarrier(1, &barrier);
+}
+
+// Resizes the offscreen target and the swap chain when the surface size changes.
+bool resize(adiga_d3d_presenter* p, int32_t width, int32_t height) {
+    if (width == p->width && height == p->height && p->offscreen) {
+        return true;
+    }
+    waitForGpu(p);
+    p->offscreen.Reset();
+    if (!createOffscreen(p, width, height)) {
+        return false;
+    }
+    if (FAILED(p->swapChain->ResizeBuffers(0, static_cast<UINT>(width), static_cast<UINT>(height),
+                                           DXGI_FORMAT_UNKNOWN, 0))) {
+        return false;
+    }
+    p->width = width;
+    p->height = height;
+    return true;
+}
+
+}  // namespace
+
+extern "C" {
+
+adiga_d3d_presenter* adiga_d3d_presenter_create(void* hwnd, int32_t width, int32_t height) {
+    if (hwnd == nullptr || width <= 0 || height <= 0) {
+        return nullptr;
+    }
+    std::unique_ptr<adiga_d3d_presenter> p(new adiga_d3d_presenter());
+    Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return nullptr;
+    if (FAILED(factory->EnumAdapters1(0, &p->adapter))) return nullptr;
+    if (FAILED(D3D12CreateDevice(p->adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&p->device)))) {
+        return nullptr;
+    }
+    D3D12_COMMAND_QUEUE_DESC queueDesc{};
+    queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    if (FAILED(p->device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&p->queue)))) return nullptr;
+
+    DXGI_SWAP_CHAIN_DESC1 swapDesc{};
+    swapDesc.Width = static_cast<UINT>(width);
+    swapDesc.Height = static_cast<UINT>(height);
+    swapDesc.Format = kD3DFormat;
+    swapDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    swapDesc.BufferCount = kD3DBufferCount;
+    swapDesc.SampleDesc.Count = 1;
+    swapDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    Microsoft::WRL::ComPtr<IDXGISwapChain1> swap1;
+    HWND window = static_cast<HWND>(hwnd);
+    if (FAILED(factory->CreateSwapChainForHwnd(p->queue.Get(), window, &swapDesc, nullptr, nullptr, &swap1))) {
+        return nullptr;
+    }
+    factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+    if (FAILED(swap1.As(&p->swapChain))) return nullptr;
+
+    if (FAILED(p->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&p->allocator)))) {
+        return nullptr;
+    }
+    if (FAILED(p->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, p->allocator.Get(), nullptr,
+                                            IID_PPV_ARGS(&p->list)))) {
+        return nullptr;
+    }
+    p->list->Close();  // created open; each frame resets it before recording
+    if (FAILED(p->device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&p->fence)))) return nullptr;
+    p->fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (p->fenceEvent == nullptr) return nullptr;
+    if (!createOffscreen(p.get(), width, height)) return nullptr;
+    p->width = width;
+    p->height = height;
+
+    // The Skia context shares the presenter's device and queue. The assignments copy each reference, so the
+    // temporaries release their own references when they go out of scope.
+    GrD3DBackendContext backend;
+    backend.fAdapter = gr_cp<IDXGIAdapter1>(p->adapter.Get());
+    backend.fDevice = gr_cp<ID3D12Device>(p->device.Get());
+    backend.fQueue = gr_cp<ID3D12CommandQueue>(p->queue.Get());
+    backend.fMemoryAllocator = sk_sp<GrD3DMemoryAllocator>(new AdigaD3DAllocator(p->device.Get()));
+    p->direct = GrDirectContexts::MakeD3D(backend);
+    if (!p->direct) return nullptr;
+    return p.release();
+}
+
+void adiga_d3d_presenter_destroy(adiga_d3d_presenter* p) {
+    if (p == nullptr) return;
+    // Make sure no submitted work still uses the objects, then release them (the context goes first).
+    waitForGpu(p);
+    delete p;
+}
+
+adiga_skia_canvas* adiga_d3d_presenter_begin(adiga_d3d_presenter* p, int32_t width, int32_t height) {
+    if (p == nullptr || width <= 0 || height <= 0 || !resize(p, width, height)) {
+        return nullptr;
+    }
+    // The info adopts one reference. Skia's render target takes its own copy, so release this one after wrapping.
+    p->offscreen->AddRef();
+    GrD3DTextureResourceInfo info(p->offscreen.Get(), nullptr, D3D12_RESOURCE_STATE_RENDER_TARGET, kD3DFormat, 1, 1,
+                                  DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN);
+    GrBackendRenderTarget target = GrBackendRenderTargets::MakeD3D(width, height, info);
+    sk_sp<SkSurface> surface = SkSurfaces::WrapBackendRenderTarget(
+        p->direct.get(), target, kTopLeft_GrSurfaceOrigin, kRGBA_8888_SkColorType, nullptr, nullptr);
+    if (!surface) {
+        return nullptr;
+    }
+    return new adiga_skia_canvas{nullptr, width, height, surface, surface->getCanvas(), p->direct.get(), false};
+}
+
+int adiga_d3d_presenter_end(adiga_d3d_presenter* p, adiga_skia_canvas* canvas) {
+    if (p == nullptr || canvas == nullptr) {
+        adiga_skia_canvas_destroy(canvas);
+        return -1;
+    }
+    // Submit Skia's work to the queue, then release the canvas and its render target wrapper.
+    p->direct->flushAndSubmit();
+    adiga_skia_canvas_destroy(canvas);
+
+    // The previous frame must finish before the allocator and list are reused.
+    waitForGpu(p);
+    Microsoft::WRL::ComPtr<ID3D12Resource> back;
+    if (FAILED(p->swapChain->GetBuffer(p->swapChain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)))) {
+        return -1;
+    }
+    if (FAILED(p->allocator->Reset()) || FAILED(p->list->Reset(p->allocator.Get(), nullptr))) {
+        return -1;
+    }
+    transition(p->list.Get(), p->offscreen.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    transition(p->list.Get(), back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+    p->list->CopyResource(back.Get(), p->offscreen.Get());
+    transition(p->list.Get(), p->offscreen.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    transition(p->list.Get(), back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+    if (FAILED(p->list->Close())) return -1;
+
+    ID3D12CommandList* lists[] = {p->list.Get()};
+    p->queue->ExecuteCommandLists(1, lists);
+    p->swapChain->Present(0, 0);
+    p->queue->Signal(p->fence.Get(), ++p->fenceValue);
+    return 0;
+}
+
+}  // extern "C"
+#endif  // defined(_WIN32)
 
 #else  // !defined(ADIGA_SKIA_ENABLED)
 
