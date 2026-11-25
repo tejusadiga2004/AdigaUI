@@ -17,6 +17,12 @@ public enum PointerPhase: Hashable, Sendable {
     case up
     case move
     case scroll
+    /// A trackpad pinch step. The change in scale is in `PointerEvent.magnification`.
+    case magnify
+    /// The pointer moved with no button down. Used for hover.
+    case hover
+    /// The pointer left the window. Ends every hover.
+    case exit
 }
 
 public struct PointerEvent: Hashable, Sendable {
@@ -26,11 +32,14 @@ public struct PointerEvent: Hashable, Sendable {
     public var position: Offset
     /// Scroll delta in logical pixels; zero for non-scroll phases.
     public var scrollDelta: Offset
+    /// Change in scale for a `.magnify` phase, as a fraction: 0.1 means the content grew by 10 percent. Zero otherwise.
+    public var magnification: Double
 
-    public init(phase: PointerPhase, position: Offset, scrollDelta: Offset = .zero) {
+    public init(phase: PointerPhase, position: Offset, scrollDelta: Offset = .zero, magnification: Double = 0) {
         self.phase = phase
         self.position = position
         self.scrollDelta = scrollDelta
+        self.magnification = magnification
     }
 }
 

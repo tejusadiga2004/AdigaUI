@@ -91,6 +91,20 @@ final class MacView: NSView {
         emitPointer(.move, event)
     }
 
+    /// Pointer movement with no button down, for hover. Needs `acceptsMouseMovedEvents` on the window (set below).
+    override func mouseMoved(with event: NSEvent) {
+        emitPointer(.hover, event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        inputContinuation?.yield(.pointer(PointerEvent(phase: .exit, position: Offset(dx: 0, dy: 0))))
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
+    }
+
     /// Points per wheel line. Trackpads report points already; a classic wheel reports lines. The factor is an
     /// assumption (AppKit does not define it) and should be tuned by hand.
     static let pointsPerWheelLine = 10.0
@@ -144,10 +158,18 @@ final class MacView: NSView {
     }
 
     /// Converts the event location to logical points, origin at the top left.
-    private func emitPointer(_ phase: PointerPhase, _ event: NSEvent, delta: Offset = .zero) {
+    private func emitPointer(
+        _ phase: PointerPhase, _ event: NSEvent, delta: Offset = .zero, magnification: Double = 0
+    ) {
         let point = convert(event.locationInWindow, from: nil)
         let position = Offset(dx: point.x, dy: point.y)
-        inputContinuation?.yield(.pointer(PointerEvent(phase: phase, position: position, scrollDelta: delta)))
+        inputContinuation?.yield(
+            .pointer(PointerEvent(phase: phase, position: position, scrollDelta: delta, magnification: magnification)))
+    }
+
+    /// Trackpad pinch. `magnification` is the change in scale for this step, so it is reported as is.
+    override func magnify(with event: NSEvent) {
+        emitPointer(.magnify, event, magnification: event.magnification)
     }
 
     /// Sends a key press or release. Named keys use the table in `MacKeyMapping`. Other keys use the characters

@@ -23,6 +23,15 @@ public struct Listener: SingleChildRenderObjectWidget {
     public var onVerticalDragEnd: (@MainActor () -> Void)?
     /// Called once when a long press that started here wins: the pointer stays down, still, for about half a second.
     public var onLongPress: (@MainActor () -> Void)?
+    /// Called once when two taps close together land here. While it is set, a single tap waits about 300 ms before
+    /// `onTap` fires.
+    public var onDoubleTap: (@MainActor () -> Void)?
+    /// Called for each trackpad pinch step here, with the change in scale as a fraction.
+    public var onMagnify: (@MainActor (Double) -> Void)?
+    /// Called when the pointer moves onto this widget with no button down.
+    public var onHoverEnter: (@MainActor () -> Void)?
+    /// Called when the pointer moves off this widget, or leaves the window.
+    public var onHoverExit: (@MainActor () -> Void)?
     /// The child, or nil for an empty hit area.
     public var child: (any Widget)?
 
@@ -35,8 +44,14 @@ public struct Listener: SingleChildRenderObjectWidget {
         onVerticalDragUpdate: (@MainActor (Double) -> Void)? = nil,
         onVerticalDragEnd: (@MainActor () -> Void)? = nil,
         onLongPress: (@MainActor () -> Void)? = nil,
+        onDoubleTap: (@MainActor () -> Void)? = nil,
+        onMagnify: (@MainActor (Double) -> Void)? = nil,
+        onHoverEnter: (@MainActor () -> Void)? = nil,
+        onHoverExit: (@MainActor () -> Void)? = nil,
         child: (any Widget)? = nil
     ) {
+        self.onHoverEnter = onHoverEnter
+        self.onHoverExit = onHoverExit
         self.key = key
         self.onPointerDown = onPointerDown
         self.onScroll = onScroll
@@ -44,6 +59,8 @@ public struct Listener: SingleChildRenderObjectWidget {
         self.onVerticalDragUpdate = onVerticalDragUpdate
         self.onVerticalDragEnd = onVerticalDragEnd
         self.onLongPress = onLongPress
+        self.onDoubleTap = onDoubleTap
+        self.onMagnify = onMagnify
         self.child = child
     }
 
@@ -55,7 +72,11 @@ public struct Listener: SingleChildRenderObjectWidget {
             onTap: onTap,
             onVerticalDragUpdate: onVerticalDragUpdate,
             onVerticalDragEnd: onVerticalDragEnd,
-            onLongPress: onLongPress)
+            onLongPress: onLongPress,
+            onDoubleTap: onDoubleTap,
+            onMagnify: onMagnify,
+            onHoverEnter: onHoverEnter,
+            onHoverExit: onHoverExit)
     }
 
     /// Replaces the handlers on an existing `RenderPointerListener`.
@@ -67,5 +88,9 @@ public struct Listener: SingleChildRenderObjectWidget {
         listener.onVerticalDragUpdate = onVerticalDragUpdate
         listener.onVerticalDragEnd = onVerticalDragEnd
         listener.onLongPress = onLongPress
+        listener.onDoubleTap = onDoubleTap
+        listener.onMagnify = onMagnify
+        listener.onHoverEnter = onHoverEnter
+        listener.onHoverExit = onHoverExit
     }
 }

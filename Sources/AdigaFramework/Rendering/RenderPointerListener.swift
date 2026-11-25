@@ -32,11 +32,30 @@ public final class RenderPointerListener: RenderProxyBox {
     /// `AppRuntime` does.
     public var onLongPress: (@MainActor () -> Void)?
 
+    /// Called once when two taps close together land on this box. While it is set, a single tap waits for the
+    /// double-tap window before `onTap` fires.
+    public var onDoubleTap: (@MainActor () -> Void)?
+
+    /// Called for each trackpad pinch step that hits this box, with the change in scale as a fraction (0.1 is ten
+    /// percent larger). Mouse input never reports pinches.
+    public var onMagnify: (@MainActor (Double) -> Void)?
+
+    /// Called when the pointer moves onto this box with no button down. `AppRuntime` tracks which boxes are hovered.
+    public var onHoverEnter: (@MainActor () -> Void)?
+
+    /// Called when the pointer moves off this box, or leaves the window.
+    public var onHoverExit: (@MainActor () -> Void)?
+
+    /// Whether this box wants hover events at all. `AppRuntime` only tracks hover for these.
+    public var hasHoverHandlers: Bool { onHoverEnter != nil || onHoverExit != nil }
+
     /// The arena for the current pointer, from its down until its up.
     private var arena: GestureArena?
     private var tapRecognizer: TapRecognizer?
     private var dragRecognizer: VerticalDragRecognizer?
     private var longPressRecognizer: LongPressRecognizer?
+    /// Shared by every press on this box, so it can pair two taps.
+    private var doubleTapDetector: DoubleTapDetector?
 
     /// Creates a listener with an optional child.
     public init(
@@ -46,14 +65,22 @@ public final class RenderPointerListener: RenderProxyBox {
         onVerticalDragUpdate: (@MainActor (Double) -> Void)? = nil,
         onVerticalDragEnd: (@MainActor () -> Void)? = nil,
         onLongPress: (@MainActor () -> Void)? = nil,
+        onDoubleTap: (@MainActor () -> Void)? = nil,
+        onMagnify: (@MainActor (Double) -> Void)? = nil,
+        onHoverEnter: (@MainActor () -> Void)? = nil,
+        onHoverExit: (@MainActor () -> Void)? = nil,
         child: RenderBox? = nil
     ) {
+        self.onMagnify = onMagnify
+        self.onHoverEnter = onHoverEnter
+        self.onHoverExit = onHoverExit
         self.onPointerDown = onPointerDown
         self.onScroll = onScroll
         self.onTap = onTap
         self.onVerticalDragUpdate = onVerticalDragUpdate
         self.onVerticalDragEnd = onVerticalDragEnd
         self.onLongPress = onLongPress
+        self.onDoubleTap = onDoubleTap
         super.init()
         self.child = child
     }
@@ -68,6 +95,18 @@ public final class RenderPointerListener: RenderProxyBox {
         return true
     }
 
+    /// Called by `AppRuntime` when the pointer moves onto this box.
+    @MainActor
+    public func enterHover() {
+        onHoverEnter?()
+    }
+
+    /// Called by `AppRuntime` when the pointer moves off this box, or leaves the window.
+    @MainActor
+    public func exitHover() {
+        onHoverExit?()
+    }
+
     /// Handles one pointer event. A down starts a new arena and runs `onPointerDown`. Moves feed the recognisers.
     /// An up resolves the arena. A scroll runs `onScroll`.
     ///
@@ -78,7 +117,12 @@ public final class RenderPointerListener: RenderProxyBox {
         case .down:
             onPointerDown?()
             let newArena = GestureArena()
-            let tap = TapRecognizer(onTap: onTap)
+            let detector = doubleTapDetector ?? DoubleTapDetector(schedule: owner?.scheduleGestureWork)
+            doubleTapDetector = detector
+            detector.onTap = onTap
+            detector.onDoubleTap = onDoubleTap
+            let position = event.position
+            let tap = TapRecognizer(onTap: { detector.tapRecognised(at: position) })
             let drag = VerticalDragRecognizer(onUpdate: onVerticalDragUpdate, onEnd: onVerticalDragEnd)
             arena = newArena
             tapRecognizer = tap
@@ -107,6 +151,11 @@ public final class RenderPointerListener: RenderProxyBox {
             longPressRecognizer = nil
         case .scroll:
             onScroll?(event.scrollDelta)
+        case .magnify:
+            onMagnify?(event.magnification)
+        case .hover, .exit:
+            // Hover is tracked by `AppRuntime`, which calls `enterHover()` and `exitHover()`.
+            break
         }
     }
 }
