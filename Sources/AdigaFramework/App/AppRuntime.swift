@@ -133,6 +133,13 @@ public final class AppRuntime {
             self?.drawFrame()
         }
         // A render change outside a frame requests one. Inside a frame, the frame draws it.
+        // Timed gestures run their timers on the same run loop as frames.
+        pipelineOwner.scheduleGestureWork = { delay, work in
+            let box = MainWork(work)
+            runLoop.postAfter(delay) {
+                MainActor.assumeIsolated { box.run() }
+            }
+        }
         pipelineOwner.onNeedsFrame = { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, !self.inFrame else { return }

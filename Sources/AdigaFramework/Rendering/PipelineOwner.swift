@@ -18,6 +18,10 @@ public final class PipelineOwner {
     /// The embedder decides whether that needs a frame. `AppRuntime` sets it.
     public var onNeedsFrame: (() -> Void)?
 
+    /// Runs `work` on the UI thread after `delay`. Timed gestures (long press) use it. `AppRuntime` sets it. Nil in a
+    /// tree without a runtime, where timed gestures cannot fire.
+    public var scheduleGestureWork: (@MainActor (Duration, @escaping @MainActor () -> Void) -> Void)?
+
     /// Creates an owner with no root.
     public init() {}
 

@@ -28,10 +28,15 @@ public final class RenderPointerListener: RenderProxyBox {
     /// Called once when a vertical drag that started on this box ends.
     public var onVerticalDragEnd: (@MainActor () -> Void)?
 
+    /// Called once when a long press that started on this box wins. Needs the owner's timer to be set, which
+    /// `AppRuntime` does.
+    public var onLongPress: (@MainActor () -> Void)?
+
     /// The arena for the current pointer, from its down until its up.
     private var arena: GestureArena?
     private var tapRecognizer: TapRecognizer?
     private var dragRecognizer: VerticalDragRecognizer?
+    private var longPressRecognizer: LongPressRecognizer?
 
     /// Creates a listener with an optional child.
     public init(
@@ -40,6 +45,7 @@ public final class RenderPointerListener: RenderProxyBox {
         onTap: (@MainActor () -> Void)? = nil,
         onVerticalDragUpdate: (@MainActor (Double) -> Void)? = nil,
         onVerticalDragEnd: (@MainActor () -> Void)? = nil,
+        onLongPress: (@MainActor () -> Void)? = nil,
         child: RenderBox? = nil
     ) {
         self.onPointerDown = onPointerDown
@@ -47,6 +53,7 @@ public final class RenderPointerListener: RenderProxyBox {
         self.onTap = onTap
         self.onVerticalDragUpdate = onVerticalDragUpdate
         self.onVerticalDragEnd = onVerticalDragEnd
+        self.onLongPress = onLongPress
         super.init()
         self.child = child
     }
@@ -78,17 +85,26 @@ public final class RenderPointerListener: RenderProxyBox {
             dragRecognizer = drag
             tap.pointerDown(at: event.position, in: newArena)
             drag.pointerDown(at: event.position, in: newArena)
+            if onLongPress != nil {
+                let longPress = LongPressRecognizer(
+                    schedule: owner?.scheduleGestureWork, onLongPress: onLongPress)
+                longPressRecognizer = longPress
+                longPress.pointerDown(at: event.position, in: newArena)
+            }
         case .move:
             tapRecognizer?.pointerMove(to: event.position)
             dragRecognizer?.pointerMove(to: event.position)
+            longPressRecognizer?.pointerMove(to: event.position)
         case .up:
             // The tap decides first: while it is still pending, it wins on a still pointer.
             tapRecognizer?.pointerUp()
             dragRecognizer?.pointerUp()
+            longPressRecognizer?.pointerUp()
             arena?.sweep()
             arena = nil
             tapRecognizer = nil
             dragRecognizer = nil
+            longPressRecognizer = nil
         case .scroll:
             onScroll?(event.scrollDelta)
         }
