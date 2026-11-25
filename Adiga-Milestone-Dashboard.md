@@ -55,12 +55,12 @@ Source: [Adiga-Implementation-Plan.md](Adiga-Implementation-Plan.md), E14. Statu
 
 | ID | Task | Hrs | Status |
 |---|---|---|---|
-| E14-S1-T1 | SliverConstraints and SliverGeometry | 4 | Not started |
-| E14-S1-T2 | RenderViewport | 4 | Not started |
-| E14-S1-T3 | RenderSliverList | 4 | Not started |
-| E14-S1-T4 | RenderSliverGrid | 4 | Not started |
-| E14-S1-T5 | RenderSliverPadding and ToBoxAdapter | 3 | Not started |
-| E14-S2-T1 | ScrollPosition and ScrollController | 4 | Not started |
+| E14-S1-T1 | SliverConstraints and SliverGeometry | 4 | Written (vertical subset); `swift test` passes (336 tests, 7 new) |
+| E14-S1-T2 | RenderViewport (vertical), with the RenderSliver base | 4 | Written (`RenderSliver`, `RenderViewport`, 6 tests in `RenderViewportTests`); `swift test` passes (342 tests in total) |
+| E14-S1-T3 | RenderSliverList (eager children; culls painting and hit tests to the visible range) | 4 | Written (4 tests in `RenderSliverListTests`); `swift test` passes (346 tests in total) |
+| E14-S1-T4 | RenderSliverGrid (fixed column count and row height, no spacing) | 4 | Written (4 tests in `RenderSliverGridTests`); `swift test` passes (350 tests in total) |
+| E14-S1-T5 | RenderSliverPadding and ToBoxAdapter (vertical) | 3 | Written (`RenderSliverToBoxAdapter`, `RenderSliverPadding`, 6 tests in `RenderSliverPaddingTests`); `swift test` passes (356 tests in total) |
+| E14-S2-T1 | ScrollPosition and ScrollController (no clamping; that is S2-T2) | 4 | Written (5 tests in `ScrollControllerTests`); `swift test` passes (361 tests in total) |
 | E14-S2-T2 | ScrollPhysics (clamping only) | 2 | Not started |
 | E14-S2-T3 | Wheel and trackpad input | 3 | Not started |
 | E14-S2-T4 | Drag scrolling (needs E13 gesture arena) | 3 | Not started |
