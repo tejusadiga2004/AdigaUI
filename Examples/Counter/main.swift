@@ -168,6 +168,16 @@ let host = MacHost(
 // Windows: CPU presentation only. `--cpu` is accepted there too, and Metal is a macOS option.
 let host = Win32Host(config: WindowConfig(title: "Adiga Counter", width: 480, height: 320))
 #endif
+
+#if os(macOS)
+// `--cursor-demo` shows an I-beam over the left half and a pointing hand over the right half, to check cursor regions.
+if flagOption("--cursor-demo") {
+    host.setCursorRegions([
+        CursorRegion(rect: Rect(left: 0, top: 80, right: 240, bottom: 320), shape: .iBeam),
+        CursorRegion(rect: Rect(left: 240, top: 80, right: 480, bottom: 320), shape: .pointingHand),
+    ])
+}
+#endif
 let surface: TimedSurface
 let runtimeSurface: any RenderSurface
 if let pictureSurface = host.surface as? any PictureSurface {

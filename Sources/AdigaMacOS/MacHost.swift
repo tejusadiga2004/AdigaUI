@@ -61,6 +61,18 @@ final class MacRunLoop: AdigaFoundation.RunLoop, Sendable {
 final class MacView: NSView {
     var inputContinuation: AsyncStream<PlatformEvent>.Continuation?
     var onFrame: ((Duration) -> Void)?
+    /// Regions with their own cursor, set through `MacHost.setCursorRegions`.
+    var cursorRegions: [CursorRegion] = []
+
+    /// Declares one cursor rectangle per region, so AppKit keeps each shape while the pointer is inside it.
+    override func resetCursorRects() {
+        for region in cursorRegions {
+            let rect = NSRect(
+                x: region.rect.left, y: region.rect.top,
+                width: region.rect.right - region.rect.left, height: region.rect.bottom - region.rect.top)
+            addCursorRect(rect, cursor: MacHost.nsCursor(for: region.shape))
+        }
+    }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -232,8 +244,8 @@ public enum MacPresentation: Sendable {
 /// The macOS embedder: one window, one content view, the display-link vsync, and mouse and resize input.
 ///
 /// Create it on the main actor, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`.
-/// Keyboard input is mapped (E11-S1-T6). Not yet: menu bar and lifecycle (E11-S1-T10), clipboard and cursors
-/// (E11-S1-T8), and live-resize throttling (E11-S1-T9).
+/// Keyboard input is mapped (E11-S1-T6), and the clipboard and cursor shapes are exposed (E11-S1-T8). Not yet: menu
+/// bar and lifecycle (E11-S1-T10) and live-resize throttling (E11-S1-T9).
 @MainActor
 public final class MacHost: PlatformHost {
     /// The window that shows the app.
@@ -244,6 +256,8 @@ public final class MacHost: PlatformHost {
     public let inputEvents: AsyncStream<PlatformEvent>
     public let runLoop: any AdigaFoundation.RunLoop
     public let vsync: any VsyncSource
+    /// The system text clipboard. It is not on `PlatformHost` yet; see `Clipboard`.
+    public let clipboard: any Clipboard
 
     private let view: MacView
     private let appDelegate: MacAppDelegate
@@ -329,6 +343,7 @@ public final class MacHost: PlatformHost {
 
         let (stream, continuation) = AsyncStream<PlatformEvent>.makeStream()
         inputEvents = stream
+        clipboard = MacClipboard()
         view.inputContinuation = continuation
         view.observeSystemChanges()
 
@@ -360,6 +375,32 @@ public final class MacHost: PlatformHost {
     static func currentSystemInfo(scale: Double) -> SystemInfo {
         let isDark = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return SystemInfo(devicePixelRatio: scale, isDarkMode: isDark, locale: Locale.current.identifier)
+    }
+
+    /// Shows `shape` as the cursor. It stays until another shape is set or AppKit resets it, for example when the
+    /// pointer moves over a cursor rectangle. Main thread only.
+    public func setCursor(_ shape: CursorShape) {
+        Self.nsCursor(for: shape).set()
+    }
+
+    /// Replaces the cursor regions. AppKit keeps each shape while the pointer is inside its region, so this holds
+    /// across pointer movement, unlike `setCursor`. Regions are in logical points, origin at the top left.
+    public func setCursorRegions(_ regions: [CursorRegion]) {
+        view.cursorRegions = regions
+        window.invalidateCursorRects(for: view)
+    }
+
+    /// The system cursor for each shape.
+    static func nsCursor(for shape: CursorShape) -> NSCursor {
+        switch shape {
+        case .arrow: return .arrow
+        case .pointingHand: return .pointingHand
+        case .iBeam: return .iBeam
+        case .crosshair: return .crosshair
+        case .resizeHorizontal: return .resizeLeftRight
+        case .resizeVertical: return .resizeUpDown
+        case .notAllowed: return .operationNotAllowed
+        }
     }
 
     /// Runs the AppKit event loop until the app quits. Never returns normally.

@@ -65,7 +65,7 @@ swift build -c release --product Counter  # macOS: the M1 counter app
 .build/release/Counter --pump-frames 600  # frame-cost report
 ```
 
-The Counter flags are documented in `Examples/Counter/main.swift`: `--cpu`, `--pump-frames N`, `--seconds S`,
+The Counter flags are documented in `Examples/Counter/main.swift`: `--cpu`, `--cursor-demo`, `--pump-frames N`, `--seconds S`,
 `--taps-per-second T`.
 
 ## Contributing
