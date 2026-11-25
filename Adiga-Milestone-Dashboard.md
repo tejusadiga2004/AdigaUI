@@ -41,7 +41,7 @@ Status is inferred from directory and symbol evidence only. No story-level track
 | E13 | Input, gestures & focus | M2 | E7, E11 | 3 | 53 | Pointer pipeline, gesture arena, focus and shortcuts (S1–S3) | Data unavailable | Partial (pointer `Listener` only; no gesture arena or focus) | `Widgets/Core/Listener.swift` (comment: gestures and focus are E13) |
 | E14 | Scrolling & lists | M2 | E7, E13 | 3 | 51 | Sliver core, scroll mechanics, lazy children and widgets (S1–S3) | Data unavailable | Not started | No sliver or scroll symbols found |
 | E15 | Navigation & overlays | M2 | E9, E13 | 1 | 18 | Overlay and navigation (S1) | Data unavailable | Not started | No navigator or overlay symbols found |
-| E16 | Windows embedder | M3 | E8, E10 | 1 | 32 | Win32 host (S1) | Data unavailable | Not started | No Windows host source |
+| E16 | Windows embedder | M3 | E8, E10 | 1 | 32 | Win32 host (S1) | Data unavailable | Partial: Win32 host, Direct3D 12 presentation and CPU presentation run on Windows (measured below). Input is mouse only; no keyboard, clipboard or cursors. Device loss and multi-monitor untested | `Sources/AdigaWin32` (`Win32Host`, `Win32D3DSurface`), `Sources/AdigaSkia/SkiaD3DRenderer.swift`, `Sources/CSkia/adiga_skia.cpp` (`adiga_d3d_presenter_*`) |
 | E17 | Linux embedder | M3 | E8, E10 | 2 | 48 | Wayland host, X11 fallback host (S1–S2) | Data unavailable | Not started | No Linux host source |
 | E18 | Accessibility | M3 | E6, E11, E16, E17 | 2 | 39 | Semantics core, platform bridges (S1–S2) | Data unavailable | Not started (semantics hook is an empty stub) | `Rendering/PipelineOwner.swift` (`flushSemantics() {}`) |
 | E19 | Tooling, CLI, inspector & testing utils | M2–M4 | E8 | 4 | 58 | Testing utilities (S1, M2), CLI (S2), inspector (S3), hot reload / restart (S4) | Data unavailable | Partial (testing utilities present in `AdigaTesting`; CLI, inspector, hot reload not started) | `Sources/AdigaTesting` |
@@ -59,3 +59,21 @@ Status is inferred from directory and symbol evidence only. No story-level track
 
 - Hours are the plan's estimates, excluding contingency of 25–30%. They are assumptions, not validated with a team.
 - Plan wording: "Draft only. Review required by Legal, Compliance, or relevant Omnissa control owner."
+
+## Windows measurements (E16)
+
+Counter, Release build, `--pump-frames 300`, 480×320 window, Skia m160 Shared build on Windows 11 (windows-2022 toolchain, Swift 6.4.2). Frame cost is CPU time per frame in pump mode, not display cadence. GPU time comes from D3D12 timestamp queries.
+
+| Path | Frame cost (mean / p95 / worst) | GPU frame time (mean / p95) | Notes |
+|---|---|---|---|
+| Direct3D 12 (default) | 0.43 / 0.52 / 9.68 ms | 0.36 / 0.46 ms (298 samples) | Presents through a DXGI swap chain; the window resize was exercised |
+| CPU raster (`--cpu`) | 4.95 / 7.00 / 11.96 ms | n/a | StretchDIBits present; opaque background |
+
+Translucent CPU raster readback (480×320 frame with a translucent layer, 200 renders, `SkiaBackend.render`):
+
+| Readback | Translucent frame | Opaque frame |
+|---|---|---|
+| Skia straight-alpha conversion (before) | 10.87 ms | 0.57 ms |
+| Premultiplied readback plus C++ unpremultiply (commit `2dbb988`) | 5.43 ms | 0.59 ms |
+
+Not measured or not tested: DPI scaling (the display scale was not changed), multi-monitor (one display on the test machine), device loss (the rebuild path exists but has not run), keyboard and clipboard (not implemented).
