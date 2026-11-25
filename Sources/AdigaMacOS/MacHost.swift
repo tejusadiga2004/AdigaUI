@@ -81,6 +81,36 @@ final class MacView: NSView {
         emitPointer(.scroll, event, delta: Offset(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY))
     }
 
+    /// Key presses. Repeats arrive as further key downs; `KeyEvent` has no repeat flag. Not passed to `super`,
+    /// so the system does not beep.
+    override func keyDown(with event: NSEvent) {
+        emitKey(event, isDown: true)
+    }
+
+    override func keyUp(with event: NSEvent) {
+        emitKey(event, isDown: false)
+    }
+
+    /// Modifier keys report only the change, so the down or up state comes from the event's modifier flags.
+    override func flagsChanged(with event: NSEvent) {
+        guard MacKeyMapping.isModifier(keyCode: event.keyCode), let name = MacKeyMapping.name(forKeyCode: event.keyCode)
+        else { return }
+        let flag = Self.modifierFlag(named: name)
+        inputContinuation?.yield(.key(KeyEvent(key: name, isDown: event.modifierFlags.contains(flag))))
+    }
+
+    /// The modifier flag for a modifier key name from `MacKeyMapping`.
+    private static func modifierFlag(named name: String) -> NSEvent.ModifierFlags {
+        switch name {
+        case "Shift": return .shift
+        case "Control": return .control
+        case "Option": return .option
+        case "Command": return .command
+        case "CapsLock": return .capsLock
+        default: return .function
+        }
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         reportSize()
@@ -96,6 +126,16 @@ final class MacView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         let position = Offset(dx: point.x, dy: point.y)
         inputContinuation?.yield(.pointer(PointerEvent(phase: phase, position: position, scrollDelta: delta)))
+    }
+
+    /// Sends a key press or release. Named keys use the table in `MacKeyMapping`. Other keys use the characters
+    /// with the Shift, Option and Control modifiers ignored. Keys with no name are dropped.
+    private func emitKey(_ event: NSEvent, isDown: Bool) {
+        let name =
+            MacKeyMapping.name(forKeyCode: event.keyCode)
+            ?? event.charactersIgnoringModifiers.flatMap { $0.isEmpty ? nil : $0 }
+        guard let name else { return }
+        inputContinuation?.yield(.key(KeyEvent(key: name, isDown: isDown)))
     }
 
     /// Sends the size in device pixels with the backing scale.
@@ -168,7 +208,7 @@ public enum MacPresentation: Sendable {
 /// The macOS embedder: one window, one content view, the display-link vsync, and mouse and resize input.
 ///
 /// Create it on the main actor, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`.
-/// Not yet: menu bar and keyboard events (E11-S1-T6, T10), clipboard and cursors
+/// Keyboard input is mapped (E11-S1-T6). Not yet: menu bar and lifecycle (E11-S1-T10), clipboard and cursors
 /// (E11-S1-T8), and live-resize throttling (E11-S1-T9).
 @MainActor
 public final class MacHost: PlatformHost {

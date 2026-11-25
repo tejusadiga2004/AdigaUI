@@ -190,6 +190,13 @@ let package = Package(
             ],
             exclude: ["Goldens"]
         ),
+        .testTarget(
+            name: "AdigaMacOSTests",
+            dependencies: [
+                "AdigaMacOS",
+                .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
+            ]
+        ),
     ],
     swiftLanguageModes: [.v6],
     cxxLanguageStandard: .cxx17
