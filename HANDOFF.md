@@ -17,7 +17,7 @@ For the coding agent that continues on Linux and Windows. Read [README.md](READM
     `Tests/AdigaSoftwareTests/ShadowSoftwareTests.swift`.
   - Also new at the root: `README.md`, `AI-KNOWLEDGE.md`, `HANDOFF.md`.
   - Earlier commits already contain the Metal surface, the `PictureSurface` seam, `drawImage`, `Image` widget and the
-    Counter `--metal` flag. Check with `git log -- Sources/AdigaMacOS/MetalSurface.swift` if in doubt.
+    Counter `--metal` flag (now the default; `--cpu` opts out). Check with `git log -- Sources/AdigaMacOS/MetalSurface.swift` if in doubt.
 - **Test status on macOS:** `swift test` passed with 310 tests and no failures (developer run on macOS, after the
   uncommitted changes were made). Not yet run in CI.
 
@@ -50,7 +50,7 @@ For the coding agent that continues on Linux and Windows. Read [README.md](READM
 **Other open items:**
 - **M2 is not started:** E12 (text, largest, decision needed on a text stack), E13 (input and gestures, partly present),
   E14 (scrolling), E15 (navigation), E19 (testing utilities, partly present).
-- **Metal path has no automated tests**, because it needs a GPU device. Test it by running `Counter --metal`.
+- **Metal path has no automated tests**, because it needs a GPU device. Test it by running `Counter` (Metal is the default on macOS).
 - **Review gate:** the local review round 17 on the old branch stopped with blocking P2s (LR-100, LR-108, LR-117 to
   LR-121). The developer said to ignore the review gate for now. Do not run the review tooling unless asked.
 - **Licences:** the Skia archives and their bundled ICU and HarfBuzz licences are not reviewed. The legal line is

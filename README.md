@@ -60,11 +60,12 @@ git config core.hooksPath scripts/hooks   # swift-format pre-commit check
 swift build
 swift test
 swift build -c release --product Counter  # macOS: the M1 counter app
-.build/release/Counter --metal            # Metal presentation
+.build/release/Counter                     # Metal presentation (default on macOS)
+.build/release/Counter --cpu              # CPU presentation
 .build/release/Counter --pump-frames 600  # frame-cost report
 ```
 
-The Counter flags are documented in `Examples/Counter/main.swift`: `--metal`, `--pump-frames N`, `--seconds S`,
+The Counter flags are documented in `Examples/Counter/main.swift`: `--cpu`, `--pump-frames N`, `--seconds S`,
 `--taps-per-second T`.
 
 ## Contributing

@@ -146,6 +146,30 @@ final class MacView: NSView {
         inputContinuation?.yield(.resized(width: width, height: height, scale: scale))
     }
 
+    /// Reports appearance changes (light or dark) and locale changes as `.systemInfoChanged`.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        reportSystemInfo()
+    }
+
+    /// Starts reporting locale changes. Called once by `MacHost` after the input stream exists.
+    func observeSystemChanges() {
+        _ = NotificationCenter.default.addObserver(
+            forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reportSystemInfo()
+                return
+            }
+        }
+    }
+
+    /// Sends the current appearance, backing scale and locale.
+    private func reportSystemInfo() {
+        let info = MacHost.currentSystemInfo(scale: Double(window?.backingScaleFactor ?? 1))
+        inputContinuation?.yield(.systemInfoChanged(info))
+    }
+
     /// Called by the display link once per refresh.
     @objc func displayLinkTick(_ link: CADisplayLink) {
         onFrame?(Duration.seconds(link.timestamp))
@@ -229,9 +253,9 @@ public final class MacHost: PlatformHost {
     /// Creates the window and makes it key. Call before `runApp`.
     /// - Parameters:
     ///   - config: Title and content size in logical points.
-    ///   - presentation: `.cpu` (default) presents CPU-rasterized frames. `.metal` renders on the GPU and fails with
-    ///     `preconditionFailure` when no Metal device exists.
-    public init(config: WindowConfig, presentation: MacPresentation = .cpu) {
+    ///   - presentation: `.metal` (default) renders on the GPU and fails with `preconditionFailure` when no Metal
+    ///     device exists. `.cpu` presents CPU-rasterized frames.
+    public init(config: WindowConfig, presentation: MacPresentation = .metal) {
         let application = NSApplication.shared
         appDelegate = MacAppDelegate()
         application.delegate = appDelegate
@@ -306,6 +330,7 @@ public final class MacHost: PlatformHost {
         let (stream, continuation) = AsyncStream<PlatformEvent>.makeStream()
         inputEvents = stream
         view.inputContinuation = continuation
+        view.observeSystemChanges()
 
         let vsyncSource = MacVsync()
         self.vsyncSource = vsyncSource
@@ -328,12 +353,13 @@ public final class MacHost: PlatformHost {
 
     /// The current appearance and the window's backing scale.
     public var systemInfo: SystemInfo {
+        Self.currentSystemInfo(scale: Double(window.backingScaleFactor))
+    }
+
+    /// Reads the app's appearance and the locale, with the given backing scale. Main thread only.
+    static func currentSystemInfo(scale: Double) -> SystemInfo {
         let isDark = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        return SystemInfo(
-            devicePixelRatio: Double(window.backingScaleFactor),
-            isDarkMode: isDark,
-            locale: Locale.current.identifier
-        )
+        return SystemInfo(devicePixelRatio: scale, isDarkMode: isDark, locale: Locale.current.identifier)
     }
 
     /// Runs the AppKit event loop until the app quits. Never returns normally.

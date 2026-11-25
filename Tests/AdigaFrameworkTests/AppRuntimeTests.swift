@@ -192,4 +192,18 @@ private func pictureDrawsRect(_ picture: Picture?, color: Color) -> Bool {
         #expect(runtime.renderView?.viewportSize == Size(width: 150, height: 60))
         runtime.stop()
     }
+
+    @Test func systemInfoStartsFromTheHostAndFollowsChangeEvents() async {
+        let (runtime, platform, _) = makeRuntime(ColoredBox(color: red), width: 100, height: 100)
+        runtime.pumpFrame()
+        #expect(runtime.systemInfo == platform.systemInfo)
+
+        let dark = SystemInfo(devicePixelRatio: 2, isDarkMode: true, locale: "fr_FR")
+        platform.inject(.systemInfoChanged(dark))
+        for _ in 0..<50 where runtime.systemInfo != dark {
+            await Task.yield()
+        }
+        #expect(runtime.systemInfo == dark)
+        runtime.stop()
+    }
 }

@@ -73,7 +73,7 @@ plus the uncommitted changes listed in HANDOFF.md. Re-check before relying on th
 - **`drawImage` and `drawShadow` in Skia use nearest-neighbour or Skia's mask filter.** The software backend draws
   images nearest-neighbour and shadows without blur.
 - **Metal `present` is not CPU-rasterised.** `MetalSurface.present(_ framebuffer:)` does nothing. The picture path is
-  the only path for Metal. `Counter --metal` relies on it.
+  the only path for Metal. `Counter` (Metal by default) relies on it.
 - **`swift test` is the only full check.** SwiftPM cannot run inside some sandboxes (the manifest sandbox and
   xcbuild writes into `.build` are blocked). Run it in a normal terminal.
 - **The `zsh` shell globs `--include=*.swift`.** Quote the pattern or use `find`.

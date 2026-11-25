@@ -48,6 +48,8 @@ public enum PlatformEvent: Hashable, Sendable {
     case pointer(PointerEvent)
     case key(KeyEvent)
     case resized(width: Int, height: Int, scale: Double)
+    /// The appearance (light or dark), the backing scale or the locale changed. Carries the new values.
+    case systemInfoChanged(SystemInfo)
 }
 
 /// Source of frame callbacks. Embedders call back once per display refresh (CVDisplayLink, DXGI vblank, frame clock).

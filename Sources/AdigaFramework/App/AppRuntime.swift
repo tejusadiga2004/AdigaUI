@@ -51,6 +51,10 @@ public final class AppRuntime {
     /// `true` while a frame is waiting for its vsync.
     public var hasScheduledFrame: Bool { binding.hasScheduledFrame }
 
+    /// The host's latest system values: appearance, backing scale and locale. Updated by `.systemInfoChanged`.
+    /// Widgets do not read this yet; `MediaQuery` is not inserted by the runtime.
+    public private(set) var systemInfo: SystemInfo
+
     private let rootWidget: RootWidget
     private let surface: any RenderSurface
     private let backend: any RenderBackend
@@ -92,6 +96,7 @@ public final class AppRuntime {
         self.background = background
         self.vsync = vsync
         self.runLoop = runLoop
+        self.systemInfo = host.systemInfo
         let descriptor = surface.descriptor
         self.pixelWidth = descriptor.width
         self.pixelHeight = descriptor.height
@@ -240,6 +245,8 @@ public final class AppRuntime {
             handlePointerEvent(pointer)
         case .key:
             break
+        case .systemInfoChanged(let info):
+            systemInfo = info
         }
     }
 }
