@@ -41,6 +41,7 @@ struct ScrollControllerTests {
         let controller = ScrollController()
         let viewport = makeViewport()
         controller.attach(viewport)
+        _ = layoutRoot(viewport, screen)
         controller.jumpTo(120)
 
         #expect(controller.offset == 120)
@@ -62,6 +63,7 @@ struct ScrollControllerTests {
         let controller = ScrollController()
         let viewport = makeViewport()
         controller.attach(viewport)
+        _ = layoutRoot(viewport, screen)
         controller.jumpTo(50)
         controller.detach()
         controller.jumpTo(80)

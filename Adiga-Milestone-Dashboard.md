@@ -61,10 +61,10 @@ Source: [Adiga-Implementation-Plan.md](Adiga-Implementation-Plan.md), E14. Statu
 | E14-S1-T4 | RenderSliverGrid (fixed column count and row height, no spacing) | 4 | Written (4 tests in `RenderSliverGridTests`); `swift test` passes (350 tests in total) |
 | E14-S1-T5 | RenderSliverPadding and ToBoxAdapter (vertical) | 3 | Written (`RenderSliverToBoxAdapter`, `RenderSliverPadding`, 6 tests in `RenderSliverPaddingTests`); `swift test` passes (356 tests in total) |
 | E14-S2-T1 | ScrollPosition and ScrollController (no clamping; that is S2-T2) | 4 | Written (5 tests in `ScrollControllerTests`); `swift test` passes (361 tests in total) |
-| E14-S2-T2 | ScrollPhysics (clamping only) | 2 | Not started |
-| E14-S2-T3 | Wheel and trackpad input | 3 | Not started |
-| E14-S2-T4 | Drag scrolling (needs E13 gesture arena) | 3 | Not started |
-| E14-S2-T5 | Scrollbar widget | 4 | Not started |
+| E14-S2-T2 | ScrollPhysics (clamping only) | 2 | Written (`ScrollPhysics`, applied by `ScrollController` while attached); `swift test` passes (376 tests in total) |
+| E14-S2-T3 | Wheel and trackpad input | 3 | Written (scroll callback on `RenderPointerListener` and `Listener`; wheel line scale is an assumption, 10 points per line); `swift test` passes (376 tests in total) |
+| E14-S2-T4 | Drag scrolling (needs E13 gesture arena) | 3 | Blocked: E13 gesture arena is not built |
+| E14-S2-T5 | Scrollbar widget (vertical; thumb geometry, `RenderScrollbar`, `Scrollbar`) | 4 | Written (`ScrollbarGeometry`, 8 + 2 tests); `swift test` passes (376 tests in total) |
 | E14-S3-T1 | SliverChildDelegate lazy element creation | 4 | Not started |
 | E14-S3-T2 | Keep-alive support | 4 | Not started |
 | E14-S3-T3 | ListView, GridView, CustomScrollView and ScrollView widgets | 4 | Not started |

@@ -10,9 +10,18 @@ public final class RenderPointerListener: RenderProxyBox {
     /// Called for each pointer-down event that hits this box.
     public var onPointerDown: (@MainActor () -> Void)?
 
+    /// Called for each scroll event that hits this box, with the scroll delta in logical points. Wheel and trackpad
+    /// scrolling both arrive as scroll events.
+    public var onScroll: (@MainActor (Offset) -> Void)?
+
     /// Creates a listener with an optional child.
-    public init(onPointerDown: (@MainActor () -> Void)? = nil, child: RenderBox? = nil) {
+    public init(
+        onPointerDown: (@MainActor () -> Void)? = nil,
+        onScroll: (@MainActor (Offset) -> Void)? = nil,
+        child: RenderBox? = nil
+    ) {
         self.onPointerDown = onPointerDown
+        self.onScroll = onScroll
         super.init()
         self.child = child
     }
@@ -27,11 +36,16 @@ public final class RenderPointerListener: RenderProxyBox {
         return true
     }
 
-    /// Runs `onPointerDown` for a pointer-down event. Other phases are ignored.
+    /// Runs `onPointerDown` for a pointer-down event and `onScroll` for a scroll event. Other phases are ignored.
     @MainActor
     public func handle(_ event: PointerEvent) {
-        if event.phase == .down {
+        switch event.phase {
+        case .down:
             onPointerDown?()
+        case .scroll:
+            onScroll?(event.scrollDelta)
+        case .up, .move:
+            break
         }
     }
 }

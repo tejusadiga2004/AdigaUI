@@ -91,8 +91,16 @@ final class MacView: NSView {
         emitPointer(.move, event)
     }
 
+    /// Points per wheel line. Trackpads report points already; a classic wheel reports lines. The factor is an
+    /// assumption (AppKit does not define it) and should be tuned by hand.
+    static let pointsPerWheelLine = 10.0
+
+    /// Wheel and trackpad scrolling, in logical points, with AppKit's sign. Whether a positive `dy` moves content up
+    /// or down depends on the user's natural-scrolling setting; check it by hand before wiring a scroll view.
     override func scrollWheel(with event: NSEvent) {
-        emitPointer(.scroll, event, delta: Offset(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY))
+        let scale = event.hasPreciseScrollingDeltas ? 1 : Self.pointsPerWheelLine
+        let delta = Offset(dx: event.scrollingDeltaX * scale, dy: event.scrollingDeltaY * scale)
+        emitPointer(.scroll, event, delta: delta)
     }
 
     /// Key presses. Repeats arrive as further key downs; `KeyEvent` has no repeat flag. Not passed to `super`,

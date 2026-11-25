@@ -32,6 +32,9 @@ public final class ScrollController {
     /// The position the controller reads and writes.
     public let position: ScrollPosition
 
+    /// How offsets are limited to the scrollable range. Clamping only; see `ScrollPhysics`.
+    public var physics = ScrollPhysics()
+
     private weak var viewport: RenderViewport?
 
     /// Creates a controller whose position starts at `initialScrollOffset`.
@@ -65,9 +68,26 @@ public final class ScrollController {
         viewport = nil
     }
 
-    /// Moves to `value`, in logical points. The value is not clamped here; `ScrollPhysics` does that.
+    /// Height of the attached viewport, in logical points. Zero when nothing is attached.
+    public var viewportExtent: Double {
+        viewport?.size.height ?? 0
+    }
+
+    /// Total height of the content: the viewport height plus the scrollable range. Zero when nothing is attached.
+    public var contentExtent: Double {
+        viewport == nil ? 0 : viewportExtent + maxScrollExtent
+    }
+
+    /// Moves to `value`, in logical points. While a viewport is attached the value is clamped by `physics` to the
+    /// scrollable range from its last layout, so call this after the first layout. Detached, the value is kept as is.
     public func jumpTo(_ value: Double) {
-        position.setPixels(value)
-        viewport?.scrollOffset = value
+        let target = viewport.map { physics.clamp(value, maxScrollExtent: $0.maxScrollExtent) } ?? value
+        position.setPixels(target)
+        viewport?.scrollOffset = target
+    }
+
+    /// Moves by `delta` logical points from the current offset, clamped as `jumpTo` does.
+    public func scrollBy(_ delta: Double) {
+        jumpTo(offset + delta)
     }
 }
