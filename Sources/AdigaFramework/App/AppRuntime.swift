@@ -55,6 +55,10 @@ public final class AppRuntime {
     /// Widgets do not read this yet; `MediaQuery` is not inserted by the runtime.
     public private(set) var systemInfo: SystemInfo
 
+    /// Whether the app is active, inactive or terminating, from the host's `.lifecycleChanged` events. Starts as
+    /// `.active`, since a host shows its window when the app starts; the first event from the host replaces it.
+    public private(set) var lifecycle: AppLifecycleState = .active
+
     private let rootWidget: RootWidget
     /// The root `MediaQuery`'s data. Updated when the size, scale or system info changes.
     private let mediaQuery: ValueNotifier<MediaQueryData>
@@ -270,6 +274,8 @@ public final class AppRuntime {
         case .systemInfoChanged(let info):
             systemInfo = info
             updateMediaQuery()
+        case .lifecycleChanged(let state):
+            lifecycle = state
         }
     }
 }

@@ -50,6 +50,15 @@ public enum PlatformEvent: Hashable, Sendable {
     case resized(width: Int, height: Int, scale: Double)
     /// The appearance (light or dark), the backing scale or the locale changed. Carries the new values.
     case systemInfoChanged(SystemInfo)
+    /// The app became active, went inactive, or is about to terminate.
+    case lifecycleChanged(AppLifecycleState)
+}
+
+/// Whether the app is frontmost, in the background, or quitting.
+public enum AppLifecycleState: Hashable, Sendable {
+    case active
+    case inactive
+    case terminating
 }
 
 /// Source of frame callbacks. Embedders call back once per display refresh (CVDisplayLink, DXGI vblank, frame clock).

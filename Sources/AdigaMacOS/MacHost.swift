@@ -270,8 +270,8 @@ public enum MacPresentation: Sendable {
 /// The macOS embedder: one window, one content view, the display-link vsync, and mouse and resize input.
 ///
 /// Create it on the main actor, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`.
-/// Keyboard input is mapped (E11-S1-T6), and the clipboard and cursor shapes are exposed (E11-S1-T8). Not yet: menu
-/// bar and lifecycle (E11-S1-T10) and live-resize throttling (E11-S1-T9).
+/// Keyboard input (E11-S1-T6), the clipboard and cursor shapes (E11-S1-T8), live-resize throttling (E11-S1-T9), the
+/// menu bar and activation or termination events (E11-S1-T10) are in place.
 @MainActor
 public final class MacHost: PlatformHost {
     /// The window that shows the app.
@@ -300,6 +300,7 @@ public final class MacHost: PlatformHost {
         appDelegate = MacAppDelegate()
         application.delegate = appDelegate
         application.setActivationPolicy(.regular)
+        application.mainMenu = MacMenu.makeMainMenu()
 
         let contentRect = NSRect(x: 0, y: 0, width: config.width, height: config.height)
         window = NSWindow(
@@ -372,6 +373,7 @@ public final class MacHost: PlatformHost {
         clipboard = MacClipboard()
         view.inputContinuation = continuation
         view.observeSystemChanges()
+        MacHost.observeLifecycle(continuation)
 
         let vsyncSource = MacVsync()
         self.vsyncSource = vsyncSource
@@ -401,6 +403,20 @@ public final class MacHost: PlatformHost {
     static func currentSystemInfo(scale: Double) -> SystemInfo {
         let isDark = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return SystemInfo(devicePixelRatio: scale, isDarkMode: isDark, locale: Locale.current.identifier)
+    }
+
+    /// Reports activation, deactivation and termination as `.lifecycleChanged`.
+    private static func observeLifecycle(_ continuation: AsyncStream<PlatformEvent>.Continuation) {
+        let changes: [(Notification.Name, AppLifecycleState)] = [
+            (NSApplication.didBecomeActiveNotification, .active),
+            (NSApplication.didResignActiveNotification, .inactive),
+            (NSApplication.willTerminateNotification, .terminating),
+        ]
+        for (name, state) in changes {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                continuation.yield(.lifecycleChanged(state))
+            }
+        }
     }
 
     /// Shows `shape` as the cursor. It stays until another shape is set or AppKit resets it, for example when the
