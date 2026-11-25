@@ -1,0 +1,73 @@
+import AdigaFoundation
+
+/// The scroll offset of a scroll view, as a listenable value (Flutter's ScrollPosition, v1 subset).
+///
+/// Listeners run when `pixels` changes. The position does not clamp: `ScrollPhysics` does that (E14-S2-T2).
+@MainActor
+public final class ScrollPosition: ChangeNotifier {
+    /// The scroll offset in logical points, from the start of the content.
+    public private(set) var pixels: Double
+
+    /// Creates a position at `pixels`.
+    public init(pixels: Double = 0) {
+        self.pixels = pixels
+        super.init()
+    }
+
+    /// Sets the offset and notifies listeners when it changes.
+    public func setPixels(_ value: Double) {
+        guard value != pixels else { return }
+        pixels = value
+        notifyListeners()
+    }
+}
+
+/// Owns a `ScrollPosition` and drives one `RenderViewport` (Flutter's ScrollController, v1 subset).
+///
+/// Attach it to a viewport with `attach(_:)`. From then on, `jumpTo(_:)` moves the viewport, and the viewport's
+/// `maxScrollExtent` is available as `maxScrollExtent` after each layout. A controller can drive one viewport at a
+/// time. Apps normally create one and hand it to a scroll widget, which attaches it.
+@MainActor
+public final class ScrollController {
+    /// The position the controller reads and writes.
+    public let position: ScrollPosition
+
+    private weak var viewport: RenderViewport?
+
+    /// Creates a controller whose position starts at `initialScrollOffset`.
+    public init(initialScrollOffset: Double = 0) {
+        position = ScrollPosition(pixels: initialScrollOffset)
+    }
+
+    /// The current scroll offset.
+    public var offset: Double {
+        position.pixels
+    }
+
+    /// Whether a viewport is attached.
+    public var hasClients: Bool {
+        viewport != nil
+    }
+
+    /// How far the attached viewport can scroll, from its last layout. Zero when nothing is attached.
+    public var maxScrollExtent: Double {
+        viewport?.maxScrollExtent ?? 0
+    }
+
+    /// Attaches `viewport` and gives it the current offset. Replaces any earlier viewport.
+    public func attach(_ viewport: RenderViewport) {
+        self.viewport = viewport
+        viewport.scrollOffset = position.pixels
+    }
+
+    /// Detaches the viewport. The position keeps its offset.
+    public func detach() {
+        viewport = nil
+    }
+
+    /// Moves to `value`, in logical points. The value is not clamped here; `ScrollPhysics` does that.
+    public func jumpTo(_ value: Double) {
+        position.setPixels(value)
+        viewport?.scrollOffset = value
+    }
+}
