@@ -65,10 +65,10 @@ Source: [Adiga-Implementation-Plan.md](Adiga-Implementation-Plan.md), E14. Statu
 | E14-S2-T3 | Wheel and trackpad input | 3 | Written (scroll callback on `RenderPointerListener` and `Listener`; wheel line scale is an assumption, 10 points per line); `swift test` passes (376 tests in total) |
 | E14-S2-T4 | Drag scrolling (needs E13 gesture arena) | 3 | Blocked: E13 gesture arena is not built |
 | E14-S2-T5 | Scrollbar widget (vertical; thumb geometry, `RenderScrollbar`, `Scrollbar`) | 4 | Written (`ScrollbarGeometry`, 8 + 2 tests); `swift test` passes (376 tests in total) |
-| E14-S3-T1 | SliverChildDelegate lazy element creation | 4 | Not started |
-| E14-S3-T2 | Keep-alive support | 4 | Not started |
-| E14-S3-T3 | ListView, GridView, CustomScrollView and ScrollView widgets | 4 | Not started |
-| E14-S3-T4 | Scroll widget tests and goldens | 4 | Not started |
+| E14-S3-T1 | SliverChildDelegate lazy element creation | 4 | Written for fixed-extent lists (`SliverChildDelegate`, `SliverChildRange`, `LazyListView`, `ListView.builder`); rebuilds on scroll; `swift test` passes (383 tests in total) |
+| E14-S3-T2 | Keep-alive support | 4 | Blocked: the element layer unmounts a row when it leaves the built window, and there is no retention mechanism yet |
+| E14-S3-T3 | ListView, GridView, CustomScrollView and ScrollView widgets | 4 | Written (`ScrollView`, `ListView`, `GridView`, `CustomScrollView`, `Viewport`, `SliverList`, `SliverGrid`, `SliverToBoxAdapter`, `SliverPadding`); `swift test` passes (383 tests in total) |
+| E14-S3-T4 | Scroll widget tests and goldens | 4 | Partial: 7 tests in `ScrollViewTests` (range arithmetic, on-screen scroll, lazy build); no golden images yet |
 
 Story totals: S1 19 h, S2 16 h, S3 16 h. Epic total 51 h.
 
