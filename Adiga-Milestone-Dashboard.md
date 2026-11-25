@@ -38,8 +38,8 @@ Status is inferred from directory and symbol evidence only. No story-level track
 | E10 | Skia backend | M1–M3 | E3, E8, E0 spike | 3 | 55 | Skia binding, GPU surfaces, performance (S1–S3). macOS only in CI | Data unavailable | Partial (Skia binding on macOS; M1 items done incl. Metal and drawImage; T5 layer filters, T6 codecs, T7 radial/sweep gradients and blurred shadows written and passing `swift test` on macOS; perf not started; GPU surfaces on Win/Linux not started) | `Sources/AdigaSkia`, `Sources/CSkia` (`adiga_skia_draw_image`, E10-S1-T6, syntax-checked with clang, not run); performance not measured |
 | E11 | macOS embedder | M1–M3 | E8, E10 | 1 | 31 | macOS host (S1) | 60 fps counter app (M1 exit) — **met under the developer's criterion** | Source present. E11-S1 tasks T1–T10 written: keyboard mapping (T6), system info, appearance and locale events with a root `MediaQuery` (T7), clipboard and cursor shapes with cursor regions (T8), live-resize coalescing (T9), lifecycle events and menu bar (T10). Tests: 329 pass with `swift test` on macOS. Checked by hand: resize, cursor regions (`Counter --cursor-demo`). Not yet checked by hand: Cmd-Q and the Edit menu state. Metal `--pump-frames 600` on macOS: frame cost mean 8.86 ms, p95 14.19 ms, worst 26.12 ms, 14 of 600 frames over the 16.67 ms budget. CPU `--pump-frames 600`: mean 1.14 ms, p95 1.43 ms, worst 2.14 ms, 0 over budget. Metal `--pump-frames 600` (second run): frame cost mean 8.32 ms, p95 10.84 ms, worst 16.57 ms, 0 over budget. Stage breakdown: drawable wait mean 7.97 ms (waiting for the display to free a drawable, so display pacing, not work); Skia render mean 0.23 ms; commit mean 0.02 ms. Live Metal run (`--metal --seconds 10 --taps-per-second 10`): display link tick interval mean 8.34 ms (about 120 Hz), worst 17.09 ms; 96 frames presented over 9.86 s (9.6 fps), so frames follow taps, not the display. Live Metal run at 60 taps per second: 586 frames presented over 9.95 s (58.8 fps), frame interval mean 17.00 ms, p95 17.74 ms, worst 25.16 ms; tick interval mean 8.34 ms, worst 12.51 ms. Close to 60 fps but below 60.0. M1 pass criterion for 'at 60 fps' not yet decided. Window shows the UI and runs (user-confirmed). Live presented-fps not yet recorded | `Sources/AdigaMacOS/MacHost.swift`, `MacMenu.swift`, `MacClipboard.swift`, `ResizeCoalescer.swift`, `MetalSurface.swift` |
 | E12 | Text & fonts | M2 | E7, E10 | 4 | 81 | Text model, layout engine, text widgets, editing (S1–S4) | Data unavailable | Not started | No text or paragraph symbols found |
-| E13 | Input, gestures & focus | M2 | E7, E11 | 3 | 53 | Pointer pipeline, gesture arena, focus and shortcuts (S1–S3) | Data unavailable | Partial (pointer `Listener` only; no gesture arena or focus) | `Widgets/Core/Listener.swift` (comment: gestures and focus are E13) |
-| E14 | Scrolling & lists | M2 | E7, E13 | 3 | 51 | Sliver core, scroll mechanics, lazy children and widgets (S1–S3) | Data unavailable | Not started | No sliver or scroll symbols found |
+| E13 | Input, gestures & focus | M2 | E7, E11 | 3 | 53 | Pointer pipeline, gesture arena, focus and shortcuts (S1–S3) | Data unavailable | Partial (per-listener gesture arena with tap and vertical drag, commit `5960b43`; no focus, shortcuts, MouseRegion, double-tap, long-press, scale or GestureDetector) | `Sources/AdigaFramework/Gestures/GestureArena.swift`, `Gestures/Recognizers.swift`, `Rendering/RenderPointerListener.swift`, `App/AppRuntime.swift` |
+| E14 | Scrolling & lists | M2 | E7, E13 | 3 | 51 | Sliver core, scroll mechanics, lazy children and widgets (S1–S3) | Data unavailable | Partial (S1 and S2 written, S3 written except keep-alive; drag scrolling written and drag direction confirmed on screen with `ScrollDemo`) | `Rendering/Slivers/RenderViewport.swift`, `Widgets/Scrolling/ScrollViews.swift`, `Widgets/Scrolling/SliverChildDelegate.swift`, `Goldens/scroll_view_*.rgba` |
 | E15 | Navigation & overlays | M2 | E9, E13 | 1 | 18 | Overlay and navigation (S1) | Data unavailable | Not started | No navigator or overlay symbols found |
 | E16 | Windows embedder | M3 | E8, E10 | 1 | 32 | Win32 host (S1) | Data unavailable | Not started | No Windows host source |
 | E17 | Linux embedder | M3 | E8, E10 | 2 | 48 | Wayland host, X11 fallback host (S1–S2) | Data unavailable | Not started | No Linux host source |
@@ -49,9 +49,24 @@ Status is inferred from directory and symbol evidence only. No story-level track
 | E21 | Hardening, docs & release | M5 | All | 3 | 46 | Quality, docs and samples, release (S1–S3) | Data unavailable | Not started | — |
 | E22 | Multi-window support (optional, pending decision) | M3–M4 | E8, E11, E16, E17 | 1 | 33 | Multi-window (S1). Decision pending | Data unavailable | Not started (optional) | — |
 
+## E13 task status (Input, gestures & focus, M2)
+
+The dashboard had no E13 task table. These rows cover the tasks worked so far, and the tasks named in the E13 plan that have no code yet.
+
+| ID | Task | Status |
+|---|---|---|
+| E13-S2-T1 | GestureArena (per pointer; accept, reject, sweep) | Written (`Gestures/GestureArena.swift`); 4 tests in `GestureArenaTests` |
+| E13-S2-T2 | Tap recogniser | Written (`TapRecognizer`, wired through `Listener(onTap:)`); tests in `GestureArenaTests` and `GestureWiringTests` |
+| E13-S2-T5 | Vertical drag recogniser | Written (`VerticalDragRecognizer`, wired through `Listener(onVerticalDragUpdate:, onVerticalDragEnd:)`); tests in `GestureArenaTests` and `GestureWiringTests` |
+| E13-S1-T4 | MouseRegion | Not started |
+| E13-S2-T3, T4, T6, T7 | Double-tap, long-press, scale, GestureDetector | Not started |
+| E13-S3 | Focus and shortcuts | Not started |
+
+Limits: competition is per listener, so nested listeners do not compete. Moves and up follow the pointer that started on a listener, even outside its bounds. Gesture tests run on the headless backend only; on-screen behaviour is unverified.
+
 ## E14 task breakdown (Scrolling & lists, M2)
 
-Source: [Adiga-Implementation-Plan.md](Adiga-Implementation-Plan.md), E14. Status: all tasks not started (no sliver or scroll code exists yet). Dependencies: E7, E13 (the drag gesture needs the E13 gesture arena, which is not built).
+Source: [Adiga-Implementation-Plan.md](Adiga-Implementation-Plan.md), E14. Status: updated for commit `5960b43`. Dependencies: E7, E13 (drag scrolling uses the E13 gesture arena, now built for taps and vertical drags).
 
 | ID | Task | Hrs | Status |
 |---|---|---|---|
@@ -63,12 +78,12 @@ Source: [Adiga-Implementation-Plan.md](Adiga-Implementation-Plan.md), E14. Statu
 | E14-S2-T1 | ScrollPosition and ScrollController (no clamping; that is S2-T2) | 4 | Written (5 tests in `ScrollControllerTests`); `swift test` passes (361 tests in total) |
 | E14-S2-T2 | ScrollPhysics (clamping only) | 2 | Written (`ScrollPhysics`, applied by `ScrollController` while attached); `swift test` passes (376 tests in total) |
 | E14-S2-T3 | Wheel and trackpad input | 3 | Written (scroll callback on `RenderPointerListener` and `Listener`; wheel line scale is an assumption, 10 points per line); `swift test` passes (376 tests in total) |
-| E14-S2-T4 | Drag scrolling (needs E13 gesture arena) | 3 | Blocked: E13 gesture arena is not built |
+| E14-S2-T4 | Drag scrolling (needs E13 gesture arena) | 3 | Written: `ScrollView` scrolls on vertical drag through `Listener(onVerticalDragUpdate:)` (`-dy`, same sign as the wheel); `GestureWiringTests` cover drag deltas and capture outside the box. Drag direction confirmed on screen with `Examples/ScrollDemo` (drag down moves rows down) |
 | E14-S2-T5 | Scrollbar widget (vertical; thumb geometry, `RenderScrollbar`, `Scrollbar`) | 4 | Written (`ScrollbarGeometry`, 8 + 2 tests); `swift test` passes (376 tests in total) |
 | E14-S3-T1 | SliverChildDelegate lazy element creation | 4 | Written for fixed-extent lists (`SliverChildDelegate`, `SliverChildRange`, `LazyListView`, `ListView.builder`); rebuilds on scroll; `swift test` passes (383 tests in total) |
 | E14-S3-T2 | Keep-alive support | 4 | Blocked: the element layer unmounts a row when it leaves the built window, and there is no retention mechanism yet |
 | E14-S3-T3 | ListView, GridView, CustomScrollView and ScrollView widgets | 4 | Written (`ScrollView`, `ListView`, `GridView`, `CustomScrollView`, `Viewport`, `SliverList`, `SliverGrid`, `SliverToBoxAdapter`, `SliverPadding`); `swift test` passes (383 tests in total) |
-| E14-S3-T4 | Scroll widget tests and goldens | 4 | Partial: 7 tests in `ScrollViewTests` (range arithmetic, on-screen scroll, lazy build); no golden images yet |
+| E14-S3-T4 | Scroll widget tests and goldens | 4 | Partial: 7 tests in `ScrollViewTests` (range arithmetic, on-screen scroll, lazy build); 3 golden tests in `ScrollGoldenTests` with baselines in `Goldens/` (`scroll_view_top`, `scroll_view_scrolled_50`, `lazy_list_row_400`). The baselines were generated by the renderer and not yet reviewed by eye |
 
 Story totals: S1 19 h, S2 16 h, S3 16 h. Epic total 51 h.
 

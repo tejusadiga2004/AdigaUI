@@ -25,6 +25,7 @@ let package = Package(
         .library(name: "AdigaSkia", targets: ["AdigaSkia"]),
         .library(name: "AdigaMacOS", targets: ["AdigaMacOS"]),
         .executable(name: "Counter", targets: ["CounterApp"]),
+        .executable(name: "ScrollDemo", targets: ["ScrollDemoApp"]),
     ],
     dependencies: [
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
@@ -138,6 +139,14 @@ let package = Package(
                 "AdigaSkia", "AdigaWin32",
             ],
             path: "Examples/Counter"
+        ),
+        // E14-S2-T4 drag-direction check (Examples/ScrollDemo). macOS only in practice.
+        .executableTarget(
+            name: "ScrollDemoApp",
+            dependencies: [
+                "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+            ],
+            path: "Examples/ScrollDemo"
         ),
 
         .testTarget(
