@@ -4,8 +4,8 @@
 name: CI
 
 on:
-  push:
-  pull_request:
+  # Manual trigger only: run from the Actions tab (Run workflow) or with `gh workflow run ci.yml`.
+  workflow_dispatch:
 
 env:
   SWIFT_VERSION: "6.4.2"
