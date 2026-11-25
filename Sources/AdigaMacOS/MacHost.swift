@@ -189,9 +189,9 @@ public final class MacHost: PlatformHost {
     /// Creates the window and makes it key. Call before `runApp`.
     /// - Parameters:
     ///   - config: Title and content size in logical points.
-    ///   - presentation: `.cpu` (default) presents CPU-rasterized frames. `.metal` renders on the GPU and fails with
-    ///     `preconditionFailure` when no Metal device exists.
-    public init(config: WindowConfig, presentation: MacPresentation = .cpu) {
+    ///   - presentation: `.metal` (default) renders pictures on the GPU and fails with `preconditionFailure` when no
+    ///     Metal device exists. `.cpu` presents CPU-rasterized frames and is the optional fallback.
+    public init(config: WindowConfig, presentation: MacPresentation = .metal) {
         let application = NSApplication.shared
         appDelegate = MacAppDelegate()
         application.delegate = appDelegate

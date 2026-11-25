@@ -162,7 +162,7 @@ func printFrameCosts(_ costs: [Double]) {
 #if os(macOS)
 let host = MacHost(
     config: WindowConfig(title: "Adiga Counter", width: 480, height: 320),
-    presentation: flagOption("--metal") ? .metal : .cpu
+    presentation: flagOption("--cpu") ? .cpu : .metal
 )
 #else
 // Windows: CPU presentation only. `--metal` is a macOS option.
