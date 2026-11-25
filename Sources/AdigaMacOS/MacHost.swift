@@ -63,6 +63,8 @@ final class MacView: NSView {
     var onFrame: ((Duration) -> Void)?
     /// Regions with their own cursor, set through `MacHost.setCursorRegions`.
     var cursorRegions: [CursorRegion] = []
+    /// Holds the size of a live resize until the next display refresh or the end of the drag.
+    private var resizeCoalescer = ResizeCoalescer()
 
     /// Declares one cursor rectangle per region, so AppKit keeps each shape while the pointer is inside it.
     override func resetCursorRects() {
@@ -150,12 +152,35 @@ final class MacView: NSView {
         inputContinuation?.yield(.key(KeyEvent(key: name, isDown: isDown)))
     }
 
-    /// Sends the size in device pixels with the backing scale.
+    /// Sends the size in device pixels with the backing scale. During a live resize the size is held and sent once
+    /// per display refresh, and again when the drag ends, so a fast drag does not flood the framework with resizes.
     private func reportSize() {
         let scale = Double(window?.backingScaleFactor ?? 1)
         let width = Int((bounds.width * scale).rounded())
         let height = Int((bounds.height * scale).rounded())
-        inputContinuation?.yield(.resized(width: width, height: height, scale: scale))
+        let size = SurfaceSize(width: width, height: height, scale: scale)
+        if inLiveResize {
+            resizeCoalescer.submit(size)
+        } else {
+            _ = resizeCoalescer.take()
+            yieldResize(size)
+        }
+    }
+
+    /// Sends the held live-resize size, if one is waiting.
+    private func flushPendingResize() {
+        guard let size = resizeCoalescer.take() else { return }
+        yieldResize(size)
+    }
+
+    private func yieldResize(_ size: SurfaceSize) {
+        inputContinuation?.yield(.resized(width: size.width, height: size.height, scale: size.scale))
+    }
+
+    /// Sends the final size of a live resize, so the framework ends on the size the window has.
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        flushPendingResize()
     }
 
     /// Reports appearance changes (light or dark) and locale changes as `.systemInfoChanged`.
@@ -184,6 +209,7 @@ final class MacView: NSView {
 
     /// Called by the display link once per refresh.
     @objc func displayLinkTick(_ link: CADisplayLink) {
+        flushPendingResize()
         onFrame?(Duration.seconds(link.timestamp))
     }
 }
