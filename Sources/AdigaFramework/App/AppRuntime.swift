@@ -56,6 +56,8 @@ public final class AppRuntime {
     public private(set) var systemInfo: SystemInfo
 
     private let rootWidget: RootWidget
+    /// The root `MediaQuery`'s data. Updated when the size, scale or system info changes.
+    private let mediaQuery: ValueNotifier<MediaQueryData>
     private let surface: any RenderSurface
     private let backend: any RenderBackend
     private let background: Color
@@ -90,14 +92,27 @@ public final class AppRuntime {
         self.binding = binding
         self.buildOwner = BuildOwner(scheduler: binding.scheduler)
         self.pipelineOwner = PipelineOwner()
-        self.rootWidget = RootWidget(child: widget)
+        let descriptor = surface.descriptor
+        let media = ValueNotifier(
+            MediaQueryData(
+                size: Size(
+                    width: Double(descriptor.width) / descriptor.scale,
+                    height: Double(descriptor.height) / descriptor.scale),
+                devicePixelRatio: descriptor.scale,
+                isDarkMode: host.systemInfo.isDarkMode))
+        self.mediaQuery = media
+        // The app sits under a MediaQuery that the runtime keeps current. Only widgets that read
+        // `context.mediaQuery` depend on it, so a resize rebuilds only those widgets.
+        self.rootWidget = RootWidget(
+            child: ListenableBuilder(listenable: media) { _ in
+                MediaQuery(data: media.value, child: widget)
+            })
         self.surface = surface
         self.backend = backend
         self.background = background
         self.vsync = vsync
         self.runLoop = runLoop
         self.systemInfo = host.systemInfo
-        let descriptor = surface.descriptor
         self.pixelWidth = descriptor.width
         self.pixelHeight = descriptor.height
         self.pixelScale = descriptor.scale
@@ -211,6 +226,13 @@ public final class AppRuntime {
         let size = logicalSize
         renderView?.viewportSize = size
         pipelineOwner.setRootConstraints(BoxConstraints.tight(size))
+        updateMediaQuery()
+    }
+
+    /// Publishes the current size, scale and system values to the root `MediaQuery`.
+    private func updateMediaQuery() {
+        mediaQuery.value = MediaQueryData(
+            size: logicalSize, devicePixelRatio: pixelScale, isDarkMode: systemInfo.isDarkMode)
     }
 
     /// Lays out and paints the tree, then rasterizes and presents. Runs in the persistent phase, after builds.
@@ -247,6 +269,7 @@ public final class AppRuntime {
             break
         case .systemInfoChanged(let info):
             systemInfo = info
+            updateMediaQuery()
         }
     }
 }

@@ -40,8 +40,9 @@ public struct MediaQueryData: Hashable, Sendable {
     }
 }
 
-/// Provides `MediaQueryData` to a subtree. The app does not insert one by itself yet: place a `MediaQuery` where
-/// the data is known (Flutter's MediaQuery, M1 subset). Read with `context.mediaQuery`.
+/// Provides `MediaQueryData` to a subtree. `runApp` puts one above the app, with the size, scale and dark mode the
+/// runtime knows. Place another where a subtree needs different data (Flutter's MediaQuery, M1 subset). Read with
+/// `context.mediaQuery`.
 public struct MediaQuery: InheritedWidget {
     /// Identity among siblings.
     public var key: Key?

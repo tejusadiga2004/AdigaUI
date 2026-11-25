@@ -206,4 +206,20 @@ private func pictureDrawsRect(_ picture: Picture?, color: Color) -> Bool {
         #expect(runtime.systemInfo == dark)
         runtime.stop()
     }
+
+    @Test func rootMediaQueryReachesWidgetsAndFollowsSystemChanges() async {
+        let light = Color(value: 0xFF00_FF00)
+        let app = Builder { context in
+            ColoredBox(color: context.mediaQuery?.isDarkMode == true ? red : light)
+        }
+        let (runtime, platform, _) = makeRuntime(app, width: 20, height: 20)
+        #expect(runtime.pumpFrame()?.color(x: 5, y: 5) == light)
+
+        platform.inject(.systemInfoChanged(SystemInfo(devicePixelRatio: 1, isDarkMode: true, locale: "en_US")))
+        for _ in 0..<50 where runtime.systemInfo.isDarkMode == false {
+            await Task.yield()
+        }
+        #expect(runtime.pumpFrame()?.color(x: 5, y: 5) == red)
+        runtime.stop()
+    }
 }
