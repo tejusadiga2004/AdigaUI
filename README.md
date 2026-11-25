@@ -60,8 +60,8 @@ git config core.hooksPath scripts/hooks   # swift-format pre-commit check
 swift build
 swift test
 swift build -c release --product Counter  # macOS: the M1 counter app
-.build/release/Counter                     # Metal presentation (default on macOS)
-.build/release/Counter --cpu              # CPU presentation
+.build/release/Counter                    # Metal presentation (default)
+.build/release/Counter --cpu              # CPU presentation (optional)
 .build/release/Counter --pump-frames 600  # frame-cost report
 ```
 
