@@ -242,6 +242,59 @@ final class Win32Window: Sendable {
         UnsafeMutablePointer<HWND__>(bitPattern: handle.withLock { $0 })
     }
 
+    private let cursorShape = Mutex<CursorShape>(.arrow)
+    private let cursorRegions = Mutex<[CursorRegion]>([])
+
+    /// Sets the default cursor shape and applies it on the UI thread.
+    func setCursorShape(_ shape: CursorShape) {
+        cursorShape.withLock { $0 = shape }
+        postCursorUpdate()
+    }
+
+    /// Replaces the cursor regions and applies the shape under the pointer on the UI thread.
+    func setCursorRegions(_ regions: [CursorRegion]) {
+        cursorRegions.withLock { $0 = regions }
+        postCursorUpdate()
+    }
+
+    /// Asks the UI thread to reapply the cursor, because Windows sets it per thread.
+    private func postCursorUpdate() {
+        guard let window = windowHandle else { return }
+        PostMessageW(window, Win32Window.cursorUpdateMessage, 0, 0)
+    }
+
+    /// The cursor for the pointer position: the first region under it, else the default shape.
+    private func cursorForPointer(_ window: HWND) -> HCURSOR? {
+        var point = POINT()
+        GetCursorPos(&point)
+        ScreenToClient(window, &point)
+        let scale = self.scale
+        let x = Double(point.x) / scale
+        let y = Double(point.y) / scale
+        let region = cursorRegions.withLock { regions in
+            regions.first { $0.rect.left <= x && x < $0.rect.right && $0.rect.top <= y && y < $0.rect.bottom }
+        }
+        return Win32Window.systemCursor(for: region?.shape ?? cursorShape.withLock { $0 })
+    }
+
+    /// Private message the UI thread handles to reapply the cursor. Above WM_APP, so it does not clash with the system.
+    static let cursorUpdateMessage = UINT(0x8001)
+
+    /// The system cursor for each shape.
+    static func systemCursor(for shape: CursorShape) -> HCURSOR? {
+        let id: Int
+        switch shape {
+        case .arrow: id = 32512  // IDC_ARROW
+        case .pointingHand: id = 32649  // IDC_HAND
+        case .iBeam: id = 32513  // IDC_IBEAM
+        case .crosshair: id = 32515  // IDC_CROSS
+        case .resizeHorizontal: id = 32644  // IDC_SIZEWE
+        case .resizeVertical: id = 32645  // IDC_SIZENS
+        case .notAllowed: id = 32648  // IDC_NO
+        }
+        return LoadCursorW(nil, UnsafePointer<WCHAR>(bitPattern: id))
+    }
+
     func setSurface(_ value: Win32Surface) {
         surface.withLock { $0 = value }
     }
@@ -289,6 +342,14 @@ final class Win32Window: Sendable {
         case UINT(WM_DESTROY):
             // The window is the app: closing it ends the process, as the macOS embedder does.
             ExitProcess(0)
+        case UINT(WM_SETCURSOR):
+            // Only the client area gets the app's cursor; the frame keeps the system's.
+            guard (Int(lParam) & 0xFFFF) == Int(HTCLIENT) else { return nil }
+            SetCursor(cursorForPointer(window))
+            return 1
+        case Win32Window.cursorUpdateMessage:
+            SetCursor(cursorForPointer(window))
+            return 0
         case UINT(WM_KEYDOWN), UINT(WM_KEYUP):
             emitKey(wParam, isDown: message == UINT(WM_KEYDOWN))
             return 0
@@ -358,6 +419,8 @@ public final class Win32Host: PlatformHost {
     public let inputEvents: AsyncStream<PlatformEvent>
     public let runLoop: any AdigaFoundation.RunLoop
     public let vsync: any VsyncSource
+    /// The system text clipboard (plain text). Main thread only.
+    public let clipboard: any Clipboard
 
     private let window: Win32Window
     private let vsyncSource: Win32Vsync
@@ -408,6 +471,18 @@ public final class Win32Host: PlatformHost {
         vsync = vsyncSource
         vsyncSource.start()
         runLoop = Win32RunLoop()
+        clipboard = Win32Clipboard()
+    }
+
+    /// Shows `shape` as the cursor in the window until another shape is set. Main thread only.
+    public func setCursor(_ shape: CursorShape) {
+        window.setCursorShape(shape)
+    }
+
+    /// Replaces the cursor regions (logical points, origin at the top left). Each region shows its shape while the
+    /// pointer is inside it. Main thread only.
+    public func setCursorRegions(_ regions: [CursorRegion]) {
+        window.setCursorRegions(regions)
     }
 
     /// Scale and dark-mode settings, read on each access.
