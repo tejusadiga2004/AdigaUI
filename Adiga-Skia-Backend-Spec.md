@@ -61,8 +61,9 @@ Acceptance for drawImage: a golden scene matching the software backend within th
 
 ### 4.4 Build and distribution
 
-- macOS only in Package.swift for `CSkiaBinary` today; Linux and Windows binaries are M3 scope.
-- The Skia binary is fetched by a script and checked against SHA256SUMS. Do not commit binaries; the bundle is populated locally or in CI.
+- `CSkiaBinary` (the artifact bundle) is macOS only. Windows uses the committed `ThirdParty/skia/windows-shared/` build. Linux is M3 scope.
+- The macOS Skia binary is fetched by a script and checked against SHA256SUMS. Do not commit those binaries; the bundle is populated locally or in CI.
+- The exception is `ThirdParty/skia/windows-shared/`: a committed local Skia build, so Windows builds and CI can link. Its provenance is in `ThirdParty/skia/README.md`.
 - Build with `swift build` from a terminal with network and write access. The Bash sandbox used in this session could not run SwiftPM (see dashboard, open gates).
 
 ## 5. Work breakdown
@@ -80,8 +81,8 @@ Hours are from the plan. Status is from source read in this session; per-task co
 | E10-S1-T7 | Gradients, shaders, shadows | 3 | Written, not compiled or run: linear, radial and sweep gradients; blurred shadows (`drawShadow`, Skia mask blur; software backend draws hard-edged shadows, no blur) | Tests pass on macOS (`swift test`, 310 tests) |
 | E10-S2-T1 | Metal surface (macOS) | 4 | Written, not compiled or run: shim context and canvas (`adiga_skia_metal_*`), `SkiaMetalRenderer`, `PictureSurface` seam, `MetalSurface`, `MacHost(presentation: .metal)`, Counter `--metal` | Built on macOS. `Counter --metal --pump-frames 600`: mean 8.86 ms, p95 14.19 ms, worst 26.12 ms, 14 of 600 over budget. Live window check pending |
 | E10-S2-T2 | Vulkan/GL (Linux) | 4 | Not started | M3 |
-| E10-S2-T3 | D3D12 or Vulkan (Windows) | 4 | Not started | M3 |
-| E10-S2-T4 | Context lifecycle, resize, present | 4 | Partial: Metal context create/destroy and per-frame drawable present written, not run | Verify resize and drawable reuse on macOS |
+| E10-S2-T3 | D3D12 (Windows) | 4 | Built and run: Direct3D 12 presenter in the shim (`adiga_d3d_presenter_*`: device, swap chain, offscreen target, timestamp queries, device-loss rebuild), `SkiaD3DRenderer`, `Win32D3DSurface`. Counter GPU frame time mean 0.34 ms. Vulkan not used. | Device-loss rebuild not run; DPI and multi-monitor not tested |
+| E10-S2-T4 | Context lifecycle, resize, present | 4 | Metal (macOS): written, not run. Direct3D 12 (Windows): create, resize and present run; device-loss rebuild written, not run | Test device loss on Windows; verify Metal resize on macOS |
 | E10-S2-T5 | Retained layer raster cache | 4 | Not started | Only if needed for 60 fps |
 | E10-S2-T6 | Shader/pipeline warm-up | 3 | Not started | Only if needed for 60 fps |
 | E10-S3-T1 | Benchmark scenes | 3 | Not found | Add scenes: lists, text, blur, clips |

@@ -5,19 +5,11 @@ For the coding agent that continues on Linux and Windows. Read [README.md](READM
 
 ## 1. Repository state
 
-- **Branch:** `m1-second-part`. **Last commit:** `d81c944` "M1 Second part". CI on that commit passed on `macos-15` and
-  `ubuntu-24.04` (run recorded in the dashboard, push run, Success, 8m 58s).
-- **Uncommitted work since `d81c944`** (not yet in CI; commit or stash before you rely on it):
-  - Modified: `Adiga-Milestone-Dashboard.md`, `Adiga-Skia-Backend-Spec.md`, `Sources/AdigaGraphics/Canvas.swift`,
-    `Sources/AdigaGraphics/PictureCodec.swift`, `Sources/AdigaSkia/SkiaBackend.swift`,
-    `Sources/AdigaSoftware/SoftwareBackend.swift`, `Sources/CSkia/adiga_skia.cpp`, `Sources/CSkia/include/adiga_skia.h`.
-  - New: `Sources/AdigaSkia/SkiaImageCodec.swift`, `Sources/CSkia/adiga_skia_codec.cpp`,
-    `Tests/AdigaGraphicsTests/DrawShadowCommandTests.swift`, `Tests/AdigaSkiaTests/SkiaGradientsAndLayersTests.swift`,
-    `Tests/AdigaSkiaTests/SkiaImageCodecTests.swift`, `Tests/AdigaSkiaTests/SkiaShadowTests.swift`,
-    `Tests/AdigaSoftwareTests/ShadowSoftwareTests.swift`.
-  - Also new at the root: `README.md`, `AI-KNOWLEDGE.md`, `HANDOFF.md`.
-  - Earlier commits already contain the Metal surface, the `PictureSurface` seam, `drawImage`, `Image` widget and the
-    Counter `--metal` flag (now the default; `--cpu` opts out). Check with `git log -- Sources/AdigaMacOS/MetalSurface.swift` if in doubt.
+- **Branch:** `main`. The Windows work is merged: Direct3D 12 presentation, GPU timing, device-loss rebuild, translucent
+  readback, named-key input, clipboard and cursor shapes. The CI workflow runs only when started by hand
+  (`workflow_dispatch`), and its matrix includes `windows-2022`.
+- **Local, not pushed:** `untrack-skia-archives` (commit `6444487`) removes the generated Skia archives from git. Push it
+  only when asked.
 - **Test status on macOS:** `swift test` passed with 310 tests and no failures (developer run on macOS, after the
   uncommitted changes were made). Not yet run in CI.
 
@@ -33,6 +25,7 @@ For the coding agent that continues on Linux and Windows. Read [README.md](READM
 | E10-S1-T7 gradients and shadows | Written; tests pass | radial and sweep gradients; blurred shadows (Skia); software shadows without blur |
 | E10-S2-T1 Metal surface | Built and run | `SkiaMetalRenderer`, `MetalSurface`, `MacHost(presentation: .metal)` |
 | E11 macOS embedder | Source present; M1 criterion met | `MacHost.swift`, `MetalSurface.swift` |
+| E16 Windows embedder | Partial: runs on Windows | Counter: Direct3D 12 GPU frame time 0.34 ms, CPU path 4.9 ms per frame (dashboard, Windows measurements) |
 
 ## 3. What is not done
 
@@ -87,15 +80,21 @@ For the coding agent that continues on Linux and Windows. Read [README.md](READM
 7. **CI:** `ubuntu-24.04` already runs `swift build` and `swift test` without Skia. After step 1 to 5, the Linux job can run
    `scripts/skia/fetch-skia.sh` on Linux as well, with the Linux slice.
 
-### 4.2 Windows (E10-S2-T3, then E16)
+### 4.2 Windows (E10-S2-T3, E16): done, with gaps
 
-1. **Windows Testing link:** `ci.yml` has `windows-latest` disabled. The reason is in its comment: the `Testing` product
-   fails to link against `FoundationEssentials` on Windows. Fix that first, or the Windows job stays off.
-2. **Skia on Windows:** same as Linux steps 1 to 3, using the `windows-x64` and `windows-arm64` zips. Confirm the MSVC
-   runtime and the system libraries the archive expects. Data unavailable until checked.
-3. **GPU API:** D3D12 or Vulkan. Decide with the developer first.
-4. **Embedder (E16):** a Win32 `PlatformHost` (E16-S1). Same pattern as the macOS and Linux hosts.
-5. **Re-enable `windows-latest`** in `ci.yml` once `swift test` links.
+Done:
+1. **Testing link:** `Package.swift` links swift-testing only on macOS and Linux. Windows uses the toolchain's Testing
+   library. CI runs Windows with `windows-2022`.
+2. **Skia:** `ThirdParty/skia/windows-shared/` is a committed local build with Direct3D 12 enabled (see its README).
+3. **GPU API:** Direct3D 12 is the default presentation (`adiga_d3d_presenter_*` in the shim, `SkiaD3DRenderer`,
+   `Win32D3DSurface`). Vulkan is not built.
+4. **Embedder (E16):** `Sources/AdigaWin32`: window, vsync, mouse, named keys, plain-text clipboard, cursor shapes and
+   regions, Direct3D 12 or CPU presentation.
+
+Open:
+- The device-loss rebuild path has not run. DPI and multi-monitor are untested.
+- Printable text input is not built (E12 is not started).
+- `scripts/skia/fetch-skia.sh` builds macOS only. Windows uses the committed `windows-shared/` instead.
 
 ### 4.3 Verification for each platform
 
