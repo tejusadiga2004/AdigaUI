@@ -91,8 +91,30 @@ final class MacView: NSView {
         emitPointer(.move, event)
     }
 
+    /// Pointer movement with no button down, for hover. Needs `acceptsMouseMovedEvents` on the window (set below).
+    override func mouseMoved(with event: NSEvent) {
+        emitPointer(.hover, event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        inputContinuation?.yield(.pointer(PointerEvent(phase: .exit, position: Offset(dx: 0, dy: 0))))
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
+    }
+
+    /// Points per wheel line. Trackpads report points already; a classic wheel reports lines. The factor is an
+    /// assumption (AppKit does not define it) and should be tuned by hand.
+    static let pointsPerWheelLine = 10.0
+
+    /// Wheel and trackpad scrolling, in logical points, with AppKit's sign. Whether a positive `dy` moves content up
+    /// or down depends on the user's natural-scrolling setting; check it by hand before wiring a scroll view.
     override func scrollWheel(with event: NSEvent) {
-        emitPointer(.scroll, event, delta: Offset(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY))
+        let scale = event.hasPreciseScrollingDeltas ? 1 : Self.pointsPerWheelLine
+        let delta = Offset(dx: event.scrollingDeltaX * scale, dy: event.scrollingDeltaY * scale)
+        emitPointer(.scroll, event, delta: delta)
     }
 
     /// Key presses. Repeats arrive as further key downs; `KeyEvent` has no repeat flag. Not passed to `super`,
@@ -136,10 +158,18 @@ final class MacView: NSView {
     }
 
     /// Converts the event location to logical points, origin at the top left.
-    private func emitPointer(_ phase: PointerPhase, _ event: NSEvent, delta: Offset = .zero) {
+    private func emitPointer(
+        _ phase: PointerPhase, _ event: NSEvent, delta: Offset = .zero, magnification: Double = 0
+    ) {
         let point = convert(event.locationInWindow, from: nil)
         let position = Offset(dx: point.x, dy: point.y)
-        inputContinuation?.yield(.pointer(PointerEvent(phase: phase, position: position, scrollDelta: delta)))
+        inputContinuation?.yield(
+            .pointer(PointerEvent(phase: phase, position: position, scrollDelta: delta, magnification: magnification)))
+    }
+
+    /// Trackpad pinch. `magnification` is the change in scale for this step, so it is reported as is.
+    override func magnify(with event: NSEvent) {
+        emitPointer(.magnify, event, magnification: event.magnification)
     }
 
     /// Sends a key press or release. Named keys use the table in `MacKeyMapping`. Other keys use the characters
@@ -270,10 +300,10 @@ public enum MacPresentation: Sendable {
 /// The macOS embedder: one window, one content view, the display-link vsync, and mouse and resize input.
 ///
 /// Create it on the main actor, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`.
-/// Keyboard input is mapped (E11-S1-T6), and the clipboard and cursor shapes are exposed (E11-S1-T8). Not yet: menu
-/// bar and lifecycle (E11-S1-T10) and live-resize throttling (E11-S1-T9).
+/// Keyboard input (E11-S1-T6), the clipboard and cursor shapes (E11-S1-T8), live-resize throttling (E11-S1-T9), the
+/// menu bar and activation or termination events (E11-S1-T10) are in place.
 @MainActor
-public final class MacHost: PlatformHost {
+public final class MacHost: PlatformHost, CursorSetting {
     /// The window that shows the app.
     public let window: NSWindow
     /// The surface that `runApp` presents frames to: `MacSurface` for `.cpu`, `MetalSurface` for `.metal`.
@@ -300,6 +330,7 @@ public final class MacHost: PlatformHost {
         appDelegate = MacAppDelegate()
         application.delegate = appDelegate
         application.setActivationPolicy(.regular)
+        application.mainMenu = MacMenu.makeMainMenu()
 
         let contentRect = NSRect(x: 0, y: 0, width: config.width, height: config.height)
         window = NSWindow(
@@ -372,6 +403,7 @@ public final class MacHost: PlatformHost {
         clipboard = MacClipboard()
         view.inputContinuation = continuation
         view.observeSystemChanges()
+        MacHost.observeLifecycle(continuation)
 
         let vsyncSource = MacVsync()
         self.vsyncSource = vsyncSource
@@ -401,6 +433,20 @@ public final class MacHost: PlatformHost {
     static func currentSystemInfo(scale: Double) -> SystemInfo {
         let isDark = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return SystemInfo(devicePixelRatio: scale, isDarkMode: isDark, locale: Locale.current.identifier)
+    }
+
+    /// Reports activation, deactivation and termination as `.lifecycleChanged`.
+    private static func observeLifecycle(_ continuation: AsyncStream<PlatformEvent>.Continuation) {
+        let changes: [(Notification.Name, AppLifecycleState)] = [
+            (NSApplication.didBecomeActiveNotification, .active),
+            (NSApplication.didResignActiveNotification, .inactive),
+            (NSApplication.willTerminateNotification, .terminating),
+        ]
+        for (name, state) in changes {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                continuation.yield(.lifecycleChanged(state))
+            }
+        }
     }
 
     /// Shows `shape` as the cursor. It stays until another shape is set or AppKit resets it, for example when the

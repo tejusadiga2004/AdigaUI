@@ -25,6 +25,8 @@ let package = Package(
         .library(name: "AdigaSkia", targets: ["AdigaSkia"]),
         .library(name: "AdigaMacOS", targets: ["AdigaMacOS"]),
         .executable(name: "Counter", targets: ["CounterApp"]),
+        .executable(name: "ScrollDemo", targets: ["ScrollDemoApp"]),
+        .executable(name: "InputDemo", targets: ["InputDemoApp"]),
     ],
     dependencies: [
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
@@ -139,6 +141,22 @@ let package = Package(
             ],
             path: "Examples/Counter"
         ),
+        // E14-S2-T4 drag-direction check (Examples/ScrollDemo). macOS only in practice.
+        .executableTarget(
+            name: "ScrollDemoApp",
+            dependencies: [
+                "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+            ],
+            path: "Examples/ScrollDemo"
+        ),
+        // E13 on-screen checks: hover, cursor, tap, double tap, long press, pinch, focus, Tab and shortcuts.
+        .executableTarget(
+            name: "InputDemoApp",
+            dependencies: [
+                "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+            ],
+            path: "Examples/InputDemo"
+        ),
 
         .testTarget(
             name: "AdigaFrameworkTests",
@@ -196,7 +214,7 @@ let package = Package(
         .testTarget(
             name: "AdigaMacOSTests",
             dependencies: [
-                "AdigaMacOS",
+                "AdigaMacOS", "AdigaFoundation", "AdigaGraphics", "AdigaRenderer", "AdigaSkia",
                 .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ]
         ),

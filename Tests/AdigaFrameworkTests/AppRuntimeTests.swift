@@ -207,6 +207,24 @@ private func pictureDrawsRect(_ picture: Picture?, color: Color) -> Bool {
         runtime.stop()
     }
 
+    @Test func lifecycleStartsActiveAndFollowsHostEvents() async {
+        let (runtime, platform, _) = makeRuntime(ColoredBox(color: red), width: 100, height: 100)
+        #expect(runtime.lifecycle == .active)
+
+        platform.inject(.lifecycleChanged(.inactive))
+        for _ in 0..<50 where runtime.lifecycle != .inactive {
+            await Task.yield()
+        }
+        #expect(runtime.lifecycle == .inactive)
+
+        platform.inject(.lifecycleChanged(.terminating))
+        for _ in 0..<50 where runtime.lifecycle != .terminating {
+            await Task.yield()
+        }
+        #expect(runtime.lifecycle == .terminating)
+        runtime.stop()
+    }
+
     @Test func rootMediaQueryReachesWidgetsAndFollowsSystemChanges() async {
         let light = Color(value: 0xFF00_FF00)
         let app = Builder { context in

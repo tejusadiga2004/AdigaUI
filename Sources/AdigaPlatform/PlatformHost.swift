@@ -17,6 +17,12 @@ public enum PointerPhase: Hashable, Sendable {
     case up
     case move
     case scroll
+    /// A trackpad pinch step. The change in scale is in `PointerEvent.magnification`.
+    case magnify
+    /// The pointer moved with no button down. Used for hover.
+    case hover
+    /// The pointer left the window. Ends every hover.
+    case exit
 }
 
 public struct PointerEvent: Hashable, Sendable {
@@ -26,11 +32,14 @@ public struct PointerEvent: Hashable, Sendable {
     public var position: Offset
     /// Scroll delta in logical pixels; zero for non-scroll phases.
     public var scrollDelta: Offset
+    /// Change in scale for a `.magnify` phase, as a fraction: 0.1 means the content grew by 10 percent. Zero otherwise.
+    public var magnification: Double
 
-    public init(phase: PointerPhase, position: Offset, scrollDelta: Offset = .zero) {
+    public init(phase: PointerPhase, position: Offset, scrollDelta: Offset = .zero, magnification: Double = 0) {
         self.phase = phase
         self.position = position
         self.scrollDelta = scrollDelta
+        self.magnification = magnification
     }
 }
 
@@ -50,6 +59,15 @@ public enum PlatformEvent: Hashable, Sendable {
     case resized(width: Int, height: Int, scale: Double)
     /// The appearance (light or dark), the backing scale or the locale changed. Carries the new values.
     case systemInfoChanged(SystemInfo)
+    /// The app became active, went inactive, or is about to terminate.
+    case lifecycleChanged(AppLifecycleState)
+}
+
+/// Whether the app is frontmost, in the background, or quitting.
+public enum AppLifecycleState: Hashable, Sendable {
+    case active
+    case inactive
+    case terminating
 }
 
 /// Source of frame callbacks. Embedders call back once per display refresh (CVDisplayLink, DXGI vblank, frame clock).

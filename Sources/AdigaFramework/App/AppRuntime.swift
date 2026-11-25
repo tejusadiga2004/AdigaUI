@@ -45,6 +45,17 @@ public final class AppRuntime {
     public private(set) var lastPicture: Picture?
     /// The hit path of the most recent pointer event, or `nil` if none has arrived.
     public private(set) var lastPointerHit: HitTestResult?
+
+    /// The listeners that received the current pointer-down. Its moves and up go to these until the pointer lifts.
+    private var pointerTargets: [RenderPointerListener] = []
+
+    /// The boxes the pointer is over, for hover. Updated by `.hover` and `.exit` events.
+    private var hoveredListeners: [RenderPointerListener] = []
+
+    /// The host, if it can set the cursor. Hosts that cannot set it leave this nil.
+    private let cursorHost: (any CursorSetting)?
+    /// The cursor last sent to the host.
+    private var lastCursor: CursorShape = .arrow
     /// Number of frames presented to the surface.
     public private(set) var presentCount = 0
 
@@ -54,6 +65,10 @@ public final class AppRuntime {
     /// The host's latest system values: appearance, backing scale and locale. Updated by `.systemInfoChanged`.
     /// Widgets do not read this yet; `MediaQuery` is not inserted by the runtime.
     public private(set) var systemInfo: SystemInfo
+
+    /// Whether the app is active, inactive or terminating, from the host's `.lifecycleChanged` events. Starts as
+    /// `.active`, since a host shows its window when the app starts; the first event from the host replaces it.
+    public private(set) var lifecycle: AppLifecycleState = .active
 
     private let rootWidget: RootWidget
     /// The root `MediaQuery`'s data. Updated when the size, scale or system info changes.
@@ -91,7 +106,9 @@ public final class AppRuntime {
         let binding = AdigaBinding(scheduler: FrameScheduler(vsync: vsync, runLoop: runLoop, clock: SystemClock()))
         self.binding = binding
         self.buildOwner = BuildOwner(scheduler: binding.scheduler)
-        self.pipelineOwner = PipelineOwner()
+        let owner = PipelineOwner()
+        owner.focusManager = FocusManager()
+        self.pipelineOwner = owner
         let descriptor = surface.descriptor
         let media = ValueNotifier(
             MediaQueryData(
@@ -110,6 +127,7 @@ public final class AppRuntime {
         self.surface = surface
         self.backend = backend
         self.background = background
+        self.cursorHost = host as? CursorSetting
         self.vsync = vsync
         self.runLoop = runLoop
         self.systemInfo = host.systemInfo
@@ -126,6 +144,13 @@ public final class AppRuntime {
             self?.drawFrame()
         }
         // A render change outside a frame requests one. Inside a frame, the frame draws it.
+        // Timed gestures run their timers on the same run loop as frames.
+        pipelineOwner.scheduleGestureWork = { delay, work in
+            let box = MainWork(work)
+            runLoop.postAfter(delay) {
+                MainActor.assumeIsolated { box.run() }
+            }
+        }
         pipelineOwner.onNeedsFrame = { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, !self.inFrame else { return }
@@ -182,16 +207,66 @@ public final class AppRuntime {
         return result
     }
 
-    /// Hit tests `event.position`, records the path in `lastPointerHit`, and delivers the event to every
-    /// `RenderPointerListener` in the path, topmost first.
+    /// Hit tests `event.position` and records the path in `lastPointerHit`. A pointer-down goes to every
+    /// `RenderPointerListener` in the path, topmost first, and those listeners receive that pointer's moves and up
+    /// until it lifts, wherever it goes. A scroll goes to the listeners in the path.
     @discardableResult
     public func handlePointerEvent(_ event: PointerEvent) -> HitTestResult {
         let result = hitTest(event.position)
         lastPointerHit = result
-        for entry in result.path {
-            (entry.target as? RenderPointerListener)?.handle(event)
+        switch event.phase {
+        case .down:
+            pointerTargets = result.path.compactMap { $0.target as? RenderPointerListener }
+            for listener in pointerTargets {
+                listener.handle(event)
+            }
+        case .move, .up:
+            let targets = pointerTargets
+            if event.phase == .up {
+                pointerTargets = []
+            }
+            for listener in targets {
+                listener.handle(event)
+            }
+        case .scroll, .magnify:
+            for entry in result.path {
+                (entry.target as? RenderPointerListener)?.handle(event)
+            }
+        case .hover:
+            updateHover(result.path.compactMap { $0.target as? RenderPointerListener }.filter { $0.hasHoverHandlers })
+        case .exit:
+            updateHover([])
         }
         return result
+    }
+
+    /// Hover enter and exit: a box is hovered while the pointer is over it. Boxes that are no longer under the pointer
+    /// get `exitHover()`, and new ones get `enterHover()`.
+    private func updateHover(_ current: [RenderPointerListener]) {
+        let previous = hoveredListeners
+        hoveredListeners = current
+        for listener in previous where !current.contains(where: { $0 === listener }) {
+            listener.exitHover()
+        }
+        for listener in current where !previous.contains(where: { $0 === listener }) {
+            listener.enterHover()
+        }
+        updateCursor(current)
+    }
+
+    /// Shows the innermost hovered box's cursor, or the arrow when none sets one. Only a change is sent to the host.
+    private func updateCursor(_ current: [RenderPointerListener]) {
+        guard let cursorHost else { return }
+        let shape = current.first(where: { $0.hoverCursor != nil })?.hoverCursor ?? .arrow
+        guard shape != lastCursor else { return }
+        lastCursor = shape
+        cursorHost.setCursor(shape)
+    }
+
+    /// Routes a key press or release to the focused node, or to its shortcuts. Returns whether a handler used it.
+    @discardableResult
+    public func handleKeyEvent(_ event: KeyEvent) -> Bool {
+        pipelineOwner.focusManager?.handleKey(event) ?? false
     }
 
     /// Cancels the input task. The runtime keeps its last frame and stops reacting to host input.
@@ -265,11 +340,13 @@ public final class AppRuntime {
             resize(width: width, height: height, scale: scale)
         case .pointer(let pointer):
             handlePointerEvent(pointer)
-        case .key:
-            break
+        case .key(let key):
+            handleKeyEvent(key)
         case .systemInfoChanged(let info):
             systemInfo = info
             updateMediaQuery()
+        case .lifecycleChanged(let state):
+            lifecycle = state
         }
     }
 }

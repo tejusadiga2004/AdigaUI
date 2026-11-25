@@ -18,7 +18,14 @@ public final class PipelineOwner {
     /// The embedder decides whether that needs a frame. `AppRuntime` sets it.
     public var onNeedsFrame: (() -> Void)?
 
-    /// Creates an owner with no root.
+    /// Runs `work` on the UI thread after `delay`. Timed gestures (long press) use it. `AppRuntime` sets it. Nil in a
+    /// tree without a runtime, where timed gestures cannot fire.
+    public var scheduleGestureWork: (@MainActor (Duration, @escaping @MainActor () -> Void) -> Void)?
+
+    /// Which node has keyboard focus for this app. `Focus` widgets attach their nodes to it.
+    public var focusManager: FocusManager?
+
+    /// Creates an owner with no root and no focus manager. `AppRuntime` sets `focusManager`.
     public init() {}
 
     /// Sets the root of the tree. The previous root is detached.

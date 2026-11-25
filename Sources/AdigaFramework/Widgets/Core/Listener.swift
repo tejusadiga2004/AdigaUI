@@ -1,28 +1,103 @@
-/// Calls `onPointerDown` when a pointer goes down inside it or its child (Flutter's Listener, the M1 subset).
+import AdigaFoundation
+import AdigaPlatform
+
+/// Calls `onPointerDown` when a pointer goes down inside it or its child, and `onScroll` for scroll events there
+/// (Flutter's Listener, with taps and vertical drags through a gesture arena).
 ///
-/// This is the minimal input widget the counter app needs. Gestures, focus and scrolling are E13 and E14.
+/// A tap and a vertical drag that start on this widget compete in one arena. A drag starts after the pointer moves
+/// more than 8 points along y, and its moves keep reaching this widget even when the pointer leaves it. Focus and
+/// keyboard shortcuts are E13 S3. Scrolling a view is done by giving `onVerticalDragUpdate` and `onScroll` to a
+/// `ScrollController`, for example `Listener(onScroll: { controller.scrollBy(-$0.dy) }, ...)`.
 public struct Listener: SingleChildRenderObjectWidget {
     /// Identity among siblings.
     public var key: Key?
     /// Called on each pointer-down event that hits this widget.
     public var onPointerDown: (@MainActor () -> Void)?
+    /// Called on each scroll event that hits this widget, with the scroll delta in logical points.
+    public var onScroll: (@MainActor (Offset) -> Void)?
+    /// Called once when a tap that started on this widget wins.
+    public var onTap: (@MainActor () -> Void)?
+    /// Called with the vertical movement in logical points once a drag that started here begins. The first call
+    /// carries the whole distance moved so far.
+    public var onVerticalDragUpdate: (@MainActor (Double) -> Void)?
+    /// Called once when a vertical drag that started here ends.
+    public var onVerticalDragEnd: (@MainActor () -> Void)?
+    /// Called once when a long press that started here wins: the pointer stays down, still, for about half a second.
+    public var onLongPress: (@MainActor () -> Void)?
+    /// Called once when two taps close together land here. While it is set, a single tap waits about 300 ms before
+    /// `onTap` fires.
+    public var onDoubleTap: (@MainActor () -> Void)?
+    /// Called for each trackpad pinch step here, with the change in scale as a fraction.
+    public var onMagnify: (@MainActor (Double) -> Void)?
+    /// Called when the pointer moves onto this widget with no button down.
+    public var onHoverEnter: (@MainActor () -> Void)?
+    /// Called when the pointer moves off this widget, or leaves the window.
+    public var onHoverExit: (@MainActor () -> Void)?
+    /// The cursor shown while the pointer is over this widget, if the host can set cursors.
+    public var hoverCursor: CursorShape?
     /// The child, or nil for an empty hit area.
     public var child: (any Widget)?
 
     /// Creates a listener widget.
-    public init(key: Key? = nil, onPointerDown: (@MainActor () -> Void)? = nil, child: (any Widget)? = nil) {
+    public init(
+        key: Key? = nil,
+        onPointerDown: (@MainActor () -> Void)? = nil,
+        onScroll: (@MainActor (Offset) -> Void)? = nil,
+        onTap: (@MainActor () -> Void)? = nil,
+        onVerticalDragUpdate: (@MainActor (Double) -> Void)? = nil,
+        onVerticalDragEnd: (@MainActor () -> Void)? = nil,
+        onLongPress: (@MainActor () -> Void)? = nil,
+        onDoubleTap: (@MainActor () -> Void)? = nil,
+        onMagnify: (@MainActor (Double) -> Void)? = nil,
+        onHoverEnter: (@MainActor () -> Void)? = nil,
+        onHoverExit: (@MainActor () -> Void)? = nil,
+        hoverCursor: CursorShape? = nil,
+        child: (any Widget)? = nil
+    ) {
+        self.onHoverEnter = onHoverEnter
+        self.onHoverExit = onHoverExit
+        self.hoverCursor = hoverCursor
         self.key = key
         self.onPointerDown = onPointerDown
+        self.onScroll = onScroll
+        self.onTap = onTap
+        self.onVerticalDragUpdate = onVerticalDragUpdate
+        self.onVerticalDragEnd = onVerticalDragEnd
+        self.onLongPress = onLongPress
+        self.onDoubleTap = onDoubleTap
+        self.onMagnify = onMagnify
         self.child = child
     }
 
-    /// Creates a `RenderPointerListener` with this handler.
+    /// Creates a `RenderPointerListener` with these handlers.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderPointerListener(onPointerDown: onPointerDown)
+        RenderPointerListener(
+            onPointerDown: onPointerDown,
+            onScroll: onScroll,
+            onTap: onTap,
+            onVerticalDragUpdate: onVerticalDragUpdate,
+            onVerticalDragEnd: onVerticalDragEnd,
+            onLongPress: onLongPress,
+            onDoubleTap: onDoubleTap,
+            onMagnify: onMagnify,
+            onHoverEnter: onHoverEnter,
+            onHoverExit: onHoverExit,
+            hoverCursor: hoverCursor)
     }
 
-    /// Replaces the handler on an existing `RenderPointerListener`.
+    /// Replaces the handlers on an existing `RenderPointerListener`.
     public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
-        (renderObject as? RenderPointerListener)?.onPointerDown = onPointerDown
+        guard let listener = renderObject as? RenderPointerListener else { return }
+        listener.onPointerDown = onPointerDown
+        listener.onScroll = onScroll
+        listener.onTap = onTap
+        listener.onVerticalDragUpdate = onVerticalDragUpdate
+        listener.onVerticalDragEnd = onVerticalDragEnd
+        listener.onLongPress = onLongPress
+        listener.onDoubleTap = onDoubleTap
+        listener.onMagnify = onMagnify
+        listener.onHoverEnter = onHoverEnter
+        listener.onHoverExit = onHoverExit
+        listener.hoverCursor = hoverCursor
     }
 }
