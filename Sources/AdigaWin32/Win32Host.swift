@@ -289,9 +289,22 @@ final class Win32Window: Sendable {
         case UINT(WM_DESTROY):
             // The window is the app: closing it ends the process, as the macOS embedder does.
             ExitProcess(0)
+        case UINT(WM_KEYDOWN), UINT(WM_KEYUP):
+            emitKey(wParam, isDown: message == UINT(WM_KEYDOWN))
+            return 0
+        case UINT(WM_SYSKEYDOWN), UINT(WM_SYSKEYUP):
+            // System keys (Alt, F10) keep their default handling, so Alt+F4 still closes the window.
+            emitKey(wParam, isDown: message == UINT(WM_SYSKEYDOWN))
+            return nil
         default:
             return nil
         }
+    }
+
+    /// Reports a named key. Repeats arrive as further key downs, as on macOS.
+    private func emitKey(_ wParam: WPARAM, isDown: Bool) {
+        guard let name = Win32KeyMapping.name(forVirtualKey: UInt16(truncatingIfNeeded: wParam)) else { return }
+        input.yield(.key(KeyEvent(key: name, isDown: isDown)))
     }
 
     /// Client coordinates of the pointer in logical points (device pixels divided by the scale).
