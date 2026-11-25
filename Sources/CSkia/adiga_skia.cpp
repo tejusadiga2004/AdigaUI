@@ -662,8 +662,10 @@ namespace {
 // Blocks until the last submitted frame has finished on the GPU.
 void waitForGpu(adiga_d3d_presenter* p) {
     if (p->fence->GetCompletedValue() < p->fenceValue) {
-        p->fence->SetEventOnCompletion(p->fenceValue, p->fenceEvent);
-        WaitForSingleObject(p->fenceEvent, INFINITE);
+        // If the device was removed the event never fires, so only wait when the fence could be armed.
+        if (SUCCEEDED(p->fence->SetEventOnCompletion(p->fenceValue, p->fenceEvent))) {
+            WaitForSingleObject(p->fenceEvent, INFINITE);
+        }
     }
 }
 
@@ -886,10 +888,10 @@ int adiga_d3d_presenter_end(adiga_d3d_presenter* p, adiga_skia_canvas* canvas) {
     waitForGpu(p);
     Microsoft::WRL::ComPtr<ID3D12Resource> back;
     if (FAILED(p->swapChain->GetBuffer(p->swapChain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)))) {
-        return -1;
+        return -2;
     }
     if (FAILED(p->allocator->Reset()) || FAILED(p->list->Reset(p->allocator.Get(), nullptr))) {
-        return -1;
+        return -2;
     }
     transition(p->list.Get(), p->offscreen.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
     transition(p->list.Get(), back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -907,13 +909,14 @@ int adiga_d3d_presenter_end(adiga_d3d_presenter* p, adiga_skia_canvas* canvas) {
         p->slotStarted[slot] = false;
         p->slotFence[slot] = p->fenceValue + 1;  // the value this frame's Signal below will reach
     }
-    if (FAILED(p->list->Close())) return -1;
+    if (FAILED(p->list->Close())) return -2;
 
     ID3D12CommandList* lists[] = {p->list.Get()};
     p->queue->ExecuteCommandLists(1, lists);
-    p->swapChain->Present(0, 0);
+    HRESULT presented = p->swapChain->Present(0, 0);
     p->queue->Signal(p->fence.Get(), ++p->fenceValue);
-    return 0;
+    // Present fails when the device is removed or reset. The frame is lost, and the caller must rebuild.
+    return FAILED(presented) ? -2 : 0;
 }
 
 }  // extern "C"
