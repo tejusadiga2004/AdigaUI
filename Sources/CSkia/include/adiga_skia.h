@@ -200,6 +200,28 @@ void adiga_skia_metal_context_destroy(adiga_skia_metal_context* context);
 adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* context, const void* texture,
                                                   int32_t width, int32_t height);
 
+/*
+ * Direct3D 12 presentation (Windows). The presenter owns a D3D12 device and queue, a DXGI swap chain on `hwnd`, a
+ * Skia Ganesh context, and an offscreen render target. Each frame: begin returns a canvas that draws into the
+ * offscreen target (resizing it when width x height changes), the caller draws with the usual adiga_skia_* calls,
+ * and end submits the Skia work, copies the target into the back buffer and presents.
+ *
+ * `end` always releases the canvas, even on failure, so the caller must not destroy it or flush it.
+ */
+typedef struct adiga_d3d_presenter adiga_d3d_presenter;
+
+/// Creates a presenter for the window `hwnd` (an HWND) with an initial size in device pixels. Returns NULL on failure.
+adiga_d3d_presenter* adiga_d3d_presenter_create(void* hwnd, int32_t width, int32_t height);
+
+/// Waits for the GPU to finish and destroys the presenter. Destroy every canvas it returned first.
+void adiga_d3d_presenter_destroy(adiga_d3d_presenter* presenter);
+
+/// Returns a canvas that draws into the offscreen target at width x height, or NULL on failure.
+adiga_skia_canvas* adiga_d3d_presenter_begin(adiga_d3d_presenter* presenter, int32_t width, int32_t height);
+
+/// Submits the canvas's work, copies the target into the back buffer, and presents. Returns 0 on success.
+int adiga_d3d_presenter_end(adiga_d3d_presenter* presenter, adiga_skia_canvas* canvas);
+
 #ifdef __cplusplus
 }
 #endif

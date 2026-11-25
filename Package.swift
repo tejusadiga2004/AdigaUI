@@ -61,6 +61,9 @@ let package = Package(
                 .linkedLibrary("skshaper", .when(platforms: [.windows])),
                 .linkedLibrary("skunicode_core", .when(platforms: [.windows])),
                 .linkedLibrary("skunicode_icu", .when(platforms: [.windows])),
+                // Direct3D 12 presentation (adiga_d3d_presenter_*) and the DXGI swap chain.
+                .linkedLibrary("d3d12", .when(platforms: [.windows])),
+                .linkedLibrary("dxgi", .when(platforms: [.windows])),
                 // Skia's Ganesh Metal backend (E10-S2-T1) references Objective-C Metal classes in libSkiaAll.a.
                 .linkedFramework("Metal", .when(platforms: [.macOS])),
                 .linkedFramework("CoreFoundation", .when(platforms: [.macOS])),
@@ -119,7 +122,7 @@ let package = Package(
         // The module is empty on other platforms.
         .target(
             name: "AdigaWin32",
-            dependencies: ["AdigaFoundation", "AdigaPlatform", "AdigaRenderer"],
+            dependencies: ["AdigaFoundation", "AdigaPlatform", "AdigaRenderer", "AdigaSkia"],
             linkerSettings: [
                 .linkedLibrary("user32", .when(platforms: [.windows])),
                 .linkedLibrary("gdi32", .when(platforms: [.windows])),
