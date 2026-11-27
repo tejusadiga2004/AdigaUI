@@ -133,6 +133,16 @@ Counter, Release build, `--pump-frames 300`, 480×320 window, Skia m160 Shared b
 | Direct3D 12 (default) | 0.43 / 0.52 / 9.68 ms | 0.36 / 0.46 ms (298 samples) | Presents through a DXGI swap chain; the window resize was exercised |
 | CPU raster (`--cpu`) | 4.95 / 7.00 / 11.96 ms | n/a | StretchDIBits present; opaque background |
 
+Presented frame rate (E16 step 1.1), Release build, `--seconds 10 --taps-per-second 60`, 480×320 window, same machine. Two runs:
+
+| Run | Frames presented | Presented fps | Interval mean / p95 / worst |
+|---|---|---|---|
+| 1 | 483 over 9.97 s | 48.3 | 20.68 / 20.75 / 235.79 ms |
+| 2 | 490 over 10.00 s | 48.9 | 20.45 / 20.87 / 244.14 ms |
+| 3 (both displays at 60 Hz) | 586 over 9.98 s | 58.6 | 17.05 / 17.06 / 226.79 ms |
+
+Run 3 meets the M1 criterion of about 58 fps (macOS: 58.8 fps on a 120 Hz display). Before the change, both displays were set below 60 Hz: `DISPLAY1` at 30 Hz and `DISPLAY2` at 50 Hz (`EnumDisplaySettingsW`). Both offer 60 Hz modes. The 48 to 49 fps of runs 1 and 2 matched the 50 Hz `DwmFlush` rate, and the rate did not change when the window moved to `DISPLAY1`. With the refresh rate at 60 Hz, `DwmFlush` returned at 60 Hz (mean 16.67 ms, p95 17.18 ms, 299 returns over 5 s). The worst frame of about 227 ms is in every run, including run 3, so it is probably the first frame. It is not yet confirmed. `DwmGetCompositionTimingInfo` failed with `0x88980090` for every struct size and handle tried, so the composition rate was not read directly.
+
 Translucent CPU raster readback (480×320 frame with a translucent layer, 200 renders, `SkiaBackend.render`):
 
 | Readback | Translucent frame | Opaque frame |
