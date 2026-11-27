@@ -113,7 +113,8 @@ let package = Package(
         .target(
             name: "Adiga",
             dependencies: [
-                "AdigaFoundation", "AdigaGraphics", "AdigaFramework", "AdigaPlatform", "AdigaSkia", "AdigaMacOS",
+                "AdigaFoundation", "AdigaGraphics", "AdigaFramework", "AdigaPlatform", "AdigaSkia",
+                .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])),
             ]
         ),
         .target(
@@ -148,7 +149,7 @@ let package = Package(
         .executableTarget(
             name: "CounterApp",
             dependencies: [
-                "AdigaFoundation", "AdigaFramework", "AdigaGraphics", "AdigaMacOS", "AdigaPlatform", "AdigaRenderer",
+                "AdigaFoundation", "AdigaFramework", "AdigaGraphics", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaRenderer",
                 "AdigaSkia", "AdigaWin32",
             ],
             path: "Examples/Counter"
@@ -157,7 +158,7 @@ let package = Package(
         .executableTarget(
             name: "ScrollDemoApp",
             dependencies: [
-                "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+                "AdigaFoundation", "AdigaFramework", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/ScrollDemo"
         ),
@@ -165,7 +166,7 @@ let package = Package(
         .executableTarget(
             name: "InputDemoApp",
             dependencies: [
-                "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+                "AdigaFoundation", "AdigaFramework", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/InputDemo"
         ),
@@ -173,7 +174,7 @@ let package = Package(
         .executableTarget(
             name: "TextDemoApp",
             dependencies: [
-                "AdigaFoundation", "AdigaFramework", "AdigaGraphics", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+                "AdigaFoundation", "AdigaFramework", "AdigaGraphics", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/TextDemo"
         ),
@@ -185,13 +186,18 @@ let package = Package(
         .executableTarget(
             name: "TodoDemoApp",
             dependencies: [
-                "AdigaTodo", "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+                "AdigaTodo", "AdigaFoundation", "AdigaFramework", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/TodoDemo"
         ),
         // E19-S2, S4: the adiga command (run, watch with restart on change). Development tool, not part of the framework.
         .target(
             name: "AdigaDevTools",
+            dependencies: [
+                .product(
+                    name: "FoundationEssentials", package: "swift-foundation",
+                    condition: .when(platforms: [.linux, .windows])),
+            ],
             path: "Tools/AdigaDevTools"
         ),
         .executableTarget(
@@ -209,7 +215,7 @@ let package = Package(
         // E22-S1 check: several windows, each running its own widget.
         .executableTarget(
             name: "MultiWindowDemoApp",
-            dependencies: ["AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaSkia"],
+            dependencies: ["AdigaFoundation", "AdigaFramework", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaSkia"],
             path: "Examples/MultiWindowDemo"
         ),
 

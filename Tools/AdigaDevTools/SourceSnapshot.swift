@@ -4,9 +4,14 @@ import Foundation
 /// The canonical path of `path`, with every symlink resolved (macOS `/var` is `/private/var`). Returns `path` unchanged
 /// when it does not exist.
 func canonicalPath(_ path: String) -> String {
+    #if os(Windows)
+    // The Windows C library has no `realpath`. The path is used as given; symlinks are not resolved on Windows.
+    return path
+    #else
     guard let resolved = realpath(path, nil) else { return path }
     defer { free(resolved) }
     return String(cString: resolved)
+    #endif
 }
 
 public struct SourceSnapshot: Equatable, Sendable {

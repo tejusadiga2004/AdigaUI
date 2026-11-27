@@ -1,3 +1,4 @@
+#if canImport(AppKit)
 import AppKit
 import AdigaFoundation
 import AdigaPlatform
@@ -60,3 +61,4 @@ extension MacView {
         }
     }
 }
+#endif
