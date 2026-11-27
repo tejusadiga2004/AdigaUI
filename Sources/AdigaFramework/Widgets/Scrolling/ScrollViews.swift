@@ -60,18 +60,21 @@ public struct ListView: ComponentWidget {
     }
 
     /// A list that builds only the rows near the visible area (Flutter's ListView.builder with a fixed item extent).
+    /// Pass a `KeepAliveCache` to keep rows' state when they scroll out and back.
     public static func builder(
         key: Key? = nil,
         controller: ScrollController,
         itemExtent: Double,
         itemCount: Int,
+        keepAlive: KeepAliveCache? = nil,
         itemBuilder: @escaping @MainActor (Int) -> any Widget
     ) -> LazyListView {
         LazyListView(
             key: key,
             controller: controller,
             itemExtent: itemExtent,
-            delegate: SliverChildBuilderDelegate(childCount: itemCount, builder: itemBuilder))
+            delegate: SliverChildBuilderDelegate(childCount: itemCount, builder: itemBuilder),
+            keepAlive: keepAlive)
     }
 
     /// Wraps the rows in a sliver list inside a scroll view.

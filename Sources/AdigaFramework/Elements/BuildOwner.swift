@@ -28,6 +28,8 @@ public final class BuildOwner {
     private var globalElements: [Key: WeakElement] = [:]
     /// Deactivated elements with a global key, waiting for reinsertion in this build scope.
     private var inactive: [Key: Element] = [:]
+    /// Keys whose deactivated elements survive the end of the build scope (keep-alive), oldest first.
+    private var kept: [Key] = []
 
     /// The active element that holds the global key `key`, or `nil`.
     public func element(for key: Key) -> Element? {
@@ -71,13 +73,33 @@ public final class BuildOwner {
         finalizeTree()
     }
 
-    /// Unmounts every deactivated element that was not reinserted during the build scope.
+    /// Unmounts every deactivated element that was not reinserted during the build scope, except kept ones.
     func finalizeTree() {
-        let stale = Array(inactive.values)
-        inactive.removeAll()
-        for element in stale {
-            element.unmount()
+        let keptKeys = Set(kept)
+        for key in inactive.keys where !keptKeys.contains(key) {
+            inactive.removeValue(forKey: key)?.unmount()
         }
+    }
+
+    /// Keeps the deactivated element for `key` past the end of the build scope, so a parent can reinsert it later.
+    /// When more than `capacity` keys are kept, the oldest is released and its element unmounted.
+    func keep(_ key: Key, capacity: Int) {
+        kept.removeAll { $0 == key }
+        kept.append(key)
+        while kept.count > capacity {
+            releaseKept(kept.removeFirst())
+        }
+    }
+
+    /// Stops keeping `key`. Call it before the element is reinserted, so the element is not unmounted.
+    func unkeep(_ key: Key) {
+        kept.removeAll { $0 == key }
+    }
+
+    /// Stops keeping `key` and unmounts its deactivated element, if one is waiting.
+    func releaseKept(_ key: Key) {
+        unkeep(key)
+        inactive.removeValue(forKey: key)?.unmount()
     }
 
     /// Records an active element with a global key.

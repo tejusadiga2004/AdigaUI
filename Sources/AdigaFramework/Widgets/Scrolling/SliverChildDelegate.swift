@@ -58,7 +58,8 @@ public enum SliverChildRange {
 /// fixed-extent subset). It rebuilds when the scroll position changes.
 ///
 /// Rows are `itemExtent` tall. Rows outside the window are replaced by spacers, so the scroll range stays correct.
-/// A row that leaves the window loses its state; keep-alive is not supported yet (E14-S3-T2).
+/// By default a row that leaves the window loses its state. Pass a `KeepAliveCache` to keep up to its capacity of
+/// rows alive, so they keep their state when they scroll back (E14-S3-T2). Opt-in: the default keeps nothing.
 public struct LazyListView: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
@@ -68,18 +69,22 @@ public struct LazyListView: ComponentWidget {
     public var itemExtent: Double
     /// Supplies the rows.
     public var delegate: any SliverChildDelegate
+    /// Keeps the state of rows that leave the window, or nil to drop them.
+    public var keepAlive: KeepAliveCache?
 
     /// Creates a lazy list.
     public init(
         key: Key? = nil,
         controller: ScrollController,
         itemExtent: Double,
-        delegate: any SliverChildDelegate
+        delegate: any SliverChildDelegate,
+        keepAlive: KeepAliveCache? = nil
     ) {
         self.key = key
         self.controller = controller
         self.itemExtent = itemExtent
         self.delegate = delegate
+        self.keepAlive = keepAlive
     }
 
     /// Rebuilds the visible window whenever the scroll position changes.
@@ -87,6 +92,8 @@ public struct LazyListView: ComponentWidget {
         let controller = controller
         let itemExtent = itemExtent
         let delegate = delegate
+        let keepAlive = keepAlive
+        let owner = (context as? Element)?.owner
         return ListenableBuilder(listenable: controller.position) { _ in
             let count = delegate.childCount
             let range = SliverChildRange.visible(
@@ -94,12 +101,19 @@ public struct LazyListView: ComponentWidget {
                 viewportExtent: controller.viewportExtent,
                 itemExtent: itemExtent,
                 itemCount: count)
+            if let keepAlive, let owner {
+                keepAlive.update(
+                    scrollOffset: controller.offset, viewportExtent: controller.viewportExtent,
+                    itemExtent: itemExtent, itemCount: count, owner: owner)
+            }
             var slivers: [any Widget] = []
             if range.lowerBound > 0 {
                 slivers.append(SliverToBoxAdapter(child: SizedBox(height: Double(range.lowerBound) * itemExtent)))
             }
             let rows: [any Widget] = range.map { index in
-                SizedBox(key: .value(index), height: itemExtent, child: delegate.child(at: index))
+                SizedBox(
+                    key: keepAlive?.key(for: index) ?? .value(index), height: itemExtent,
+                    child: delegate.child(at: index))
             }
             slivers.append(SliverList(children: rows))
             let after = count - range.upperBound
@@ -108,5 +122,74 @@ public struct LazyListView: ComponentWidget {
             }
             return ScrollView(controller: controller, slivers: slivers)
         }
+    }
+
+    /// Releases the rows this list kept alive, so their elements are unmounted with the list.
+    public func dispose(context: any BuildContext) {
+        guard let keepAlive, let owner = (context as? Element)?.owner else { return }
+        keepAlive.releaseAll(owner: owner)
+    }
+}
+
+/// Keeps the state of a lazy list's rows alive after they scroll out of the window (E14-S3-T2). Opt-in: pass one to
+/// `ListView.builder(keepAlive:)`. The cache holds up to `capacity` rows; when a row is pushed out, its state is
+/// released and the row is rebuilt from scratch if it returns.
+///
+/// Create one per list and keep it for the list's lifetime, as with `ScrollController`. Rows keep their state
+/// only while they are in the cache. Not yet: keeping rows across a change to the list's delegate.
+@MainActor
+public final class KeepAliveCache {
+    /// The most rows kept alive at once, outside the window.
+    public let capacity: Int
+    /// The global key of each row, created on first use and stable after that.
+    private var rowKeys: [Int: Key] = [:]
+    /// The scroll offset at the last build. The rows before this build are the window at this offset, which is
+    /// worked out again once the viewport has a size.
+    private var lastOffset: Double?
+
+    /// Creates a cache that keeps up to `capacity` rows alive. A capacity of zero keeps nothing.
+    public init(capacity: Int) {
+        self.capacity = Swift.max(capacity, 0)
+    }
+
+    /// The global key for the row at `index`.
+    func key(for index: Int) -> Key {
+        if let key = rowKeys[index] {
+            return key
+        }
+        let key = Key.global()
+        rowKeys[index] = key
+        return key
+    }
+
+    /// Moves the rows that left the window since the last build into the kept set, and takes back the rows that came
+    /// into it. Before the viewport has a size the window is a guess, so only the offset is recorded.
+    func update(
+        scrollOffset: Double, viewportExtent: Double, itemExtent: Double, itemCount: Int, owner: BuildOwner
+    ) {
+        defer { lastOffset = scrollOffset }
+        guard capacity > 0, viewportExtent > 0 else { return }
+        let window = { (offset: Double) in
+            SliverChildRange.visible(
+                scrollOffset: offset, viewportExtent: viewportExtent, itemExtent: itemExtent, itemCount: itemCount)
+        }
+        let newWindow = window(scrollOffset)
+        let oldWindow = lastOffset.map(window) ?? 0..<0
+        // Take back rows that re-enter first, so the cap only evicts rows that are actually leaving.
+        for index in newWindow {
+            owner.unkeep(key(for: index))
+        }
+        for index in oldWindow where !newWindow.contains(index) {
+            owner.keep(key(for: index), capacity: capacity)
+        }
+    }
+
+    /// Releases every row this cache has keyed.
+    func releaseAll(owner: BuildOwner) {
+        for key in rowKeys.values {
+            owner.releaseKept(key)
+        }
+        rowKeys.removeAll()
+        lastOffset = nil
     }
 }
