@@ -47,7 +47,7 @@ Status is inferred from directory and symbol evidence only. No story-level track
 | E19 | Tooling, CLI, inspector & testing utils | M2–M4 | E8 | 4 | 58 | Testing utilities (S1, M2), CLI (S2), inspector (S3), hot reload / restart (S4) | Data unavailable | Partial (testing utilities present in `AdigaTesting`; CLI, inspector, hot reload not started) | `Sources/AdigaTesting` |
 | E20 | AdigaMaterial & AdigaCupertino | M4 | E9, E13, E14, E15 | 3 | 49 | Package setup and theme, Material widgets, Cupertino widgets (S1–S3) | Data unavailable | Not started | No such targets in `Package.swift` |
 | E21 | Hardening, docs & release | M5 | All | 3 | 46 | Quality, docs and samples, release (S1–S3) | Data unavailable | Not started | — |
-| E22 | Multi-window support (optional, pending decision) | M3–M4 | E8, E11, E16, E17 | 1 | 33 | Multi-window (S1). Decision pending | Data unavailable | Not started (optional) | — |
+| E22 | Multi-window support | M3–M4 | E8, E11, E16, E17 | 1 | 33 | Multi-window (S1). Decided: in scope | Data unavailable | Partial (S1 written, on-screen check pending): `MacWindow` holds one window's view, surface, input, vsync and clipboard; `MacHost` keeps the application and `primary`, and `openWindow(config:presentation:)` adds windows. Each window runs its own `runApp`; closing one stops its vsync and input, and the app quits when the last closes. `Examples/MultiWindowDemo` typechecks. Windows and Linux not built | `Sources/AdigaMacOS/MacWindow.swift`, `Sources/AdigaMacOS/MacHost.swift`, `Examples/MultiWindowDemo` |
 
 ## E13 task status (Input, gestures & focus, M2)
 

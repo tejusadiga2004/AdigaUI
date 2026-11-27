@@ -307,34 +307,23 @@ public enum MacPresentation: Sendable {
     case metal
 }
 
-/// The macOS embedder: one window, one content view, the display-link vsync, and mouse and resize input.
+/// The macOS embedder: the application and its first window (E22-S1). Other windows come from `openWindow`.
 ///
-/// Create it on the main actor, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`.
-/// Keyboard input (E11-S1-T6), the clipboard and cursor shapes (E11-S1-T8), live-resize throttling (E11-S1-T9), the
-/// menu bar and activation or termination events (E11-S1-T10) are in place.
+/// Create it on the main actor, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`. Members that
+/// belong to the first window forward to `primary`. Keyboard input (E11-S1-T6), the clipboard and cursor shapes
+/// (E11-S1-T8), live-resize throttling (E11-S1-T9), the menu bar and activation or termination events (E11-S1-T10)
+/// are in place.
 @MainActor
 public final class MacHost: PlatformHost, CursorSetting, AccessibilitySink {
-    /// The window that shows the app.
-    public let window: NSWindow
-    /// The surface that `runApp` presents frames to: `MacSurface` for `.cpu`, `MetalSurface` for `.metal`.
-    public let surface: any RenderSurface
-
-    public let inputEvents: AsyncStream<PlatformEvent>
-    public let runLoop: any AdigaFoundation.RunLoop
-    public let vsync: any VsyncSource
-    /// The system text clipboard. It is not on `PlatformHost` yet; see `Clipboard`.
-    public let clipboard: any Clipboard
-
-    private let view: MacView
+    /// The first window, which `runApp` runs with `surface`.
+    public let primary: MacWindow
+    /// Held here because `NSApplication.delegate` is weak.
     private let appDelegate: MacAppDelegate
-    private let vsyncSource: MacVsync
-    private var displayLink: CADisplayLink?
 
-    /// Creates the window and makes it key. Call before `runApp`.
+    /// Sets up the application and creates the first window, shown and key. Call before `runApp`.
     /// - Parameters:
-    ///   - config: Title and content size in logical points.
-    ///   - presentation: `.metal` (default) renders pictures on the GPU and fails with `preconditionFailure` when no
-    ///     Metal device exists. `.cpu` presents CPU-rasterized frames and is the optional fallback.
+    ///   - config: Title and content size of the first window, in logical points.
+    ///   - presentation: `.metal` (default) or `.cpu`, as for `MacWindow`.
     public init(config: WindowConfig, presentation: MacPresentation = .metal) {
         let application = NSApplication.shared
         appDelegate = MacAppDelegate()
@@ -342,102 +331,34 @@ public final class MacHost: PlatformHost, CursorSetting, AccessibilitySink {
         application.setActivationPolicy(.regular)
         application.mainMenu = MacMenu.makeMainMenu()
 
-        let contentRect = NSRect(x: 0, y: 0, width: config.width, height: config.height)
-        window = NSWindow(
-            contentRect: contentRect,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = config.title
-        window.isReleasedWhenClosed = false
-
-        view = MacView(frame: contentRect)
-        let scale = Double(window.backingScaleFactor)
-        let pixelWidth = Int((Double(config.width) * scale).rounded())
-        let pixelHeight = Int((Double(config.height) * scale).rounded())
-
-        switch presentation {
-        case .cpu:
-            view.wantsLayer = true
-            window.contentView = view
-            guard let layer = view.layer else {
-                preconditionFailure("A layer-backed NSView must have a layer")
-            }
-            layer.contentsScale = window.backingScaleFactor
-            layer.contentsGravity = .resize
-            surface = MacSurface(
-                layer: layer,
-                descriptor: NativeSurfaceDescriptor(
-                    kind: .caLayer,
-                    width: pixelWidth,
-                    height: pixelHeight,
-                    scale: scale
-                )
-            )
-        case .metal:
-            guard let device = MTLCreateSystemDefaultDevice() else {
-                preconditionFailure("Metal presentation needs a system default Metal device")
-            }
-            let metalLayer = CAMetalLayer()
-            metalLayer.device = device
-            metalLayer.pixelFormat = .bgra8Unorm
-            metalLayer.framebufferOnly = true
-            metalLayer.contentsScale = window.backingScaleFactor
-            // AppKit takes the view's layer only if it is set before `wantsLayer` turns layer backing on.
-            // Setting `view.layer` after `wantsLayer = true` would replace the layer AppKit already created.
-            view.layer = metalLayer
-            view.wantsLayer = true
-            window.contentView = view
-            guard let queue = device.makeCommandQueue() else {
-                preconditionFailure("Metal presentation needs a command queue")
-            }
-            guard let renderer = SkiaMetalRenderer(device: device, queue: queue) else {
-                preconditionFailure("Skia could not create a Metal renderer")
-            }
-            surface = MetalSurface(
-                layer: metalLayer,
-                queue: queue,
-                renderer: renderer,
-                descriptor: NativeSurfaceDescriptor(
-                    kind: .metalLayer,
-                    width: pixelWidth,
-                    height: pixelHeight,
-                    scale: scale
-                )
-            )
-        }
-
-        let (stream, continuation) = AsyncStream<PlatformEvent>.makeStream()
-        inputEvents = stream
-        clipboard = MacClipboard()
-        view.inputContinuation = continuation
-        view.observeSystemChanges()
-        MacHost.observeLifecycle(continuation)
-
-        let vsyncSource = MacVsync()
-        self.vsyncSource = vsyncSource
-        vsync = vsyncSource
-        view.onFrame = { time in vsyncSource.fire(time) }
-        runLoop = MacRunLoop()
-
-        let link = view.displayLink(target: view, selector: #selector(MacView.displayLinkTick(_:)))
-        link.add(to: .main, forMode: .common)
-        displayLink = link
-
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(view)
+        primary = MacWindow(config: config, presentation: presentation)
+        primary.show()
         application.activate()
     }
 
-    /// Times of the most recent display-link ticks, oldest first. For diagnostics: compare their spacing with the
-    /// frame interval to tell a steady vsync from late or dropped frames.
-    public var recentTicks: [Duration] { vsyncSource.recentTicks }
-
-    /// The current appearance and the window's backing scale.
-    public var systemInfo: SystemInfo {
-        Self.currentSystemInfo(scale: Double(window.backingScaleFactor))
+    /// Opens another window and shows it. Run its widget with `runApp(_:host:surface:backend:)`, passing the returned
+    /// window as the host. Closing a window leaves the others open; the app quits when the last one closes.
+    public func openWindow(config: WindowConfig, presentation: MacPresentation = .metal) -> MacWindow {
+        let window = MacWindow(config: config, presentation: presentation)
+        window.show()
+        return window
     }
+
+    /// The first window's AppKit window.
+    public var window: NSWindow { primary.window }
+    /// The first window's surface, which `runApp` presents to.
+    public var surface: any RenderSurface { primary.surface }
+    public var inputEvents: AsyncStream<PlatformEvent> { primary.inputEvents }
+    public var runLoop: any AdigaFoundation.RunLoop { primary.runLoop }
+    public var vsync: any VsyncSource { primary.vsync }
+    /// The system text clipboard. It is not on `PlatformHost` yet; see `Clipboard`.
+    public var clipboard: any Clipboard { primary.clipboard }
+
+    /// Times of the first window's most recent display-link ticks, oldest first. See `MacWindow.recentTicks`.
+    public var recentTicks: [Duration] { primary.recentTicks }
+
+    /// The current appearance and the first window's backing scale.
+    public var systemInfo: SystemInfo { primary.systemInfo }
 
     /// Reads the app's appearance and the locale, with the given backing scale. Main thread only.
     static func currentSystemInfo(scale: Double) -> SystemInfo {
@@ -445,43 +366,25 @@ public final class MacHost: PlatformHost, CursorSetting, AccessibilitySink {
         return SystemInfo(devicePixelRatio: scale, isDarkMode: isDark, locale: Locale.current.identifier)
     }
 
-    /// Reports activation, deactivation and termination as `.lifecycleChanged`.
-    private static func observeLifecycle(_ continuation: AsyncStream<PlatformEvent>.Continuation) {
-        let changes: [(Notification.Name, AppLifecycleState)] = [
-            (NSApplication.didBecomeActiveNotification, .active),
-            (NSApplication.didResignActiveNotification, .inactive),
-            (NSApplication.willTerminateNotification, .terminating),
-        ]
-        for (name, state) in changes {
-            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                continuation.yield(.lifecycleChanged(state))
-            }
-        }
-    }
-
-    /// Shows `shape` as the cursor. It stays until another shape is set or AppKit resets it, for example when the
-    /// pointer moves over a cursor rectangle. Main thread only.
+    /// Shows `shape` as the cursor. See `MacWindow.setCursor`.
     public func setCursor(_ shape: CursorShape) {
-        Self.nsCursor(for: shape).set()
+        primary.setCursor(shape)
     }
 
-    /// Publishes the framework's accessibility tree to VoiceOver. The view reports its children from it.
+    /// Publishes the framework's accessibility tree to VoiceOver, through the first window.
     public func setAccessibilityTree(_ root: AccessibilityNode?) {
-        view.accessibilityRoot = root
-        NSAccessibility.post(element: view, notification: .layoutChanged)
+        primary.setAccessibilityTree(root)
     }
 
-    /// Called with the id of a node that VoiceOver pressed.
+    /// Called with the id of a node that VoiceOver pressed, in the first window.
     public var onAccessibilityPress: (@MainActor (Int) -> Void)? {
-        get { view.onAccessibilityPress }
-        set { view.onAccessibilityPress = newValue }
+        get { primary.onAccessibilityPress }
+        set { primary.onAccessibilityPress = newValue }
     }
 
-    /// Replaces the cursor regions. AppKit keeps each shape while the pointer is inside its region, so this holds
-    /// across pointer movement, unlike `setCursor`. Regions are in logical points, origin at the top left.
+    /// Replaces the first window's cursor regions. See `MacWindow.setCursorRegions`.
     public func setCursorRegions(_ regions: [CursorRegion]) {
-        view.cursorRegions = regions
-        window.invalidateCursorRects(for: view)
+        primary.setCursorRegions(regions)
     }
 
     /// The system cursor for each shape.

@@ -29,6 +29,7 @@ let package = Package(
         .executable(name: "InputDemo", targets: ["InputDemoApp"]),
         .executable(name: "TextDemo", targets: ["TextDemoApp"]),
         .executable(name: "TodoDemo", targets: ["TodoDemoApp"]),
+        .executable(name: "MultiWindowDemo", targets: ["MultiWindowDemoApp"]),
     ],
     dependencies: [
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
@@ -178,6 +179,12 @@ let package = Package(
                 "AdigaTodo", "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/TodoDemo"
+        ),
+        // E22-S1 check: several windows, each running its own widget.
+        .executableTarget(
+            name: "MultiWindowDemoApp",
+            dependencies: ["AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaSkia"],
+            path: "Examples/MultiWindowDemo"
         ),
 
         .testTarget(
