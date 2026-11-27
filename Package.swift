@@ -27,6 +27,7 @@ let package = Package(
         .executable(name: "Counter", targets: ["CounterApp"]),
         .executable(name: "ScrollDemo", targets: ["ScrollDemoApp"]),
         .executable(name: "InputDemo", targets: ["InputDemoApp"]),
+        .executable(name: "TextDemo", targets: ["TextDemoApp"]),
     ],
     dependencies: [
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
@@ -157,11 +158,19 @@ let package = Package(
             ],
             path: "Examples/InputDemo"
         ),
+        // E12 on-screen check: wrapped text, DefaultTextStyle inheritance, bold italic runs and empty text.
+        .executableTarget(
+            name: "TextDemoApp",
+            dependencies: [
+                "AdigaFoundation", "AdigaFramework", "AdigaGraphics", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+            ],
+            path: "Examples/TextDemo"
+        ),
 
         .testTarget(
             name: "AdigaFrameworkTests",
             dependencies: [
-                "AdigaFramework", "AdigaTesting", "AdigaPlatform", "AdigaRenderer", "AdigaSoftware",
+                "AdigaFramework", "AdigaTesting", "AdigaPlatform", "AdigaRenderer", "AdigaSoftware", "AdigaSkia",
                 .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ],
             exclude: ["Goldens"]

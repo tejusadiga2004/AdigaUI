@@ -33,4 +33,12 @@ mkdir -p "$BUNDLE/modules/skcms"
 cp "m144/macos-arm64/modules/skcms/"*.h "$BUNDLE/modules/skcms/"
 mkdir -p "$BUNDLE/modules/skcms/src"
 cp "m144/macos-arm64/modules/skcms/src/"*.h "$BUNDLE/modules/skcms/src/"
+# Text layout (E12-S2): SkParagraph, SkShaper and SkUnicode are compiled into libSkiaAll.a. Their headers include
+# "modules/<name>/include/..." paths, so expose each module's include directory from the bundle root.
+for module in skparagraph skshaper skunicode; do
+  mkdir -p "$BUNDLE/modules/$module"
+  cp -R "m144/macos-arm64/modules/$module/include" "$BUNDLE/modules/$module/include"
+done
+# The paragraph headers also include private Skia headers from src/ (for example src/core/SkLRUCache.h).
+cp -R "m144/macos-arm64/src" "$BUNDLE/src"
 echo "Skia m144 ready: $BUNDLE"

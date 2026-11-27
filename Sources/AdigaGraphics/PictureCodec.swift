@@ -46,6 +46,57 @@ public enum PictureCodec {
     }
 }
 
+// MARK: - Text
+
+private extension Writer {
+    mutating func string(_ value: String) {
+        let utf8 = Array(value.utf8)
+        varint(UInt64(utf8.count))
+        bytes.append(contentsOf: utf8)
+    }
+
+    mutating func textRun(_ run: TextRun) {
+        string(run.text)
+        if let family = run.style.fontFamily {
+            u8(1)
+            string(family)
+        } else {
+            u8(0)
+        }
+        double(run.style.fontSize)
+        varint(UInt64(run.style.weight.value))
+        u8(run.style.italic ? 1 : 0)
+        color(run.style.color)
+        double(run.width)
+        double(run.height)
+    }
+}
+
+private extension Reader {
+    mutating func string() throws -> String {
+        let n = try count()
+        let raw = try take(n)
+        guard let value = String(bytes: raw, encoding: .utf8) else {
+            throw PictureCodecError.malformed("text is not UTF-8")
+        }
+        return value
+    }
+
+    mutating func textRun() throws -> TextRun {
+        let text = try string()
+        let family: String? = try u8() == 1 ? try string() : nil
+        let size = try double()
+        let weight = FontWeight(Int(try varint()))
+        let italic = try u8() == 1
+        let textColor = try color()
+        let width = try double()
+        let height = try double()
+        let style = TextStyle(
+            fontFamily: family, fontSize: size, weight: weight, italic: italic, color: textColor)
+        return TextRun(text: text, style: style, width: width, height: height)
+    }
+}
+
 // MARK: - Writer
 
 private struct Writer {
@@ -286,6 +337,9 @@ private struct Writer {
             color(shadow.color)
             offset(shadow.offset)
             double(shadow.blurRadius)
+        case .drawText(let run):
+            u8(14)
+            textRun(run)
         }
     }
 }
@@ -580,6 +634,8 @@ private struct Reader {
             let shadowOffset = try offset()
             let blur = try double()
             return .drawShadow(shadowPath, Shadow(color: shadowColor, offset: shadowOffset, blurRadius: blur))
+        case 14:
+            return .drawText(try textRun())
         case let t: throw PictureCodecError.badTag(t)
         }
     }

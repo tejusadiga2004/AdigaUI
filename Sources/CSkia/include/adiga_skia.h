@@ -227,6 +227,29 @@ int adiga_d3d_presenter_end(adiga_d3d_presenter* presenter, adiga_skia_canvas* c
 /// waiting for the GPU, so a value may lag the frame by one or two frames.
 double adiga_d3d_presenter_last_gpu_ms(adiga_d3d_presenter* presenter);
 
+/*
+ * Text (E12-S2, E12-S3). SkParagraph on Apple platforms; other platforms return -1.
+ * `utf8` holds `length` bytes of UTF-8 text. `family` may be NULL for the platform default font. `size` is in points,
+ * `weight` on the 100-900 scale, `italic` is 0 or 1. Colors are straight RGBA8.
+ */
+
+/// Lays out the text wrapped at `width` and writes the longest line width, the total height and the line count.
+/// Returns -1 when an output pointer is NULL, `width` or `size` is not positive and finite, or the text is malformed.
+int adiga_skia_measure_text(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
+                            int32_t italic, float width, float* out_width, float* out_height, int32_t* out_lines);
+
+/// Draws the text wrapped at `width`, with its top-left corner at the canvas origin in the current matrix.
+int adiga_skia_draw_text(adiga_skia_canvas* canvas, const char* utf8, int32_t length, const char* family, float size,
+                         int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width);
+
+/// Caret position for single-line text: writes the x of the caret before UTF-16 unit `utf16_offset`, from the left edge.
+int adiga_skia_text_caret_x(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
+                            int32_t italic, int32_t utf16_offset, float* out_x);
+
+/// Writes the UTF-16 offset of the character boundary nearest to `x` in single-line text (y is at mid height).
+int adiga_skia_text_offset_at_x(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
+                                int32_t italic, float x, int32_t* out_offset);
+
 #ifdef __cplusplus
 }
 #endif

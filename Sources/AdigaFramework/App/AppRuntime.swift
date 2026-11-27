@@ -108,6 +108,7 @@ public final class AppRuntime {
         self.buildOwner = BuildOwner(scheduler: binding.scheduler)
         let owner = PipelineOwner()
         owner.focusManager = FocusManager()
+        owner.textLayout = backend.textLayout
         self.pipelineOwner = owner
         let descriptor = surface.descriptor
         let media = ValueNotifier(
@@ -219,6 +220,9 @@ public final class AppRuntime {
             pointerTargets = result.path.compactMap { $0.target as? RenderPointerListener }
             for listener in pointerTargets {
                 listener.handle(event)
+            }
+            for entry in result.path {
+                (entry.target as? LocalPointerDownHandler)?.pointerDown(atLocalPosition: entry.localPosition)
             }
         case .move, .up:
             let targets = pointerTargets

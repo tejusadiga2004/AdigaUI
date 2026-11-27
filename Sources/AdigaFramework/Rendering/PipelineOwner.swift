@@ -25,7 +25,11 @@ public final class PipelineOwner {
     /// Which node has keyboard focus for this app. `Focus` widgets attach their nodes to it.
     public var focusManager: FocusManager?
 
-    /// Creates an owner with no root and no focus manager. `AppRuntime` sets `focusManager`.
+    /// Measures text for text render objects. `AppRuntime` sets it from the backend. The default estimates glyph
+    /// widths, which is enough for layout in a tree without a runtime.
+    public var textLayout: any TextLayoutEngine = ApproximateTextLayout()
+
+    /// Creates an owner with no root and no focus manager. `AppRuntime` sets `focusManager` and `textLayout`.
     public init() {}
 
     /// Sets the root of the tree. The previous root is detached.

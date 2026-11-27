@@ -21,6 +21,8 @@ public enum DrawCommand: Hashable, Sendable {
     /// Fills the path with `shadow.color`, moved by `shadow.offset`, and blurred with a Gaussian sigma of
     /// `shadow.blurRadius / 2` (0 means no blur). The path itself is not drawn.
     case drawShadow(Path, Shadow)
+    /// Draws laid-out text with its top-left corner at the current origin. Backends without a font engine skip it.
+    case drawText(TextRun)
 }
 
 /// An immutable, recorded sequence of drawing commands.
@@ -106,6 +108,11 @@ public struct Canvas: Sendable {
         commands.append(.drawShadow(path, shadow))
     }
 
+    /// Draws laid-out text with its top-left corner at the current origin.
+    public mutating func drawText(_ run: TextRun) {
+        commands.append(.drawText(run))
+    }
+
     public mutating func drawLine(from a: Offset, to b: Offset, _ paint: Paint) {
         var path = Path()
         path.moveTo(a)
@@ -165,6 +172,9 @@ extension Picture {
                     let margin = 3 * (shadow.blurRadius / 2)
                     add(deviceBounds(b.translated(by: shadow.offset), matrices[top], margin))
                 }
+            case .drawText(let run):
+                let local = Rect.fromOriginSize(.zero, Size(width: run.width, height: run.height))
+                add(deviceBounds(local, matrices[top], 0))
             case .drawColor, .clipRect, .clipRRect, .clipPath:
                 break
             }

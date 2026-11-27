@@ -40,6 +40,11 @@ public final class FocusNode: ChangeNotifier {
     /// The focus manager of the app this node is mounted in, or nil when not mounted.
     weak var manager: FocusManager?
 
+    /// Whether the modifier named `modifier` (for example `Shortcut.shift`) is held down, as the manager sees it.
+    public func isModifierHeld(_ modifier: String) -> Bool {
+        manager?.isModifierHeld(modifier) ?? false
+    }
+
     /// Whether this node is the one that receives keys.
     public var hasFocus: Bool {
         manager?.primaryFocus === self
@@ -67,6 +72,11 @@ public final class FocusManager {
 
     /// The modifier names currently held, from key-down and key-up events.
     private var heldModifiers: Set<String> = []
+
+    /// Whether the modifier named `modifier` (for example `Shortcut.shift`) is held down.
+    public func isModifierHeld(_ modifier: String) -> Bool {
+        heldModifiers.contains(modifier)
+    }
 
     /// Nodes that can take focus, in the order they were attached. Tab moves through them.
     private var traversal: [FocusNode] = []

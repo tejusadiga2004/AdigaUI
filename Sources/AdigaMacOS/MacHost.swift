@@ -179,7 +179,8 @@ final class MacView: NSView {
             MacKeyMapping.name(forKeyCode: event.keyCode)
             ?? event.charactersIgnoringModifiers.flatMap { $0.isEmpty ? nil : $0 }
         guard let name else { return }
-        inputContinuation?.yield(.key(KeyEvent(key: name, isDown: isDown)))
+        let typed = isDown ? event.characters : nil
+        inputContinuation?.yield(.key(KeyEvent(key: name, isDown: isDown, characters: typed)))
     }
 
     /// Sends the size in device pixels with the backing scale. During a live resize the size is held and sent once

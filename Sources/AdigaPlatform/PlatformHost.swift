@@ -46,10 +46,14 @@ public struct PointerEvent: Hashable, Sendable {
 public struct KeyEvent: Hashable, Sendable {
     public var key: String
     public var isDown: Bool
+    /// The text the key types on a key down, with Shift applied but Command and Control not. Nil for keys that type
+    /// nothing and for key releases. Text fields insert it.
+    public var characters: String?
 
-    public init(key: String, isDown: Bool) {
+    public init(key: String, isDown: Bool, characters: String? = nil) {
         self.key = key
         self.isDown = isDown
+        self.characters = characters
     }
 }
 

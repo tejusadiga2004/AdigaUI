@@ -54,6 +54,12 @@ public struct Framebuffer: Hashable, Sendable {
 public protocol RenderBackend: Sendable {
     var name: String { get }
     func render(_ picture: Picture, into framebuffer: inout Framebuffer)
+    /// Measures text for this backend. Backends with a font engine return it; others use `ApproximateTextLayout`.
+    var textLayout: any TextLayoutEngine { get }
+}
+
+extension RenderBackend {
+    public var textLayout: any TextLayoutEngine { ApproximateTextLayout() }
 }
 
 extension RenderBackend {

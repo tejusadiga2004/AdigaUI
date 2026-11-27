@@ -75,6 +75,9 @@ public struct SoftwareBackend: RenderBackend {
                 drawImage(image, in: rect, state: stack[top], into: &fb)
             case .drawShadow(let path, let shadow):
                 drawShadow(path, shadow, state: stack[top], into: &fb)
+            case .drawText:
+                // No glyph rasterizer here yet: text is laid out by the Skia backend only.
+                break
             }
             i += 1
         }

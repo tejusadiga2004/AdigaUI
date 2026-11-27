@@ -26,6 +26,9 @@ public struct SkiaBackend: RenderBackend {
 
     public init() {}
 
+    /// Measures and draws text with SkParagraph (macOS).
+    public var textLayout: any TextLayoutEngine { SkiaTextLayout() }
+
     #if os(macOS) || os(Windows)
     public func render(_ picture: Picture, into framebuffer: inout Framebuffer) {
         let width = framebuffer.width
@@ -135,6 +138,9 @@ public struct SkiaBackend: RenderBackend {
                         shadow.color.red, shadow.color.green, shadow.color.blue, shadow.color.alpha,
                         Float(shadow.offset.dx), Float(shadow.offset.dy), Float(shadow.blurRadius / 2))
                 })
+        case .drawText(let run):
+            // Text is laid out and drawn by SkParagraph. A rejected call draws nothing for this run.
+            SkiaText.draw(run, on: canvas)
         case .drawImage(let image, let rect):
             // Nearest-neighbour, not anti-aliased, matching the software backend. The shim copies the pixels, so the
             // buffer pointer is only used inside this closure.
