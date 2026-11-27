@@ -346,6 +346,19 @@ final class Win32WindowCore: Sendable {
         }
         SetWindowLongPtrW(created, GWLP_USERDATA, LONG_PTR(Int(bitPattern: Unmanaged.passUnretained(self).toOpaque())))
         handle.withLock { $0 = Int(bitPattern: created) }
+        // The size above used the system DPI. Windows can place the window on a monitor with another DPI, so size it
+        // again for the window's own DPI. Otherwise the client area and the surface scale disagree.
+        let windowDPI = GetDpiForWindow(created)
+        if windowDPI != dpi, windowDPI > 0 {
+            var fitted = RECT(
+                left: 0, top: 0,
+                right: LONG((Double(config.width) * Double(windowDPI) / 96).rounded()),
+                bottom: LONG((Double(config.height) * Double(windowDPI) / 96).rounded()))
+            AdjustWindowRectExForDpi(&fitted, style, false, 0, windowDPI)
+            SetWindowPos(
+                created, nil, 0, 0, fitted.right - fitted.left, fitted.bottom - fitted.top,
+                UINT(SWP_NOMOVE) | UINT(SWP_NOZORDER) | UINT(SWP_NOACTIVATE))
+        }
         ShowWindow(created, SW_SHOWDEFAULT)
         UpdateWindow(created)
     }

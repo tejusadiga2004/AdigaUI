@@ -223,7 +223,11 @@ let package = Package(
         // E22-S1 check: several windows, each running its own widget.
         .executableTarget(
             name: "MultiWindowDemoApp",
-            dependencies: ["AdigaFoundation", "AdigaFramework", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaSkia"],
+            dependencies: [
+                "AdigaFoundation", "AdigaFramework", "AdigaPlatform", "AdigaSkia",
+                .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])),
+                .target(name: "AdigaWin32", condition: .when(platforms: [.windows])),
+            ],
             path: "Examples/MultiWindowDemo"
         ),
 
