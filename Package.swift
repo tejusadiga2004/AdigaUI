@@ -30,6 +30,7 @@ let package = Package(
         .executable(name: "TextDemo", targets: ["TextDemoApp"]),
         .executable(name: "TodoDemo", targets: ["TodoDemoApp"]),
         .executable(name: "MultiWindowDemo", targets: ["MultiWindowDemoApp"]),
+        .executable(name: "adiga", targets: ["AdigaCLI"]),
     ],
     dependencies: [
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
@@ -179,6 +180,23 @@ let package = Package(
                 "AdigaTodo", "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/TodoDemo"
+        ),
+        // E19-S2, S4: the adiga command (run, watch with restart on change). Development tool, not part of the framework.
+        .target(
+            name: "AdigaDevTools",
+            path: "Tools/AdigaDevTools"
+        ),
+        .executableTarget(
+            name: "AdigaCLI",
+            dependencies: ["AdigaDevTools"],
+            path: "Tools/AdigaCLI"
+        ),
+        .testTarget(
+            name: "AdigaDevToolsTests",
+            dependencies: [
+                "AdigaDevTools",
+                .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
+            ]
         ),
         // E22-S1 check: several windows, each running its own widget.
         .executableTarget(

@@ -267,6 +267,17 @@ public final class AppRuntime {
         return result
     }
 
+    /// When true, Command-Shift-I prints `inspect()` to the console. Off by default; a debugging aid for apps that
+    /// turn it on.
+    public var inspectorShortcutEnabled = false
+
+    /// Text dumps of the element tree and the render tree, for the inspector (E19-S3).
+    public func inspect() -> String {
+        let elements = Inspector.elementTree(rootElement)?.render() ?? "(no element tree)"
+        let renders = Inspector.renderTree(pipelineOwner.rootNode)?.render() ?? "(no render tree)"
+        return "Elements\n" + elements + "\n\nRender\n" + renders
+    }
+
     /// The semantics tree of the last frame, for tests and embedders that read it directly.
     public var semanticsTree: SemanticsNode? {
         pipelineOwner.semanticsRoot
@@ -325,7 +336,14 @@ public final class AppRuntime {
     /// Routes a key press or release to the focused node, or to its shortcuts. Returns whether a handler used it.
     @discardableResult
     public func handleKeyEvent(_ event: KeyEvent) -> Bool {
-        pipelineOwner.focusManager?.handleKey(event) ?? false
+        if inspectorShortcutEnabled, event.isDown, event.key.lowercased() == "i",
+            let manager = pipelineOwner.focusManager,
+            manager.isModifierHeld(Shortcut.command), manager.isModifierHeld(Shortcut.shift)
+        {
+            print(inspect())
+            return true
+        }
+        return pipelineOwner.focusManager?.handleKey(event) ?? false
     }
 
     /// Cancels the input task. The runtime keeps its last frame and stops reacting to host input.
