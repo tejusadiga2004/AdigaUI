@@ -24,6 +24,7 @@ let package = Package(
         .library(name: "AdigaFramework", targets: ["AdigaFramework"]),
         .library(name: "AdigaSkia", targets: ["AdigaSkia"]),
         .library(name: "AdigaMacOS", targets: ["AdigaMacOS"]),
+        .library(name: "Adiga", targets: ["Adiga"]),
         .executable(name: "Counter", targets: ["CounterApp"]),
         .executable(name: "ScrollDemo", targets: ["ScrollDemoApp"]),
         .executable(name: "InputDemo", targets: ["InputDemoApp"]),
@@ -107,6 +108,13 @@ let package = Package(
         .target(
             name: "AdigaFramework",
             dependencies: ["AdigaFoundation", "AdigaGraphics", "AdigaRenderer", "AdigaPlatform"]
+        ),
+        // Umbrella: `import Adiga` gives an app every public framework module. Test-only and app modules are not included.
+        .target(
+            name: "Adiga",
+            dependencies: [
+                "AdigaFoundation", "AdigaGraphics", "AdigaFramework", "AdigaPlatform", "AdigaSkia", "AdigaMacOS",
+            ]
         ),
         .target(
             name: "AdigaSkia",
