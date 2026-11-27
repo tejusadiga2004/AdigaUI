@@ -1,0 +1,192 @@
+import AdigaFoundation
+import AdigaFramework
+import AdigaGraphics
+
+/// The M2 exit app (E13 to E15): a list of todos with a text field to add them, tap-to-open detail screens, and
+/// toggle and delete buttons. The list lives in a `Navigator`, so each todo opens as a pushed route.
+///
+/// Layout is fixed for now: the window width sets the list width. Enter does not submit the new title; use Add.
+public struct TodoApp: ComponentWidget {
+    /// The todos shown.
+    public let model: TodoModel
+    /// Holds the text of the new-todo field.
+    public let input: TextEditingController
+    /// Keyboard focus for the new-todo field.
+    public let inputFocus: FocusNode
+    /// Routes: the list is the home route, and each todo's detail is pushed on top.
+    public let navigation: NavigationController
+    /// Scroll position of the list.
+    public let scroll: ScrollController
+
+    /// Creates the app for `model`.
+    public init(model: TodoModel) {
+        self.model = model
+        input = TextEditingController()
+        inputFocus = FocusNode()
+        scroll = ScrollController()
+        let input = input
+        let inputFocus = inputFocus
+        let scroll = scroll
+        navigation = NavigationController { _ in
+            TodoListPage(model: model, input: input, inputFocus: inputFocus, scroll: scroll)
+        }
+    }
+
+    /// The navigator that shows the list and its detail routes.
+    public func build(context: any BuildContext) -> any Widget {
+        Navigator(controller: navigation)
+    }
+}
+
+/// Palette used by the todo screens.
+enum TodoColors {
+    static let background = Color(value: 0xFFFF_FFFF)
+    static let text = Color(value: 0xFF21_2121)
+    static let muted = Color(value: 0xFF9E_9E9E)
+    static let accent = Color(value: 0xFF1E_88E5)
+    static let danger = Color(value: 0xFFE5_3935)
+    static let rowDivider = Color(value: 0xFFEE_EEEE)
+}
+
+/// The list screen: title, the add row, and the todos.
+struct TodoListPage: ComponentWidget {
+    let model: TodoModel
+    let input: TextEditingController
+    let inputFocus: FocusNode
+    let scroll: ScrollController
+
+    func build(context: any BuildContext) -> any Widget {
+        let navigator = context.navigator
+        return ColoredBox(
+            color: TodoColors.background,
+            child: Padding(
+                padding: .all(16),
+                child: Column(children: [
+                    Text("Todos", style: TextStyle(fontSize: 24, weight: .bold, color: TodoColors.text)),
+                    SizedBox(height: 12),
+                    SizedBox(
+                        height: 36,
+                        child: Row(children: [
+                            Expanded(
+                                child: ColoredBox(
+                                    color: TodoColors.rowDivider,
+                                    child: TextField(
+                                        controller: input, focusNode: inputFocus,
+                                        style: TextStyle(fontSize: 16, color: TodoColors.text)))),
+                            SizedBox(width: 8),
+                            SizedBox(
+                                width: 64,
+                                child: GestureDetector(
+                                    onTap: {
+                                        if model.add(input.text) != nil {
+                                            input.text = ""
+                                        }
+                                    },
+                                    child: ColoredBox(
+                                        color: TodoColors.accent,
+                                        child: Text(
+                                            "Add", style: TextStyle(fontSize: 16, weight: .bold, color: .white))))),
+                        ])),
+                    SizedBox(height: 12),
+                    Expanded(
+                        child: ListenableBuilder(listenable: model) { _ in
+                            let items = model.items
+                            return ListView.builder(
+                                controller: scroll,
+                                itemExtent: 44,
+                                itemCount: items.count
+                            ) { index in
+                                TodoRow(
+                                    item: items[index], model: model,
+                                    open: {
+                                        navigator?.push { _ in
+                                            TodoDetailPage(model: model, id: items[index].id)
+                                        }
+                                    })
+                            }
+                        }),
+                ])))
+    }
+}
+
+/// One todo in the list: a toggle, the title (opens the detail screen), and a delete button. The three are siblings,
+/// not nested, so a tap reaches only one of them.
+struct TodoRow: ComponentWidget {
+    let item: TodoModel.Item
+    let model: TodoModel
+    let open: @MainActor () -> Void
+
+    func build(context: any BuildContext) -> any Widget {
+        let id = item.id
+        return SizedBox(
+            height: 44,
+            child: ColoredBox(
+                color: TodoColors.background,
+                child: Row(children: [
+                    SizedBox(
+                        width: 44,
+                        child: GestureDetector(
+                            onTap: { model.toggle(id) },
+                            child: Text(
+                                item.done ? "[x]" : "[ ]",
+                                style: TextStyle(fontSize: 16, color: item.done ? TodoColors.accent : TodoColors.text)))),
+                    Expanded(
+                        child: GestureDetector(
+                            onTap: open,
+                            child: Text(
+                                item.title,
+                                style: TextStyle(fontSize: 16, color: item.done ? TodoColors.muted : TodoColors.text)))),
+                    SizedBox(
+                        width: 64,
+                        child: GestureDetector(
+                            onTap: { model.delete(id) },
+                            child: Text("Delete", style: TextStyle(fontSize: 14, color: TodoColors.danger)))),
+                ])))
+    }
+}
+
+/// The detail screen for one todo: its title, a done toggle, delete, and back. Deleting or going back pops.
+struct TodoDetailPage: ComponentWidget {
+    let model: TodoModel
+    let id: Int
+
+    func build(context: any BuildContext) -> any Widget {
+        let navigator = context.navigator
+        let id = id
+        let model = model
+        return ListenableBuilder(listenable: model) { _ in
+            let item = model.item(id)
+            return ColoredBox(
+                color: TodoColors.background,
+                child: Padding(
+                    padding: .all(16),
+                    child: Column(children: [
+                        SizedBox(
+                            height: 44,
+                            child: GestureDetector(
+                                onTap: { _ = navigator?.pop() },
+                                child: Text("Back", style: TextStyle(fontSize: 16, color: TodoColors.accent)))),
+                        SizedBox(height: 12),
+                        Text(
+                            item?.title ?? "This todo was deleted",
+                            style: TextStyle(fontSize: 24, weight: .bold, color: TodoColors.text)),
+                        SizedBox(height: 12),
+                        SizedBox(
+                            height: 44,
+                            child: GestureDetector(
+                                onTap: { model.toggle(id) },
+                                child: Text(
+                                    (item?.done ?? false) ? "Mark as open" : "Mark as done",
+                                    style: TextStyle(fontSize: 16, color: TodoColors.accent)))),
+                        SizedBox(
+                            height: 44,
+                            child: GestureDetector(
+                                onTap: {
+                                    model.delete(id)
+                                    _ = navigator?.pop()
+                                },
+                                child: Text("Delete todo", style: TextStyle(fontSize: 16, color: TodoColors.danger)))),
+                    ])))
+        }
+    }
+}

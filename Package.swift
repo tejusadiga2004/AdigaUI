@@ -28,6 +28,7 @@ let package = Package(
         .executable(name: "ScrollDemo", targets: ["ScrollDemoApp"]),
         .executable(name: "InputDemo", targets: ["InputDemoApp"]),
         .executable(name: "TextDemo", targets: ["TextDemoApp"]),
+        .executable(name: "TodoDemo", targets: ["TodoDemoApp"]),
     ],
     dependencies: [
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
@@ -166,6 +167,18 @@ let package = Package(
             ],
             path: "Examples/TextDemo"
         ),
+        // M2 exit app: a todo list with add, toggle, delete, and detail screens through the navigator (E13 to E15).
+        .target(
+            name: "AdigaTodo",
+            dependencies: ["AdigaFoundation", "AdigaFramework", "AdigaGraphics"]
+        ),
+        .executableTarget(
+            name: "TodoDemoApp",
+            dependencies: [
+                "AdigaTodo", "AdigaFoundation", "AdigaFramework", "AdigaMacOS", "AdigaPlatform", "AdigaSkia",
+            ],
+            path: "Examples/TodoDemo"
+        ),
 
         .testTarget(
             name: "AdigaFrameworkTests",
@@ -217,6 +230,15 @@ let package = Package(
                 .product(
                     name: "FoundationEssentials", package: "swift-foundation",
                     condition: .when(platforms: [.linux, .windows])),
+            ],
+            exclude: ["Goldens"]
+        ),
+        .testTarget(
+            name: "AdigaTodoTests",
+            dependencies: [
+                "AdigaTodo", "AdigaFoundation", "AdigaFramework", "AdigaGraphics", "AdigaPlatform", "AdigaRenderer",
+                "AdigaSkia", "AdigaSoftware", "AdigaTesting",
+                .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ],
             exclude: ["Goldens"]
         ),
