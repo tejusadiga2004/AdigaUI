@@ -53,4 +53,24 @@ import Testing
         #expect(Win32WheelRules.points(forWheelDelta: 0) == 0)
     }
 }
+@Suite struct Win32ActivationRulesTests {
+    @Test func inactiveMeansInactive() {
+        #expect(Win32ActivationRules.lifecycleState(forActivateWParam: 0) == .inactive)
+    }
+
+    @Test func activeAndClickActiveMeanActive() {
+        #expect(Win32ActivationRules.lifecycleState(forActivateWParam: 1) == .active)
+        #expect(Win32ActivationRules.lifecycleState(forActivateWParam: 2) == .active)
+    }
+
+    @Test func onlyTheLowWordCounts() {
+        // The high word carries the minimised flag; it must not change the state.
+        #expect(Win32ActivationRules.lifecycleState(forActivateWParam: 0x0001_0001) == .active)
+        #expect(Win32ActivationRules.lifecycleState(forActivateWParam: 0x0001_0000) == .inactive)
+    }
+
+    @Test func unknownValuesAreIgnored() {
+        #expect(Win32ActivationRules.lifecycleState(forActivateWParam: 7) == nil)
+    }
+}
 #endif

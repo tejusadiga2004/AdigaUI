@@ -346,6 +346,12 @@ final class Win32Window: Sendable {
                 requestLeaveMessage(window)
             }
             return 0
+        case UINT(WM_ACTIVATE):
+            // The default procedure still handles activation (focus and the frame); the app only hears the state.
+            if let state = Win32ActivationRules.lifecycleState(forActivateWParam: UInt(wParam)) {
+                input.yield(.lifecycleChanged(state))
+            }
+            return nil
         case UINT(WM_MOUSELEAVE):
             leaveTracker.withLock { $0.noteLeave() }
             input.yield(.pointer(PointerEvent(phase: .exit, position: Offset(dx: 0, dy: 0))))
