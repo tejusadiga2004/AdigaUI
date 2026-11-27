@@ -20,6 +20,20 @@ public final class SkiaD3DRenderer: @unchecked Sendable {
     /// GPU milliseconds of each frame whose timestamps were read, oldest first. Filled on the main thread.
     private let gpuSamples = Mutex<[Double]>([])
     private var lastGpuSample: Double = -1
+    private var frameCount = 0
+
+    /// Debug: when above zero, every Nth frame is treated as a device loss after it is drawn, so the rebuild path runs
+    /// on a machine that keeps its GPU. Zero (the default) turns it off. It exercises the same code as a real loss; it
+    /// does not test detection of a removed device.
+    public var simulatedLossInterval = 0
+
+    /// How many times the presenter was built again after a loss (real or simulated). Zero until the first one.
+    public private(set) var rebuildCount = 0
+
+    /// True for the frames that simulate a device loss at `interval` (every `interval`th frame, counting from 1).
+    static func simulatesLoss(frame: Int, interval: Int) -> Bool {
+        interval > 0 && frame > 0 && frame % interval == 0
+    }
 
     /// Creates the presenter for `window` (an HWND) with an initial size in device pixels. Returns nil if Direct3D 12
     /// or the Skia context cannot be created on this machine.
@@ -61,13 +75,15 @@ public final class SkiaD3DRenderer: @unchecked Sendable {
         }
         // `end` releases the canvas itself, so it is not destroyed here.
         let status = adiga_d3d_presenter_end(presenter, canvas)
-        if status == -2 {
-            // The device or swap chain failed, for example because the device was removed. This frame is lost; the
-            // next frame builds a new presenter.
+        frameCount += 1
+        let simulated = Self.simulatesLoss(frame: frameCount, interval: simulatedLossInterval)
+        if status == -2 || simulated {
+            // The device or swap chain failed, for example because the device was removed, or a loss is simulated.
+            // The frame is lost (or, when simulated, already shown); the next frame builds a new presenter.
             adiga_d3d_presenter_destroy(presenter)
             self.presenter = nil
             lastGpuSample = -1
-            return false
+            return status == 0 && !simulated
         }
         return status == 0
     }
@@ -77,6 +93,7 @@ public final class SkiaD3DRenderer: @unchecked Sendable {
         if let presenter { return presenter }
         guard let created = adiga_d3d_presenter_create(window, Int32(width), Int32(height)) else { return nil }
         presenter = created
+        rebuildCount += 1
         return created
     }
 }

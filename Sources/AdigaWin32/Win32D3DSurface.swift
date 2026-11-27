@@ -23,6 +23,15 @@ public final class Win32D3DSurface: PictureSurface, @unchecked Sendable {
     /// GPU milliseconds of the frames whose timestamps were read, oldest first.
     public var gpuMilliseconds: [Double] { renderer.gpuMilliseconds }
 
+    /// Debug: simulate a device loss every Nth frame (0 is off). See `SkiaD3DRenderer.simulatedLossInterval`.
+    public var simulatedLossInterval: Int {
+        get { renderer.simulatedLossInterval }
+        set { renderer.simulatedLossInterval = newValue }
+    }
+
+    /// How many times the presenter was rebuilt after a loss.
+    public var rebuildCount: Int { renderer.rebuildCount }
+
     /// Does nothing. The Direct3D surface takes pictures through `present(picture:width:height:background:)`.
     public func present(_ framebuffer: Framebuffer) {}
 

@@ -210,6 +210,13 @@ if let pictureSurface = host.surface as? any PictureSurface {
 }
 let runtime = runApp(CounterApp(), host: host, surface: runtimeSurface, backend: SkiaBackend())
 
+#if os(Windows)
+// `--simulate-device-loss N` rebuilds the Direct3D presenter every Nth frame, to exercise the device-loss path.
+if let d3d = host.surface as? Win32D3DSurface {
+    d3d.simulatedLossInterval = Int(numericOption("--simulate-device-loss") ?? 0)
+}
+#endif
+
 // Optional measurement mode: `--seconds S` runs for S seconds and prints a report, and
 // `--taps-per-second T` sends synthetic taps through the runtime's pointer path (hit test, listener, rebuild, frame).
 let runSeconds = numericOption("--seconds") ?? 0
@@ -232,6 +239,10 @@ if runSeconds > 0 {
         printReport(surface, tapsPerSecond: tapsPerSecond)
         #if os(macOS)
         printTickReport(host.recentTicks)
+        #elseif os(Windows)
+        if let d3d = host.surface as? Win32D3DSurface {
+            print("presenter rebuilds after device loss: \(d3d.rebuildCount)")
+        }
         #endif
         exit(0)
     }

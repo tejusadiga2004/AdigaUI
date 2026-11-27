@@ -843,12 +843,13 @@ adiga_d3d_presenter* adiga_d3d_presenter_create(void* hwnd, int32_t width, int32
     p->width = width;
     p->height = height;
 
-    // The Skia context shares the presenter's device and queue. The assignments copy each reference, so the
-    // temporaries release their own references when they go out of scope.
+    // The Skia context shares the presenter's adapter, device and queue. `retain` adds a reference for Skia, which
+    // releases its own when the context is destroyed. (`gr_cp(ptr)` would adopt the reference without adding one, so
+    // Skia's release would leave the presenter's objects with a count that is too low.)
     GrD3DBackendContext backend;
-    backend.fAdapter = gr_cp<IDXGIAdapter1>(p->adapter.Get());
-    backend.fDevice = gr_cp<ID3D12Device>(p->device.Get());
-    backend.fQueue = gr_cp<ID3D12CommandQueue>(p->queue.Get());
+    backend.fAdapter.retain(p->adapter.Get());
+    backend.fDevice.retain(p->device.Get());
+    backend.fQueue.retain(p->queue.Get());
     backend.fMemoryAllocator = sk_sp<GrD3DMemoryAllocator>(new AdigaD3DAllocator(p->device.Get()));
     p->direct = GrDirectContexts::MakeD3D(backend);
     if (!p->direct) return nullptr;
