@@ -303,7 +303,7 @@ public final class AppRuntime {
             }
             return AccessibilityNode(
                 id: id, role: role, label: node.label, frame: node.rect,
-                children: node.children.map(convert), isPressable: node.isTappable)
+                children: node.children.map(convert), isPressable: node.isTappable, hint: node.hint)
         }
         let root = pipelineOwner.semanticsRoot.map(convert)
         pressActions = actions

@@ -23,6 +23,8 @@ public struct SemanticsNode {
     public let children: [SemanticsNode]
     /// Runs the node's tap when a screen reader presses it, or nil when the node has no tap.
     public let performTap: (@MainActor () -> Void)?
+    /// A hint a screen reader speaks after the label, or nil.
+    public let hint: String?
 
     /// `true` when the node can be pressed.
     public var isTappable: Bool { performTap != nil }
@@ -33,8 +35,10 @@ public struct SemanticsNode {
         label: String?,
         role: SemanticsRole,
         children: [SemanticsNode],
-        performTap: (@MainActor () -> Void)?
+        performTap: (@MainActor () -> Void)?,
+        hint: String? = nil
     ) {
+        self.hint = hint
         self.rect = rect
         self.label = label
         self.role = role

@@ -14,6 +14,10 @@ public struct Semantics: SingleChildRenderObjectWidget {
     public var role: SemanticsRole
     /// Runs when a screen reader presses the node.
     public var onTap: (@MainActor () -> Void)?
+    /// A hint a screen reader speaks after the label.
+    public var hint: String?
+    /// `true` to leave the child and everything inside it out of the semantics tree.
+    public var isHidden: Bool
     /// The child.
     public var child: (any Widget)?
 
@@ -23,25 +27,31 @@ public struct Semantics: SingleChildRenderObjectWidget {
         label: String? = nil,
         role: SemanticsRole = .none,
         onTap: (@MainActor () -> Void)? = nil,
+        hint: String? = nil,
+        isHidden: Bool = false,
         child: (any Widget)? = nil
     ) {
         self.key = key
         self.label = label
         self.role = role
         self.onTap = onTap
+        self.hint = hint
+        self.isHidden = isHidden
         self.child = child
     }
 
-    /// Creates a `RenderSemantics` with this label, role and action.
+    /// Creates a `RenderSemantics` with this label, role, action, hint and visibility.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderSemantics(label: label, role: role, onTap: onTap)
+        RenderSemantics(label: label, role: role, onTap: onTap, hint: hint, isHidden: isHidden)
     }
 
-    /// Pushes the label, role and action into an existing `RenderSemantics`.
+    /// Pushes the label, role, action, hint and visibility into an existing `RenderSemantics`.
     public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
         guard let box = renderObject as? RenderSemantics else { return }
         box.label = label
         box.role = role
         box.onTap = onTap
+        box.hint = hint
+        box.isHidden = isHidden
     }
 }

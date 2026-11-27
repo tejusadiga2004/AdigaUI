@@ -86,7 +86,7 @@ public final class RenderClipRRect: RenderProxyBox {
 /// Paints its child with a matrix applied about its top-left corner (Flutter's RenderTransform).
 /// Hit tests use the inverse matrix. A matrix with no inverse hits nothing.
 public final class RenderTransform: RenderProxyBox {
-    /// The transform, applied to the child in the box's coordinates.
+    /// The transform, applied to the child in the box's coordinates, about `pivot`.
     public var matrix: Matrix4 {
         didSet {
             if oldValue != matrix {
@@ -95,24 +95,46 @@ public final class RenderTransform: RenderProxyBox {
         }
     }
 
+    /// The point the matrix turns or scales about, as an alignment in the box (`.topLeft` is the corner, `.center` the
+    /// middle). The matrix is applied as `pivot + matrix * (point - pivot)`.
+    public var pivot: Alignment {
+        didSet {
+            if oldValue != pivot {
+                markNeedsPaint()
+            }
+        }
+    }
+
     /// Creates a transform box with an optional child.
-    public init(matrix: Matrix4, child: RenderBox? = nil) {
+    public init(matrix: Matrix4, pivot: Alignment = .topLeft, child: RenderBox? = nil) {
         self.matrix = matrix
+        self.pivot = pivot
         super.init()
         self.child = child
     }
 
+    /// The pivot in the box's coordinates.
+    private var pivotPoint: Offset {
+        Offset(dx: size.width * (pivot.x + 1) / 2, dy: size.height * (pivot.y + 1) / 2)
+    }
+
     public override func paint(into canvas: inout Canvas, offset: Offset) {
+        let pivotPoint = pivotPoint
         canvas.save()
         canvas.translate(offset)
+        canvas.translate(pivotPoint)
         canvas.transform(matrix)
+        canvas.translate(Offset(dx: -pivotPoint.dx, dy: -pivotPoint.dy))
         super.paint(into: &canvas, offset: .zero)
         canvas.restore()
     }
 
     public override func hitTest(_ result: inout HitTestResult, position: Offset) -> Bool {
         guard let inverse = matrix.inverted() else { return false }
-        return super.hitTest(&result, position: inverse.transformPoint(position))
+        let pivotPoint = pivotPoint
+        let relative = Offset(dx: position.dx - pivotPoint.dx, dy: position.dy - pivotPoint.dy)
+        let local = inverse.transformPoint(relative)
+        return super.hitTest(&result, position: Offset(dx: local.dx + pivotPoint.dx, dy: local.dy + pivotPoint.dy))
     }
 }
 
@@ -157,24 +179,40 @@ public final class RenderDecoratedBox: RenderProxyBox {
         }
     }
 
+    /// Drop shadow cast by the box's rectangle, or nil for none.
+    public var shadow: Shadow? {
+        didSet {
+            if oldValue != shadow {
+                markNeedsPaint()
+            }
+        }
+    }
+
     /// Creates a decorated box with an optional child.
     public init(
         color: Color? = nil,
         cornerRadius: Double = 0,
         borderWidth: Double = 0,
         borderColor: Color = .black,
+        shadow: Shadow? = nil,
         child: RenderBox? = nil
     ) {
         self.color = color
         self.cornerRadius = cornerRadius
         self.borderWidth = borderWidth
         self.borderColor = borderColor
+        self.shadow = shadow
         super.init()
         self.child = child
     }
 
     public override func paint(into canvas: inout Canvas, offset: Offset) {
         let rect = Rect.fromOriginSize(offset, size)
+        if let shadow {
+            var path = Path()
+            path.addRRect(RRect(rect: rect, radius: cornerRadius))
+            canvas.drawShadow(path, shadow)
+        }
         if let color {
             if cornerRadius > 0 {
                 canvas.drawRRect(RRect(rect: rect, radius: cornerRadius), Paint(color: color))

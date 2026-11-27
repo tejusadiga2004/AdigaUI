@@ -21,6 +21,24 @@ public final class RenderSemantics: RenderProxyBox {
         }
     }
 
+    /// A hint a screen reader speaks after the label, or nil.
+    public var hint: String? {
+        didSet {
+            if oldValue != hint {
+                owner?.markSemanticsDirty()
+            }
+        }
+    }
+
+    /// `true` to leave the child and everything inside it out of the semantics tree.
+    public var isHidden: Bool {
+        didSet {
+            if oldValue != isHidden {
+                owner?.markSemanticsDirty()
+            }
+        }
+    }
+
     /// Runs when a screen reader presses the node. Setting it, even to a new closure, marks the tree dirty.
     public var onTap: (@MainActor () -> Void)? {
         didSet {
@@ -29,10 +47,14 @@ public final class RenderSemantics: RenderProxyBox {
     }
 
     /// Creates a semantic box with `label`, `role` and `onTap`.
-    public init(label: String?, role: SemanticsRole, onTap: (@MainActor () -> Void)?) {
+    public init(
+        label: String?, role: SemanticsRole, onTap: (@MainActor () -> Void)?, hint: String? = nil, isHidden: Bool = false
+    ) {
         self.label = label
         self.role = role
         self.onTap = onTap
+        self.hint = hint
+        self.isHidden = isHidden
         super.init()
     }
 }

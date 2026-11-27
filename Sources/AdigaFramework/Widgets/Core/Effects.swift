@@ -77,35 +77,41 @@ public struct ClipRRect: SingleChildRenderObjectWidget {
     }
 }
 
-/// Paints its child with a matrix about its top-left corner (Flutter's Transform). See `RenderTransform`.
+/// Paints its child with a matrix about `pivot` (default: the top-left corner, as Flutter's Transform). See
+/// `RenderTransform`.
 public struct Transform: SingleChildRenderObjectWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The transform.
     public var matrix: Matrix4
+    /// The point the matrix turns or scales about, as an alignment in the child's box.
+    public var pivot: Alignment
     /// The child.
     public var child: (any Widget)?
 
     /// Creates a transform.
-    public init(key: Key? = nil, matrix: Matrix4, child: (any Widget)? = nil) {
+    public init(key: Key? = nil, matrix: Matrix4, pivot: Alignment = .topLeft, child: (any Widget)? = nil) {
         self.key = key
         self.matrix = matrix
+        self.pivot = pivot
         self.child = child
     }
 
-    /// Creates a `RenderTransform` with this matrix.
+    /// Creates a `RenderTransform` with this matrix and pivot.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderTransform(matrix: matrix)
+        RenderTransform(matrix: matrix, pivot: pivot)
     }
 
-    /// Pushes the matrix into an existing `RenderTransform`.
+    /// Pushes the matrix and pivot into an existing `RenderTransform`.
     public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
-        (renderObject as? RenderTransform)?.matrix = matrix
+        guard let transform = renderObject as? RenderTransform else { return }
+        transform.matrix = matrix
+        transform.pivot = pivot
     }
 }
 
-/// Fills its area with a color and draws a border, with rounded corners (Flutter's DecoratedBox, M1 subset).
-/// Gradients, shadows and per-side borders are not yet supported. See `RenderDecoratedBox`.
+/// Fills its area with a color, draws a border with rounded corners, and casts an optional shadow (Flutter's
+/// DecoratedBox, M1 subset). Gradients and per-side borders are not yet supported. See `RenderDecoratedBox`.
 public struct DecoratedBox: SingleChildRenderObjectWidget {
     /// Identity among siblings.
     public var key: Key?
@@ -117,6 +123,8 @@ public struct DecoratedBox: SingleChildRenderObjectWidget {
     public var borderWidth: Double
     /// Border color.
     public var borderColor: Color
+    /// Drop shadow cast by the box's rectangle, or nil for none.
+    public var shadow: Shadow?
     /// The child.
     public var child: (any Widget)?
 
@@ -127,6 +135,7 @@ public struct DecoratedBox: SingleChildRenderObjectWidget {
         cornerRadius: Double = 0,
         borderWidth: Double = 0,
         borderColor: Color = .black,
+        shadow: Shadow? = nil,
         child: (any Widget)? = nil
     ) {
         self.key = key
@@ -134,12 +143,15 @@ public struct DecoratedBox: SingleChildRenderObjectWidget {
         self.cornerRadius = cornerRadius
         self.borderWidth = borderWidth
         self.borderColor = borderColor
+        self.shadow = shadow
         self.child = child
     }
 
     /// Creates a `RenderDecoratedBox` with these properties.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderDecoratedBox(color: color, cornerRadius: cornerRadius, borderWidth: borderWidth, borderColor: borderColor)
+        RenderDecoratedBox(
+            color: color, cornerRadius: cornerRadius, borderWidth: borderWidth, borderColor: borderColor,
+            shadow: shadow)
     }
 
     /// Pushes these properties into an existing `RenderDecoratedBox`.
@@ -149,6 +161,7 @@ public struct DecoratedBox: SingleChildRenderObjectWidget {
         box.cornerRadius = cornerRadius
         box.borderWidth = borderWidth
         box.borderColor = borderColor
+        box.shadow = shadow
     }
 }
 

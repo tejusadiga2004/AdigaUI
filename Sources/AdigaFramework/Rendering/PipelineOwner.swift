@@ -125,6 +125,9 @@ public final class PipelineOwner {
     /// The semantic nodes at or below `object`, whose origin in root coordinates is `origin`. A box without
     /// semantics passes its children's nodes through.
     private func semanticsNodes(for object: RenderObject, origin: Offset) -> [SemanticsNode] {
+        if let semantic = object as? RenderSemantics, semantic.isHidden {
+            return []
+        }
         var childNodes: [SemanticsNode] = []
         object.visitChildren { child in
             let offset = (object as? RenderBox).map { $0.boxOffset(of: child) } ?? .zero
@@ -135,7 +138,7 @@ public final class PipelineOwner {
         return [
             SemanticsNode(
                 rect: rect, label: semantic.label, role: semantic.role, children: childNodes,
-                performTap: semantic.onTap)
+                performTap: semantic.onTap, hint: semantic.hint)
         ]
     }
 

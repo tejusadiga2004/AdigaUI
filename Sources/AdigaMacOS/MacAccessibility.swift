@@ -39,6 +39,7 @@ extension MacView {
         let element = MacAccessibilityElement(nodeID: node.id, press: press)
         element.setAccessibilityRole(Self.accessibilityRole(for: node.role))
         element.setAccessibilityLabel(node.label)
+        element.setAccessibilityHelp(node.hint)
         element.setAccessibilityParent(parent)
         // The framework's rectangles are in this flipped view's coordinates, so convert to screen coordinates.
         let viewRect = NSRect(

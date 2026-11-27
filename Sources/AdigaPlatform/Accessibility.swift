@@ -24,11 +24,15 @@ public struct AccessibilityNode: Hashable, Sendable {
     public let children: [AccessibilityNode]
     /// `true` when a screen reader can press the element.
     public let isPressable: Bool
+    /// A hint a screen reader speaks after the label, or nil.
+    public let hint: String?
 
     /// Creates an accessibility node.
     public init(
-        id: Int, role: Role, label: String?, frame: Rect, children: [AccessibilityNode], isPressable: Bool
+        id: Int, role: Role, label: String?, frame: Rect, children: [AccessibilityNode], isPressable: Bool,
+        hint: String? = nil
     ) {
+        self.hint = hint
         self.id = id
         self.role = role
         self.label = label
