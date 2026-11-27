@@ -175,27 +175,88 @@ public final class Win32Surface: RenderSurface, @unchecked Sendable {
     }
 }
 
-/// The window and its message handling. The window procedure reaches it through the window's user data.
-/// It runs on the UI thread, so it holds only Sendable state and never touches the main actor.
-final class Win32Window: Sendable {
-    private let input: AsyncStream<PlatformEvent>.Continuation
-    private let handle = Mutex<Int>(0)
-    private let surface = Mutex<Win32Surface?>(nil)
-    private let leaveTracker = Mutex(MouseLeaveTracker())
-    private let liveResize = Mutex(LiveResizeState())
-    /// Asks for a callback at the next composition, on the main queue. Set from `Win32Host`.
-    private let requestFrameCallback: @Sendable (@escaping @Sendable (Duration) -> Void) -> Void
+/// State shared by every window of the app: the vsync source, the UI thread that owns the windows, and the open count.
+final class Win32Shared: Sendable {
+    let vsync = Win32Vsync()
+    let uiThread = Win32UIThread()
+    private let openCount = Mutex<Int>(0)
+    /// Keeps every window alive while the window procedure may still call it. Closed windows stay here.
+    private let windows = Mutex<[Win32WindowCore]>([])
 
-    init(
-        input: AsyncStream<PlatformEvent>.Continuation,
-        requestFrameCallback: @escaping @Sendable (@escaping @Sendable (Duration) -> Void) -> Void
-    ) {
-        self.input = input
-        self.requestFrameCallback = requestFrameCallback
+    /// Counts a window that opened, and keeps it.
+    func register(_ window: Win32WindowCore) {
+        windows.withLock { $0.append(window) }
+        openCount.withLock { $0 += 1 }
     }
 
-    /// Creates the window and runs its message loop. Call on the UI thread. Signals `ready` once the window exists.
-    func runMessageLoop(config: WindowConfig, ready: DispatchSemaphore) {
+    /// Counts a window that closed. Returns true when no window is left open, so the app should end.
+    func windowClosed() -> Bool {
+        openCount.withLock { count in
+            count -= 1
+            return count == 0
+        }
+    }
+}
+
+/// A piece of work for the UI thread, and the signal that it has finished.
+private final class UIWork: @unchecked Sendable {
+    let body: @Sendable () -> Void
+    let done = DispatchSemaphore(value: 0)
+
+    init(body: @escaping @Sendable () -> Void) {
+        self.body = body
+    }
+}
+
+/// The one thread that owns every window. Windows belong to the thread that creates them, so the window code runs
+/// here: `run(_:)` creates a window (or does any other window work) on this thread and waits for it.
+final class Win32UIThread: Sendable {
+    /// The thread message that asks for work. Above WM_APP, so it does not clash with the system.
+    static let workMessage = UINT(0x8002)
+    private let threadID = Mutex<DWORD>(0)
+
+    /// Starts the thread and returns once its message queue exists. Call once.
+    func start() {
+        let ready = DispatchSemaphore(value: 0)
+        startThread { [self] in self.loop(ready: ready) }
+        ready.wait()
+    }
+
+    /// Runs `work` on the UI thread and waits until it returns.
+    func run(_ work: @escaping @Sendable () -> Void) {
+        let request = UIWork(body: work)
+        let pointer = Unmanaged.passRetained(request).toOpaque()
+        let target = threadID.withLock { $0 }
+        guard PostThreadMessageW(target, Self.workMessage, 0, LPARAM(Int(bitPattern: pointer))) else {
+            Unmanaged<UIWork>.fromOpaque(pointer).release()
+            fatalError("Win32UIThread: PostThreadMessageW failed with \(GetLastError())")
+        }
+        request.done.wait()
+    }
+
+    private func loop(ready: DispatchSemaphore) {
+        // Asking for a message creates the thread's queue, so a posted message is never lost.
+        var message = MSG()
+        PeekMessageW(&message, nil, 0, 0, 0)
+        threadID.withLock { $0 = GetCurrentThreadId() }
+        Win32UIThread.registerWindowClass()
+        ready.signal()
+
+        while GetMessageW(&message, nil, 0, 0) {
+            if message.hwnd == nil, message.message == Self.workMessage {
+                guard let raw = UnsafeRawPointer(bitPattern: Int(message.lParam)) else { continue }
+                let request = Unmanaged<UIWork>.fromOpaque(raw).takeRetainedValue()
+                request.body()
+                request.done.signal()
+                continue
+            }
+            TranslateMessage(&message)
+            DispatchMessageW(&message)
+        }
+    }
+
+    /// Registers the window class once, on the UI thread.
+    private static func registerWindowClass() {
         let instance = GetModuleHandleW(nil)
         let className = "AdigaWindow"
         // IDC_ARROW is the resource id 32512, passed as an integer resource pointer.
@@ -210,6 +271,56 @@ final class Win32Window: Sendable {
             windowClass.lpszClassName = name
             RegisterClassExW(&windowClass)
         }
+    }
+}
+
+/// One window's view of the shared vsync. It stops delivering frames once its window closes, as macOS does for a
+/// closed window (`MacWindow.stop`).
+final class Win32WindowVsync: VsyncSource, Sendable {
+    private let source: Win32Vsync
+    private let closed = Mutex(false)
+
+    init(source: Win32Vsync) {
+        self.source = source
+    }
+
+    func requestCallback(_ callback: @escaping @Sendable (Duration) -> Void) {
+        guard !closed.withLock({ $0 }) else { return }
+        source.requestCallback(callback)
+    }
+
+    /// The window closed: no more frames.
+    func close() {
+        closed.withLock { $0 = true }
+    }
+}
+
+/// The window's Win32 state and message handling. The window procedure reaches it through the window's user data. It
+/// runs on the UI thread, so it holds only Sendable state and never touches the main actor. The app uses the
+/// main-actor `Win32Window` in front of it.
+final class Win32WindowCore: Sendable {
+    private let input: AsyncStream<PlatformEvent>.Continuation
+    private let shared: Win32Shared
+    /// This window's frames. Requests for live-resize flushes go here too.
+    let windowVsync: Win32WindowVsync
+    private let handle = Mutex<Int>(0)
+    /// The surface the app presents to (`Win32D3DSurface` or `Win32Surface`).
+    private let presented = Mutex<(any RenderSurface)?>(nil)
+    /// The CPU surface, when there is one, so WM_PAINT can repaint the last frame.
+    private let cpuSurface = Mutex<Win32Surface?>(nil)
+    private let leaveTracker = Mutex(MouseLeaveTracker())
+    private let liveResize = Mutex(LiveResizeState())
+
+    init(input: AsyncStream<PlatformEvent>.Continuation, shared: Win32Shared) {
+        self.input = input
+        self.shared = shared
+        windowVsync = Win32WindowVsync(source: shared.vsync)
+    }
+
+    /// Creates the Win32 window. Call on the UI thread (`Win32UIThread.run`).
+    func createHandle(config: WindowConfig) {
+        let instance = GetModuleHandleW(nil)
+        let className = "AdigaWindow"
 
         // The config size is in logical points. Scale it by the system DPI so the client area has that size on
         // screen, and size the frame for that DPI.
@@ -237,13 +348,6 @@ final class Win32Window: Sendable {
         handle.withLock { $0 = Int(bitPattern: created) }
         ShowWindow(created, SW_SHOWDEFAULT)
         UpdateWindow(created)
-        ready.signal()
-
-        var message = MSG()
-        while GetMessageW(&message, nil, 0, 0) {
-            TranslateMessage(&message)
-            DispatchMessageW(&message)
-        }
     }
 
     var windowHandle: HWND? {
@@ -268,7 +372,7 @@ final class Win32Window: Sendable {
     /// Asks the UI thread to reapply the cursor, because Windows sets it per thread.
     private func postCursorUpdate() {
         guard let window = windowHandle else { return }
-        PostMessageW(window, Win32Window.cursorUpdateMessage, 0, 0)
+        PostMessageW(window, Win32WindowCore.cursorUpdateMessage, 0, 0)
     }
 
     /// The cursor for the pointer position: the first region under it, else the default shape.
@@ -282,7 +386,7 @@ final class Win32Window: Sendable {
         let region = cursorRegions.withLock { regions in
             regions.first { $0.rect.left <= x && x < $0.rect.right && $0.rect.top <= y && y < $0.rect.bottom }
         }
-        return Win32Window.systemCursor(for: region?.shape ?? cursorShape.withLock { $0 })
+        return Win32WindowCore.systemCursor(for: region?.shape ?? cursorShape.withLock { $0 })
     }
 
     /// Private message the UI thread handles to reapply the cursor. Above WM_APP, so it does not clash with the system.
@@ -303,8 +407,41 @@ final class Win32Window: Sendable {
         return LoadCursorW(nil, UnsafePointer<WCHAR>(bitPattern: id))
     }
 
-    func setSurface(_ value: Win32Surface) {
-        surface.withLock { $0 = value }
+    /// The surface the app presents to. Set once, on the main thread, after the window exists.
+    var presentedSurface: any RenderSurface {
+        guard let value = presented.withLock({ $0 }) else {
+            fatalError("Win32Window: the surface is not attached")
+        }
+        return value
+    }
+
+    /// Creates the surface for `presentation` on the main thread, once the window exists.
+    func attachSurface(presentation: Win32Presentation) {
+        guard let handle = windowHandle else { fatalError("Win32Window: the window was not created") }
+        var clientRect = RECT()
+        GetClientRect(handle, &clientRect)
+        let width = Int(clientRect.right - clientRect.left)
+        let height = Int(clientRect.bottom - clientRect.top)
+        let descriptor = NativeSurfaceDescriptor(kind: .win32Window, width: width, height: height, scale: scale)
+        switch presentation {
+        case .cpu:
+            let windowSurface = Win32Surface(descriptor: descriptor, window: handle)
+            cpuSurface.withLock { $0 = windowSurface }
+            presented.withLock { $0 = windowSurface }
+        case .d3d12:
+            guard
+                let renderer = SkiaD3DRenderer(
+                    window: UnsafeMutableRawPointer(handle), width: width, height: height)
+            else {
+                fatalError("Win32Host: Direct3D 12 presentation is unavailable; run with --cpu")
+            }
+            presented.withLock { $0 = Win32D3DSurface(renderer: renderer, descriptor: descriptor) }
+        }
+    }
+
+    /// Scale and dark-mode settings, read on each access.
+    var systemInfo: SystemInfo {
+        Win32Host.currentSystemInfo(scale: scale)
     }
 
     /// Pixels per logical point for this window.
@@ -397,7 +534,7 @@ final class Win32Window: Sendable {
             case .deliverNow:
                 input.yield(.resized(width: size.width, height: size.height, scale: size.scale))
             case .scheduleFlush:
-                requestFrameCallback { [self] _ in self.flushLiveResize() }
+                windowVsync.requestCallback { [self] _ in self.flushLiveResize() }
             case .wait:
                 break
             }
@@ -405,21 +542,27 @@ final class Win32Window: Sendable {
         case UINT(WM_PAINT):
             var paint = PAINTSTRUCT()
             let hdc = BeginPaint(window, &paint)
-            surface.withLock { $0 }?.repaint(into: hdc, handle: window)
+            cpuSurface.withLock { $0 }?.repaint(into: hdc, handle: window)
             EndPaint(window, &paint)
             return 0
         case UINT(WM_ERASEBKGND):
             // Painting covers the whole client area, so skip the background erase to avoid flicker.
             return 1
         case UINT(WM_DESTROY):
-            // The window is the app: closing it ends the process, as the macOS embedder does.
-            ExitProcess(0)
+            // This window is gone: it delivers no more frames or input. The app ends when its last window closes,
+            // as on macOS.
+            windowVsync.close()
+            input.finish()
+            if shared.windowClosed() {
+                ExitProcess(0)
+            }
+            return 0
         case UINT(WM_SETCURSOR):
             // Only the client area gets the app's cursor; the frame keeps the system's.
             guard (Int(lParam) & 0xFFFF) == Int(HTCLIENT) else { return nil }
             SetCursor(cursorForPointer(window))
             return 1
-        case Win32Window.cursorUpdateMessage:
+        case Win32WindowCore.cursorUpdateMessage:
             SetCursor(cursorForPointer(window))
             return 0
         case UINT(WM_KEYDOWN), UINT(WM_KEYUP):
@@ -485,7 +628,7 @@ private let windowProcedure: WNDPROC = { handle, message, wParam, lParam in
     guard let pointer = UnsafeRawPointer(bitPattern: UInt(bitPattern: Int(raw))) else {
         return DefWindowProcW(handle, message, wParam, lParam)
     }
-    let window = Unmanaged<Win32Window>.fromOpaque(pointer).takeUnretainedValue()
+    let window = Unmanaged<Win32WindowCore>.fromOpaque(pointer).takeUnretainedValue()
     return window.handleMessage(handle, message, wParam, lParam) ?? DefWindowProcW(handle, message, wParam, lParam)
 }
 
@@ -496,24 +639,62 @@ public enum Win32Presentation: Sendable {
     case cpu
 }
 
-/// The Win32 embedder: window, input, DPI, vsync and frame presentation.
-///
-/// Create it on the main thread, call `runApp(_:host:surface:backend:)` with `surface`, then call `run()`, which
-/// runs the main queue and does not return. Closing the window ends the process.
+/// One window of the app, as the app sees it (E22-S1 on Windows). Pass it to `runApp(_:host:surface:backend:)` as the
+/// host, with `surface`. Its Win32 state lives in `Win32WindowCore` on the UI thread. Main thread only.
 @MainActor
-public final class Win32Host: PlatformHost {
+public final class Win32Window: PlatformHost, CursorSetting {
     /// The surface that `runApp` presents frames to.
-    public let surface: any RenderSurface
+    public var surface: any RenderSurface { core.presentedSurface }
+    /// Input for this window, in arrival order. Finishes when the window closes.
     public let inputEvents: AsyncStream<PlatformEvent>
     public let runLoop: any AdigaFoundation.RunLoop
+    /// This window's frames. They stop when the window closes.
     public let vsync: any VsyncSource
+
+    let core: Win32WindowCore
+
+    init(core: Win32WindowCore, inputEvents: AsyncStream<PlatformEvent>) {
+        self.core = core
+        self.inputEvents = inputEvents
+        vsync = core.windowVsync
+        runLoop = Win32RunLoop()
+    }
+
+    /// Scale and dark-mode settings, read on each access.
+    public var systemInfo: SystemInfo { core.systemInfo }
+
+    /// Shows `shape` as the cursor in this window until another shape is set.
+    public func setCursor(_ shape: CursorShape) {
+        core.setCursorShape(shape)
+    }
+
+    /// Replaces the cursor regions (logical points, origin at the top left). Each region shows its shape while the
+    /// pointer is inside it.
+    public func setCursorRegions(_ regions: [CursorRegion]) {
+        core.setCursorRegions(regions)
+    }
+}
+
+/// The Win32 embedder: the application, its first window and any others (E22-S1 on Windows). It owns the UI thread,
+/// the shared vsync and the clipboard.
+///
+/// Create it on the main thread, call `runApp(_:host:surface:backend:)` with `primary`, then call `run()`, which runs
+/// the main queue and does not return. Closing a window leaves the others open; the app ends when the last one closes.
+@MainActor
+public final class Win32Host: PlatformHost, CursorSetting {
+    /// The first window, which `runApp` runs with its `surface`.
+    public let primary: Win32Window
     /// The system text clipboard (plain text). Main thread only.
     public let clipboard: any Clipboard
+    private let shared: Win32Shared
 
-    private let window: Win32Window
-    private let vsyncSource: Win32Vsync
+    /// The first window's surface.
+    public var surface: any RenderSurface { primary.surface }
+    public var inputEvents: AsyncStream<PlatformEvent> { primary.inputEvents }
+    public var runLoop: any AdigaFoundation.RunLoop { primary.runLoop }
+    public var vsync: any VsyncSource { primary.vsync }
 
-    /// Creates the window and shows it. Call before `runApp`.
+    /// Creates the application and its first window, shown. Call before `runApp`.
     /// - Parameters:
     ///   - config: Title and client-area size in logical points.
     ///   - presentation: `.d3d12` (default) renders on the GPU and fails with `fatalError` when Direct3D 12 is not
@@ -522,64 +703,45 @@ public final class Win32Host: PlatformHost {
         // Per-monitor DPI awareness v2, so the client area is in device pixels and the DPI is reported correctly.
         _ = SetProcessDpiAwarenessContext(UnsafeMutablePointer<DPI_AWARENESS_CONTEXT__>(bitPattern: -4))
 
-        let (stream, continuation) = AsyncStream<PlatformEvent>.makeStream()
-        inputEvents = stream
-        // The vsync source exists before the window, which asks it for a callback during a live resize.
-        let vsyncSource = Win32Vsync()
-        let window = Win32Window(
-            input: continuation, requestFrameCallback: { vsyncSource.requestCallback($0) })
-        self.window = window
-        self.vsyncSource = vsyncSource
-
-        // The window must be created and pumped on one thread, so it gets its own.
-        let ready = DispatchSemaphore(value: 0)
-        startThread { window.runMessageLoop(config: config, ready: ready) }
-        ready.wait()
-
-        guard let handle = window.windowHandle else {
-            fatalError("Win32Host: the window was not created")
-        }
-        let scale = window.scale
-        let deviceWidth = Int((Double(config.width) * scale).rounded())
-        let deviceHeight = Int((Double(config.height) * scale).rounded())
-        let descriptor = NativeSurfaceDescriptor(
-            kind: .win32Window, width: deviceWidth, height: deviceHeight, scale: scale)
-        switch presentation {
-        case .cpu:
-            let windowSurface = Win32Surface(descriptor: descriptor, window: handle)
-            window.setSurface(windowSurface)
-            surface = windowSurface
-        case .d3d12:
-            guard
-                let renderer = SkiaD3DRenderer(
-                    window: UnsafeMutableRawPointer(handle), width: deviceWidth, height: deviceHeight)
-            else {
-                fatalError("Win32Host: Direct3D 12 presentation is unavailable; run with --cpu")
-            }
-            surface = Win32D3DSurface(renderer: renderer, descriptor: descriptor)
-        }
-
-        vsync = vsyncSource
-        vsyncSource.start()
-        runLoop = Win32RunLoop()
+        let shared = Win32Shared()
+        shared.uiThread.start()
+        shared.vsync.start()
+        self.shared = shared
+        primary = Win32Host.makeWindow(config: config, presentation: presentation, shared: shared)
         clipboard = Win32Clipboard()
     }
 
-    /// Shows `shape` as the cursor in the window until another shape is set. Main thread only.
+    /// Opens another window and shows it. Run its widget with `runApp(_:host:surface:backend:)`, passing the returned
+    /// window as the host. Closing a window leaves the others open; the app ends when the last one closes.
+    public func openWindow(config: WindowConfig, presentation: Win32Presentation = .d3d12) -> Win32Window {
+        Win32Host.makeWindow(config: config, presentation: presentation, shared: shared)
+    }
+
+    /// Creates a window: the Win32 window on the UI thread, then its surface on the main thread.
+    private static func makeWindow(
+        config: WindowConfig, presentation: Win32Presentation, shared: Win32Shared
+    ) -> Win32Window {
+        let (stream, continuation) = AsyncStream<PlatformEvent>.makeStream()
+        let core = Win32WindowCore(input: continuation, shared: shared)
+        // Registered before the window exists, so the window procedure always finds it alive.
+        shared.register(core)
+        shared.uiThread.run { core.createHandle(config: config) }
+        core.attachSurface(presentation: presentation)
+        return Win32Window(core: core, inputEvents: stream)
+    }
+
+    /// Shows `shape` as the cursor in the first window until another shape is set. Main thread only.
     public func setCursor(_ shape: CursorShape) {
-        window.setCursorShape(shape)
+        primary.setCursor(shape)
     }
 
-    /// Replaces the cursor regions (logical points, origin at the top left). Each region shows its shape while the
-    /// pointer is inside it. Main thread only.
+    /// Replaces the first window's cursor regions (logical points, origin at the top left). Main thread only.
     public func setCursorRegions(_ regions: [CursorRegion]) {
-        window.setCursorRegions(regions)
+        primary.setCursorRegions(regions)
     }
 
-    /// Scale and dark-mode settings, read on each access.
-    public var systemInfo: SystemInfo {
-        Win32Host.currentSystemInfo(scale: window.scale)
-    }
+    /// The first window's scale and dark-mode settings, read on each access.
+    public var systemInfo: SystemInfo { primary.systemInfo }
 
     /// The system info with the given scale. Also used when the DPI changes (`WM_DPICHANGED`). Main thread only.
     nonisolated static func currentSystemInfo(scale: Double) -> SystemInfo {
