@@ -102,6 +102,11 @@ func printReport(_ surface: TimedSurface, tapsPerSecond: Double) {
     print("frames presented: \(surface.presentCount) over \(String(format: "%.2f", elapsed)) s")
     print("presented frames per second: \(String(format: "%.1f", fps))")
     print("frame interval ms: " + stats(mean: mean, p95: p95, worst: worst))
+    // Where the slow frames are: the first intervals, and the position of the worst one (1 is the first interval).
+    let ordered = surface.intervalsMilliseconds
+    let worstIndex = (ordered.firstIndex(of: worst) ?? 0) + 1
+    print("first intervals ms: " + ordered.prefix(5).map { String(format: "%.2f", $0) }.joined(separator: ", "))
+    print("worst interval is number \(worstIndex) of \(ordered.count)")
 }
 
 /// Formats mean, 95th-percentile and worst values in milliseconds.
