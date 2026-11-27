@@ -13,8 +13,8 @@ public protocol GestureArenaMember: AnyObject {
 /// A member that gives up calls `reject`; when only one member is left, it wins. `sweep` runs at pointer-up: if no
 /// one has won, the oldest member wins.
 ///
-/// Scope: one arena per listener, so gestures on the same listener compete. Competition across nested listeners is
-/// not resolved yet.
+/// Scope: `AppRuntime` makes one arena per pointer and every listener under the pointer joins it, innermost first, so
+/// nested gestures compete. A listener used on its own makes a private arena instead.
 @MainActor
 public final class GestureArena {
     private var members: [any GestureArenaMember] = []

@@ -54,6 +54,8 @@ public final class RenderPointerListener: RenderProxyBox {
 
     /// The arena for the current pointer, from its down until its up.
     private var arena: GestureArena?
+    /// `true` when this listener made its own arena at pointer-down, so it resolves it at pointer-up.
+    private var ownsArena = false
     private var tapRecognizer: TapRecognizer?
     private var dragRecognizer: VerticalDragRecognizer?
     private var longPressRecognizer: LongPressRecognizer?
@@ -112,44 +114,62 @@ public final class RenderPointerListener: RenderProxyBox {
         onHoverExit?()
     }
 
-    /// Handles one pointer event. A down starts a new arena and runs `onPointerDown`. Moves feed the recognisers.
-    /// An up resolves the arena. A scroll runs `onScroll`.
-    ///
-    /// Handlers are copied into the recognisers at each pointer-down, so a change takes effect from the next down.
+    /// Handles one pointer event on its own: a down starts a private arena, and an up resolves it. `AppRuntime` uses
+    /// `handle(_:arena:)` instead, so every listener under the pointer competes in one arena.
     @MainActor
     public func handle(_ event: PointerEvent) {
+        handle(event, arena: nil)
+    }
+
+    /// Handles one pointer event. A down joins `sharedArena`, or starts a private arena when it is nil, and runs
+    /// `onPointerDown`. Moves feed the recognisers. An up resolves the private arena; a shared arena is resolved by its
+    /// owner, after every listener has seen the up. A scroll runs `onScroll`.
+    ///
+    /// A recogniser exists only when its handler does, so a listener without a tap handler never wins a tap.
+    /// Handlers are copied into the recognisers at each pointer-down, so a change takes effect from the next down.
+    @MainActor
+    public func handle(_ event: PointerEvent, arena sharedArena: GestureArena?) {
         switch event.phase {
         case .down:
             onPointerDown?()
-            let newArena = GestureArena()
-            let detector = doubleTapDetector ?? DoubleTapDetector(schedule: owner?.scheduleGestureWork)
-            doubleTapDetector = detector
-            detector.onTap = onTap
-            detector.onDoubleTap = onDoubleTap
-            let position = event.position
-            let tap = TapRecognizer(onTap: { detector.tapRecognised(at: position) })
-            let drag = VerticalDragRecognizer(onUpdate: onVerticalDragUpdate, onEnd: onVerticalDragEnd)
-            arena = newArena
-            tapRecognizer = tap
-            dragRecognizer = drag
-            tap.pointerDown(at: event.position, in: newArena)
-            drag.pointerDown(at: event.position, in: newArena)
+            let joined = sharedArena ?? GestureArena()
+            ownsArena = sharedArena == nil
+            arena = joined
+            if onTap != nil || onDoubleTap != nil {
+                let detector = doubleTapDetector ?? DoubleTapDetector(schedule: owner?.scheduleGestureWork)
+                doubleTapDetector = detector
+                detector.onTap = onTap
+                detector.onDoubleTap = onDoubleTap
+                let position = event.position
+                let tap = TapRecognizer(onTap: { detector.tapRecognised(at: position) })
+                tapRecognizer = tap
+                tap.pointerDown(at: event.position, in: joined)
+            }
+            if onVerticalDragUpdate != nil || onVerticalDragEnd != nil {
+                let drag = VerticalDragRecognizer(onUpdate: onVerticalDragUpdate, onEnd: onVerticalDragEnd)
+                dragRecognizer = drag
+                drag.pointerDown(at: event.position, in: joined)
+            }
             if onLongPress != nil {
                 let longPress = LongPressRecognizer(
                     schedule: owner?.scheduleGestureWork, onLongPress: onLongPress)
                 longPressRecognizer = longPress
-                longPress.pointerDown(at: event.position, in: newArena)
+                longPress.pointerDown(at: event.position, in: joined)
             }
         case .move:
             tapRecognizer?.pointerMove(to: event.position)
             dragRecognizer?.pointerMove(to: event.position)
             longPressRecognizer?.pointerMove(to: event.position)
         case .up:
-            // The tap decides first: while it is still pending, it wins on a still pointer.
+            // The tap decides first: while it is still pending, it wins on a still pointer. In a shared arena the
+            // innermost listener is first in line, so it wins over the listeners that contain it.
             tapRecognizer?.pointerUp()
             dragRecognizer?.pointerUp()
             longPressRecognizer?.pointerUp()
-            arena?.sweep()
+            if ownsArena {
+                arena?.sweep()
+            }
+            ownsArena = false
             arena = nil
             tapRecognizer = nil
             dragRecognizer = nil

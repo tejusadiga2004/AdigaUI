@@ -48,6 +48,8 @@ public final class AppRuntime {
 
     /// The listeners that received the current pointer-down. Its moves and up go to these until the pointer lifts.
     private var pointerTargets: [RenderPointerListener] = []
+    /// The arena that the listeners under the current pointer share. Nil between pointers.
+    private var pointerArena: GestureArena?
 
     /// The boxes the pointer is over, for hover. Updated by `.hover` and `.exit` events.
     private var hoveredListeners: [RenderPointerListener] = []
@@ -217,9 +219,12 @@ public final class AppRuntime {
         lastPointerHit = result
         switch event.phase {
         case .down:
+            // Every listener under the pointer joins one arena, innermost first, so nested gestures compete.
+            let arena = GestureArena()
+            pointerArena = arena
             pointerTargets = result.path.compactMap { $0.target as? RenderPointerListener }
             for listener in pointerTargets {
-                listener.handle(event)
+                listener.handle(event, arena: arena)
             }
             for entry in result.path {
                 (entry.target as? LocalPointerDownHandler)?.pointerDown(atLocalPosition: entry.localPosition)
@@ -230,7 +235,12 @@ public final class AppRuntime {
                 pointerTargets = []
             }
             for listener in targets {
-                listener.handle(event)
+                listener.handle(event, arena: nil)
+            }
+            if event.phase == .up {
+                // Every listener has seen the up, so the tap and drag recognisers have had their say.
+                pointerArena?.sweep()
+                pointerArena = nil
             }
         case .scroll, .magnify:
             for entry in result.path {
