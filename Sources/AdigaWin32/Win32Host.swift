@@ -15,6 +15,7 @@ import AdigaRenderer
 import AdigaSkia
 import Dispatch
 import Synchronization
+import CWin32UIA
 import WinSDK
 
 /// Monotonic time since an arbitrary start, from QueryPerformanceCounter.
@@ -235,6 +236,8 @@ final class Win32UIThread: Sendable {
     }
 
     private func loop(ready: DispatchSemaphore) {
+        // UI Automation calls arrive on this thread, so it is a single-threaded COM apartment.
+        adiga_uia_initialize_thread()
         // Asking for a message creates the thread's queue, so a posted message is never lost.
         var message = MSG()
         PeekMessageW(&message, nil, 0, 0, 0)
@@ -295,6 +298,21 @@ final class Win32WindowVsync: VsyncSource, Sendable {
     }
 }
 
+/// The app's press handler, boxed so it can sit in a Sendable class. Only the main actor calls it.
+final class AccessibilityPressBox: @unchecked Sendable {
+    let handler: @MainActor (Int) -> Void
+
+    init(handler: @escaping @MainActor (Int) -> Void) {
+        self.handler = handler
+    }
+}
+
+/// The UI Automation provider calls this on the UI thread when a client presses a node. `context` is the window's core.
+private let accessibilityPressCallback: @convention(c) (Int32, UnsafeMutableRawPointer?) -> Void = { id, context in
+    guard let context else { return }
+    Unmanaged<Win32WindowCore>.fromOpaque(context).takeUnretainedValue().acceptPress(Int(id))
+}
+
 /// The window's Win32 state and message handling. The window procedure reaches it through the window's user data. It
 /// runs on the UI thread, so it holds only Sendable state and never touches the main actor. The app uses the
 /// main-actor `Win32Window` in front of it.
@@ -308,6 +326,10 @@ final class Win32WindowCore: Sendable {
     private let presented = Mutex<(any RenderSurface)?>(nil)
     /// The CPU surface, when there is one, so WM_PAINT can repaint the last frame.
     private let cpuSurface = Mutex<Win32Surface?>(nil)
+    /// The UI Automation provider for this window (`CWin32UIA`), created on the UI thread.
+    private let uia = Mutex<Int>(0)
+    /// The app's press handler for accessibility, if one is set.
+    private let pressHandler = Mutex<AccessibilityPressBox?>(nil)
     private let leaveTracker = Mutex(MouseLeaveTracker())
     private let liveResize = Mutex(LiveResizeState())
 
@@ -346,6 +368,11 @@ final class Win32WindowCore: Sendable {
         }
         SetWindowLongPtrW(created, GWLP_USERDATA, LONG_PTR(Int(bitPattern: Unmanaged.passUnretained(self).toOpaque())))
         handle.withLock { $0 = Int(bitPattern: created) }
+        // The UI Automation provider answers WM_GETOBJECT for this window. Created on the UI thread.
+        let provider = adiga_uia_create(
+            UnsafeMutableRawPointer(created), accessibilityPressCallback,
+            Unmanaged.passUnretained(self).toOpaque())
+        uia.withLock { $0 = Int(bitPattern: provider) }
         // The size above used the system DPI. Windows can place the window on a monitor with another DPI, so size it
         // again for the window's own DPI. Otherwise the client area and the surface scale disagree.
         let windowDPI = GetDpiForWindow(created)
@@ -377,6 +404,44 @@ final class Win32WindowCore: Sendable {
     }
 
     /// Replaces the cursor regions and applies the shape under the pointer on the UI thread.
+    /// Replaces the accessibility tree that UI Automation clients see. Main thread.
+    func setAccessibilityTree(_ root: AccessibilityNode?) {
+        guard let provider = OpaquePointer(bitPattern: uia.withLock({ $0 })) else { return }
+        let buffers =
+            root.map { Win32Accessibility.pack(Win32Accessibility.flatten($0)) }
+            ?? Win32AccessibilityBuffers(nodes: [], text: [], children: [])
+        buffers.nodes.withUnsafeBufferPointer { nodes in
+            buffers.text.withUnsafeBufferPointer { text in
+                buffers.children.withUnsafeBufferPointer { children in
+                    adiga_uia_set_tree(
+                        provider, nodes.baseAddress, Int32(nodes.count),
+                        text.baseAddress, Int32(text.count), children.baseAddress, Int32(children.count))
+                }
+            }
+        }
+        adiga_uia_tree_changed(provider)
+    }
+
+    /// Sets the handler for presses from UI Automation clients. Main thread.
+    func setPressHandler(_ handler: (@MainActor (Int) -> Void)?) {
+        pressHandler.withLock { $0 = handler.map { AccessibilityPressBox(handler: $0) } }
+    }
+
+    /// The current press handler, if any.
+    var pressHandlerValue: (@MainActor (Int) -> Void)? {
+        pressHandler.withLock { $0?.handler }
+    }
+
+    /// Hands a press from the provider to the main actor. Called on the UI thread.
+    func acceptPress(_ id: Int) {
+        guard let box = pressHandler.withLock({ $0 }) else { return }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                box.handler(id)
+            }
+        }
+    }
+
     func setCursorRegions(_ regions: [CursorRegion]) {
         cursorRegions.withLock { $0 = regions }
         postCursorUpdate()
@@ -516,6 +581,11 @@ final class Win32WindowCore: Sendable {
                 input.yield(.systemInfoChanged(Win32Host.currentSystemInfo(scale: scale)))
             }
             return 0
+        case UINT(WM_GETOBJECT):
+            // UI Automation asks for this window's provider. Other object requests keep the default handling.
+            guard let provider = OpaquePointer(bitPattern: uia.withLock({ $0 })) else { return nil }
+            let result = adiga_uia_return_object(provider, UInt64(wParam), Int64(lParam))
+            return result == 0 ? nil : LRESULT(result)
         case UINT(WM_ACTIVATE):
             // The default procedure still handles activation (focus and the frame); the app only hears the state.
             if let state = Win32ActivationRules.lifecycleState(forActivateWParam: UInt(wParam)) {
@@ -562,6 +632,14 @@ final class Win32WindowCore: Sendable {
             // Painting covers the whole client area, so skip the background erase to avoid flicker.
             return 1
         case UINT(WM_DESTROY):
+            let old = uia.withLock { value -> Int in
+                let previous = value
+                value = 0
+                return previous
+            }
+            if let provider = OpaquePointer(bitPattern: old) {
+                adiga_uia_destroy(provider)
+            }
             // This window is gone: it delivers no more frames or input. The app ends when its last window closes,
             // as on macOS.
             windowVsync.close()
@@ -655,7 +733,18 @@ public enum Win32Presentation: Sendable {
 /// One window of the app, as the app sees it (E22-S1 on Windows). Pass it to `runApp(_:host:surface:backend:)` as the
 /// host, with `surface`. Its Win32 state lives in `Win32WindowCore` on the UI thread. Main thread only.
 @MainActor
-public final class Win32Window: PlatformHost, CursorSetting {
+public final class Win32Window: PlatformHost, CursorSetting, AccessibilitySink {
+    /// The app's press handler: a screen reader pressed the node with this id.
+    public var onAccessibilityPress: (@MainActor (Int) -> Void)? {
+        get { core.pressHandlerValue }
+        set { core.setPressHandler(newValue) }
+    }
+
+    /// Publishes the accessibility tree to UI Automation clients (Narrator and others). Nil clears it.
+    public func setAccessibilityTree(_ root: AccessibilityNode?) {
+        core.setAccessibilityTree(root)
+    }
+
     /// The surface that `runApp` presents frames to.
     public var surface: any RenderSurface { core.presentedSurface }
     /// Input for this window, in arrival order. Finishes when the window closes.
@@ -694,7 +783,18 @@ public final class Win32Window: PlatformHost, CursorSetting {
 /// Create it on the main thread, call `runApp(_:host:surface:backend:)` with `primary`, then call `run()`, which runs
 /// the main queue and does not return. Closing a window leaves the others open; the app ends when the last one closes.
 @MainActor
-public final class Win32Host: PlatformHost, CursorSetting {
+public final class Win32Host: PlatformHost, CursorSetting, AccessibilitySink {
+    /// The first window's press handler for accessibility.
+    public var onAccessibilityPress: (@MainActor (Int) -> Void)? {
+        get { primary.onAccessibilityPress }
+        set { primary.onAccessibilityPress = newValue }
+    }
+
+    /// Publishes the first window's accessibility tree.
+    public func setAccessibilityTree(_ root: AccessibilityNode?) {
+        primary.setAccessibilityTree(root)
+    }
+
     /// The first window, which `runApp` runs with its `surface`.
     public let primary: Win32Window
     /// The system text clipboard (plain text). Main thread only.

@@ -135,9 +135,26 @@ let package = Package(
         ),
         // Windows embedder: window, message loop, DwmFlush vsync, mouse input and CPU presentation (E16-S1, M1 subset).
         // The module is empty on other platforms.
+        // UI Automation provider for the Win32 window (E18 on Windows). Windows only; the sources compile to nothing elsewhere.
+        .target(
+            name: "CWin32UIA",
+            path: "Sources/CWin32UIA",
+            cxxSettings: [
+                .unsafeFlags(["-std=c++20"], .when(platforms: [.windows])),
+            ],
+            linkerSettings: [
+                .linkedLibrary("uiautomationcore", .when(platforms: [.windows])),
+                .linkedLibrary("ole32", .when(platforms: [.windows])),
+                .linkedLibrary("oleaut32", .when(platforms: [.windows])),
+                .linkedLibrary("user32", .when(platforms: [.windows])),
+            ]
+        ),
         .target(
             name: "AdigaWin32",
-            dependencies: ["AdigaFoundation", "AdigaPlatform", "AdigaRenderer", "AdigaSkia"],
+            dependencies: [
+                "AdigaFoundation", "AdigaPlatform", "AdigaRenderer", "AdigaSkia",
+                .target(name: "CWin32UIA", condition: .when(platforms: [.windows])),
+            ],
             linkerSettings: [
                 .linkedLibrary("user32", .when(platforms: [.windows])),
                 .linkedLibrary("gdi32", .when(platforms: [.windows])),

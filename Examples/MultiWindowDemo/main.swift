@@ -23,15 +23,19 @@ struct WindowContent: ComponentWidget {
         Padding(
             padding: .all(16),
             child: Column(children: [
-                Text(title, style: TextStyle(fontSize: 24, weight: .bold)),
+                Semantics(
+                    label: title, role: .text,
+                    child: Text(title, style: TextStyle(fontSize: 24, weight: .bold))),
                 SizedBox(height: 16),
-                SizedBox(
+                Semantics(
+                    label: "Open another window", role: .button, onTap: openAnother,
+                    child: SizedBox(
                     height: 44,
                     child: GestureDetector(
                         onTap: openAnother,
                         child: ColoredBox(
                             color: Color(value: 0xFF1E_88E5),
-                            child: Text("Open another window", style: TextStyle(fontSize: 16, color: .white))))),
+                            child: Text("Open another window", style: TextStyle(fontSize: 16, color: .white)))))),
             ]))
     }
 }
