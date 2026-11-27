@@ -182,9 +182,16 @@ final class Win32Window: Sendable {
     private let handle = Mutex<Int>(0)
     private let surface = Mutex<Win32Surface?>(nil)
     private let leaveTracker = Mutex(MouseLeaveTracker())
+    private let liveResize = Mutex(LiveResizeState())
+    /// Asks for a callback at the next composition, on the main queue. Set from `Win32Host`.
+    private let requestFrameCallback: @Sendable (@escaping @Sendable (Duration) -> Void) -> Void
 
-    init(input: AsyncStream<PlatformEvent>.Continuation) {
+    init(
+        input: AsyncStream<PlatformEvent>.Continuation,
+        requestFrameCallback: @escaping @Sendable (@escaping @Sendable (Duration) -> Void) -> Void
+    ) {
         self.input = input
+        self.requestFrameCallback = requestFrameCallback
     }
 
     /// Creates the window and runs its message loop. Call on the UI thread. Signals `ready` once the window exists.
@@ -362,10 +369,25 @@ final class Win32Window: Sendable {
         case UINT(WM_MOUSEHWHEEL):
             emitScroll(window, wParam: wParam, lParam: lParam, horizontal: true)
             return 0
+        case UINT(WM_ENTERSIZEMOVE):
+            liveResize.withLock { $0.beginLive() }
+            return nil
+        case UINT(WM_EXITSIZEMOVE):
+            // The drag has ended: deliver the last size so the framework ends on the size the window has.
+            let last = liveResize.withLock { $0.endLive() }
+            if let last { input.yield(.resized(width: last.width, height: last.height, scale: last.scale)) }
+            return nil
         case UINT(WM_SIZE):
-            let width = Int(lParam & 0xFFFF)
-            let height = Int((lParam >> 16) & 0xFFFF)
-            input.yield(.resized(width: width, height: height, scale: scale))
+            let size = SurfaceSize(
+                width: Int(lParam & 0xFFFF), height: Int((lParam >> 16) & 0xFFFF), scale: scale)
+            switch liveResize.withLock({ $0.submit(size) }) {
+            case .deliverNow:
+                input.yield(.resized(width: size.width, height: size.height, scale: size.scale))
+            case .scheduleFlush:
+                requestFrameCallback { [self] _ in self.flushLiveResize() }
+            case .wait:
+                break
+            }
             return 0
         case UINT(WM_PAINT):
             var paint = PAINTSTRUCT()
@@ -397,6 +419,12 @@ final class Win32Window: Sendable {
         default:
             return nil
         }
+    }
+
+    /// Delivers the size held during a live resize, at a composition. Runs on the main queue.
+    private func flushLiveResize() {
+        guard let size = liveResize.withLock({ $0.takeFlush() }) else { return }
+        input.yield(.resized(width: size.width, height: size.height, scale: size.scale))
     }
 
     /// Reports a named key. Repeats arrive as further key downs, as on macOS.
@@ -483,8 +511,12 @@ public final class Win32Host: PlatformHost {
 
         let (stream, continuation) = AsyncStream<PlatformEvent>.makeStream()
         inputEvents = stream
-        let window = Win32Window(input: continuation)
+        // The vsync source exists before the window, which asks it for a callback during a live resize.
+        let vsyncSource = Win32Vsync()
+        let window = Win32Window(
+            input: continuation, requestFrameCallback: { vsyncSource.requestCallback($0) })
         self.window = window
+        self.vsyncSource = vsyncSource
 
         // The window must be created and pumped on one thread, so it gets its own.
         let ready = DispatchSemaphore(value: 0)
@@ -514,7 +546,6 @@ public final class Win32Host: PlatformHost {
             surface = Win32D3DSurface(renderer: renderer, descriptor: descriptor)
         }
 
-        vsyncSource = Win32Vsync()
         vsync = vsyncSource
         vsyncSource.start()
         runLoop = Win32RunLoop()

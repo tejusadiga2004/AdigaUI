@@ -13,8 +13,8 @@ public struct SurfaceSize: Equatable, Sendable {
 
 /// Keeps only the latest size until the embedder delivers it, so a burst of size changes becomes one resize event.
 ///
-/// The macOS view uses this during a live resize: sizes are submitted as the window is dragged and taken once per
-/// display refresh, and at the end of the drag. Pure value type, so it is testable without a window.
+/// The macOS view and the Windows window use this during a live resize: sizes are submitted as the window is dragged
+/// and taken once per display refresh, and at the end of the drag. Pure value type, so it is testable without a window.
 public struct ResizeCoalescer: Sendable {
     private var pending: SurfaceSize?
 

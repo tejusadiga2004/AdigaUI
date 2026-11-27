@@ -1,4 +1,4 @@
-import AdigaMacOS
+import AdigaPlatform
 import Testing
 
 @Suite("Resize coalescing (E11-S1-T9)")

@@ -1,4 +1,5 @@
 #if os(Windows)
+import AdigaPlatform
 import Testing
 
 @testable import AdigaWin32
@@ -71,6 +72,72 @@ import Testing
 
     @Test func unknownValuesAreIgnored() {
         #expect(Win32ActivationRules.lifecycleState(forActivateWParam: 7) == nil)
+    }
+}
+@Suite struct LiveResizeStateTests {
+    private func size(_ width: Int, _ height: Int) -> SurfaceSize {
+        SurfaceSize(width: width, height: height, scale: 1.5)
+    }
+
+    @Test func sizesOutsideADragAreDeliveredAtOnce() {
+        var state = LiveResizeState()
+        #expect(state.submit(size(800, 600)) == .deliverNow)
+        #expect(!state.isLive)
+    }
+
+    @Test func theFirstSizeInADragSchedulesAFlush() {
+        var state = LiveResizeState()
+        state.beginLive()
+        #expect(state.submit(size(800, 600)) == .scheduleFlush)
+    }
+
+    @Test func laterSizesBeforeTheFlushWait() {
+        var state = LiveResizeState()
+        state.beginLive()
+        _ = state.submit(size(800, 600))
+        #expect(state.submit(size(820, 600)) == .wait)
+        #expect(state.submit(size(840, 600)) == .wait)
+    }
+
+    @Test func theFlushDeliversOnlyTheLatestSize() {
+        var state = LiveResizeState()
+        state.beginLive()
+        _ = state.submit(size(800, 600))
+        _ = state.submit(size(820, 600))
+        _ = state.submit(size(840, 610))
+        #expect(state.takeFlush() == size(840, 610))
+        #expect(state.takeFlush() == nil)
+    }
+
+    @Test func afterAFlushANewSizeSchedulesAgain() {
+        var state = LiveResizeState()
+        state.beginLive()
+        _ = state.submit(size(800, 600))
+        _ = state.takeFlush()
+        #expect(state.submit(size(900, 600)) == .scheduleFlush)
+    }
+
+    @Test func endingTheDragDeliversTheHeldSize() {
+        var state = LiveResizeState()
+        state.beginLive()
+        _ = state.submit(size(800, 600))
+        _ = state.submit(size(880, 640))
+        #expect(state.endLive() == size(880, 640))
+        #expect(!state.isLive)
+    }
+
+    @Test func endingWithNothingHeldDeliversNothing() {
+        var state = LiveResizeState()
+        state.beginLive()
+        #expect(state.endLive() == nil)
+    }
+
+    @Test func aStaleFlushAfterTheDragDeliversNothing() {
+        var state = LiveResizeState()
+        state.beginLive()
+        _ = state.submit(size(800, 600))
+        _ = state.endLive()
+        #expect(state.takeFlush() == nil)
     }
 }
 #endif

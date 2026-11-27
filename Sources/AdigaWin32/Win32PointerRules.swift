@@ -24,6 +24,52 @@ struct MouseLeaveTracker: Equatable, Sendable {
     }
 }
 
+/// What `LiveResizeState` asks the window to do with a size change.
+enum LiveResizeAction: Equatable, Sendable {
+    /// Not in a live resize: deliver the size now.
+    case deliverNow
+    /// In a live resize, and no flush is scheduled: ask for one at the next composition.
+    case scheduleFlush
+    /// In a live resize, and a flush is already scheduled: the size is held for it.
+    case wait
+}
+
+/// Holds the sizes of a live resize (the drag of a window edge). Windows runs the drag in a modal loop, so `WM_SIZE`
+/// arrives many times per second. The latest size is kept and delivered once per composition, and at the end of the
+/// drag. Outside a drag every size is delivered at once.
+struct LiveResizeState: Sendable {
+    private(set) var isLive = false
+    private var coalescer = ResizeCoalescer()
+    private var flushScheduled = false
+
+    /// `WM_ENTERSIZEMOVE`: a drag has started.
+    mutating func beginLive() {
+        isLive = true
+    }
+
+    /// Records a size from `WM_SIZE` and says what to do with it.
+    mutating func submit(_ size: SurfaceSize) -> LiveResizeAction {
+        guard isLive else { return .deliverNow }
+        coalescer.submit(size)
+        if flushScheduled { return .wait }
+        flushScheduled = true
+        return .scheduleFlush
+    }
+
+    /// Takes the held size and clears the scheduled flush. Call at each composition that was asked for, and at the end
+    /// of the drag. Nil when no size is held.
+    mutating func takeFlush() -> SurfaceSize? {
+        flushScheduled = false
+        return coalescer.take()
+    }
+
+    /// `WM_EXITSIZEMOVE`: the drag has ended. Returns the last held size so the end state is delivered.
+    mutating func endLive() -> SurfaceSize? {
+        isLive = false
+        return takeFlush()
+    }
+}
+
 /// Converts wheel deltas (`WHEEL_DELTA` units, 120 per notch) into logical points. One notch is 40 points, as the
 /// vertical wheel has always used.
 enum Win32WheelRules {
