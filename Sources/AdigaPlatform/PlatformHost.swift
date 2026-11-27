@@ -25,6 +25,16 @@ public enum PointerPhase: Hashable, Sendable {
     case exit
 }
 
+/// The mouse button of a `.down` or `.up` event. Other phases carry `.primary`.
+public enum PointerButton: Hashable, Sendable {
+    /// The left button (or the only button of a trackpad or a touch).
+    case primary
+    /// The right button: opens context menus through `Listener.onSecondaryTap`.
+    case secondary
+    /// The middle button (or the wheel press). Reported to the embedder's clients; no widget handles it yet.
+    case middle
+}
+
 public struct PointerEvent: Hashable, Sendable {
     public var phase: PointerPhase
     /// Position in logical points, origin at the top left of the surface. The embedder divides device pixels by the
@@ -34,12 +44,18 @@ public struct PointerEvent: Hashable, Sendable {
     public var scrollDelta: Offset
     /// Change in scale for a `.magnify` phase, as a fraction: 0.1 means the content grew by 10 percent. Zero otherwise.
     public var magnification: Double
+    /// The button that went down or up. Only `.primary` starts gestures; the others are for secondary handlers.
+    public var button: PointerButton
 
-    public init(phase: PointerPhase, position: Offset, scrollDelta: Offset = .zero, magnification: Double = 0) {
+    public init(
+        phase: PointerPhase, position: Offset, scrollDelta: Offset = .zero, magnification: Double = 0,
+        button: PointerButton = .primary
+    ) {
         self.phase = phase
         self.position = position
         self.scrollDelta = scrollDelta
         self.magnification = magnification
+        self.button = button
     }
 }
 

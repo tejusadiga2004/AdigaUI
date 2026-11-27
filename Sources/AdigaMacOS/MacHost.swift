@@ -100,6 +100,26 @@ final class MacView: NSView {
         emitPointer(.move, event)
     }
 
+    /// The right button. Its drags are not reported: no widget handles a secondary drag yet.
+    override func rightMouseDown(with event: NSEvent) {
+        emitPointer(.down, event, button: .secondary)
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        emitPointer(.up, event, button: .secondary)
+    }
+
+    /// The middle button (button number 2). Other extra buttons (back and forward) are not reported.
+    override func otherMouseDown(with event: NSEvent) {
+        guard event.buttonNumber == 2 else { return }
+        emitPointer(.down, event, button: .middle)
+    }
+
+    override func otherMouseUp(with event: NSEvent) {
+        guard event.buttonNumber == 2 else { return }
+        emitPointer(.up, event, button: .middle)
+    }
+
     /// Pointer movement with no button down, for hover. Needs `acceptsMouseMovedEvents` on the window (set below).
     override func mouseMoved(with event: NSEvent) {
         emitPointer(.hover, event)
@@ -168,12 +188,16 @@ final class MacView: NSView {
 
     /// Converts the event location to logical points, origin at the top left.
     private func emitPointer(
-        _ phase: PointerPhase, _ event: NSEvent, delta: Offset = .zero, magnification: Double = 0
+        _ phase: PointerPhase, _ event: NSEvent, delta: Offset = .zero, magnification: Double = 0,
+        button: PointerButton = .primary
     ) {
         let point = convert(event.locationInWindow, from: nil)
         let position = Offset(dx: point.x, dy: point.y)
         inputContinuation?.yield(
-            .pointer(PointerEvent(phase: phase, position: position, scrollDelta: delta, magnification: magnification)))
+            .pointer(
+                PointerEvent(
+                    phase: phase, position: position, scrollDelta: delta, magnification: magnification,
+                    button: button)))
     }
 
     /// Trackpad pinch. `magnification` is the change in scale for this step, so it is reported as is.

@@ -181,6 +181,7 @@ final class Win32Window: Sendable {
     private let input: AsyncStream<PlatformEvent>.Continuation
     private let handle = Mutex<Int>(0)
     private let surface = Mutex<Win32Surface?>(nil)
+    private let leaveTracker = Mutex(MouseLeaveTracker())
 
     init(input: AsyncStream<PlatformEvent>.Continuation) {
         self.input = input
@@ -316,14 +317,44 @@ final class Win32Window: Sendable {
             ReleaseCapture()
             emitPointer(.up, lParam: lParam)
             return 0
+        case UINT(WM_RBUTTONDOWN):
+            SetCapture(window)
+            emitPointer(.down, lParam: lParam, button: .secondary)
+            return 0
+        case UINT(WM_RBUTTONUP):
+            ReleaseCapture()
+            emitPointer(.up, lParam: lParam, button: .secondary)
+            return 0
+        case UINT(WM_MBUTTONDOWN):
+            SetCapture(window)
+            emitPointer(.down, lParam: lParam, button: .middle)
+            return 0
+        case UINT(WM_MBUTTONUP):
+            ReleaseCapture()
+            emitPointer(.up, lParam: lParam, button: .middle)
+            return 0
         case UINT(WM_MOUSEMOVE):
-            // Only report moves while the button is held, as the macOS embedder does for drags.
-            if (UInt(wParam) & UInt(MK_LBUTTON)) != 0 {
+            // Left-button drags are moves. Right and middle drags are not reported (as on macOS). With no button
+            // held this is a hover.
+            let held = UInt(wParam)
+            if (held & UInt(MK_LBUTTON)) != 0 {
                 emitPointer(.move, lParam: lParam)
+            } else if (held & (UInt(MK_RBUTTON) | UInt(MK_MBUTTON))) == 0 {
+                emitPointer(.hover, lParam: lParam)
+            }
+            if leaveTracker.withLock({ $0.noteMove() }) {
+                requestLeaveMessage(window)
             }
             return 0
+        case UINT(WM_MOUSELEAVE):
+            leaveTracker.withLock { $0.noteLeave() }
+            input.yield(.pointer(PointerEvent(phase: .exit, position: Offset(dx: 0, dy: 0))))
+            return 0
         case UINT(WM_MOUSEWHEEL):
-            emitScroll(window, wParam: wParam, lParam: lParam)
+            emitScroll(window, wParam: wParam, lParam: lParam, horizontal: false)
+            return 0
+        case UINT(WM_MOUSEHWHEEL):
+            emitScroll(window, wParam: wParam, lParam: lParam, horizontal: true)
             return 0
         case UINT(WM_SIZE):
             let width = Int(lParam & 0xFFFF)
@@ -369,23 +400,33 @@ final class Win32Window: Sendable {
     }
 
     /// Client coordinates of the pointer in logical points (device pixels divided by the scale).
-    private func emitPointer(_ phase: PointerPhase, lParam: LPARAM) {
+    private func emitPointer(_ phase: PointerPhase, lParam: LPARAM, button: PointerButton = .primary) {
         let x = Int(Int16(truncatingIfNeeded: lParam & 0xFFFF))
         let y = Int(Int16(truncatingIfNeeded: (lParam >> 16) & 0xFFFF))
         let position = Offset(dx: Double(x) / scale, dy: Double(y) / scale)
-        input.yield(.pointer(PointerEvent(phase: phase, position: position)))
+        input.yield(.pointer(PointerEvent(phase: phase, position: position, button: button)))
     }
 
-    /// Wheel events carry screen coordinates; convert them to client coordinates first.
-    private func emitScroll(_ window: HWND, wParam: WPARAM, lParam: LPARAM) {
+    /// Asks Windows to post `WM_MOUSELEAVE` when the pointer leaves the window (`Win32PointerRules.swift`).
+    private func requestLeaveMessage(_ window: HWND) {
+        var request = TRACKMOUSEEVENT(
+            cbSize: DWORD(MemoryLayout<TRACKMOUSEEVENT>.size),
+            dwFlags: DWORD(0x0000_0002),  // TME_LEAVE
+            hwndTrack: window,
+            dwHoverTime: 0)
+        _ = TrackMouseEvent(&request)
+    }
+
+    /// Wheel events carry screen coordinates; convert them to client coordinates first. The horizontal wheel reports
+    /// positive for a tilt to the right.
+    private func emitScroll(_ window: HWND, wParam: WPARAM, lParam: LPARAM, horizontal: Bool) {
         var point = POINT(
             x: LONG(Int16(truncatingIfNeeded: lParam & 0xFFFF)),
             y: LONG(Int16(truncatingIfNeeded: (lParam >> 16) & 0xFFFF)))
         ScreenToClient(window, &point)
         let position = Offset(dx: Double(point.x) / scale, dy: Double(point.y) / scale)
-        // One wheel notch is WHEEL_DELTA (120). Report it as 40 logical points, the usual notch size.
-        let notches = Double(Int16(truncatingIfNeeded: (wParam >> 16) & 0xFFFF)) / Double(WHEEL_DELTA)
-        let delta = Offset(dx: 0, dy: notches * 40)
+        let points = Win32WheelRules.points(forWheelDelta: Int16(truncatingIfNeeded: (wParam >> 16) & 0xFFFF))
+        let delta = horizontal ? Offset(dx: points, dy: 0) : Offset(dx: 0, dy: points)
         input.yield(.pointer(PointerEvent(phase: .scroll, position: position, scrollDelta: delta)))
     }
 }

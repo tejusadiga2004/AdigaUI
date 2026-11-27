@@ -17,6 +17,9 @@ public struct Listener: SingleChildRenderObjectWidget {
     public var onScroll: (@MainActor (Offset) -> Void)?
     /// Called once when a tap that started on this widget wins.
     public var onTap: (@MainActor () -> Void)?
+    /// Called when the right button is released on this widget. The innermost widget with this handler gets it, so a
+    /// context menu opens once. Secondary presses never start a tap or a drag.
+    public var onSecondaryTap: (@MainActor () -> Void)?
     /// Called with the vertical movement in logical points once a drag that started here begins. The first call
     /// carries the whole distance moved so far.
     public var onVerticalDragUpdate: (@MainActor (Double) -> Void)?
@@ -44,6 +47,7 @@ public struct Listener: SingleChildRenderObjectWidget {
         onPointerDown: (@MainActor () -> Void)? = nil,
         onScroll: (@MainActor (Offset) -> Void)? = nil,
         onTap: (@MainActor () -> Void)? = nil,
+        onSecondaryTap: (@MainActor () -> Void)? = nil,
         onVerticalDragUpdate: (@MainActor (Double) -> Void)? = nil,
         onVerticalDragEnd: (@MainActor () -> Void)? = nil,
         onLongPress: (@MainActor () -> Void)? = nil,
@@ -61,6 +65,7 @@ public struct Listener: SingleChildRenderObjectWidget {
         self.onPointerDown = onPointerDown
         self.onScroll = onScroll
         self.onTap = onTap
+        self.onSecondaryTap = onSecondaryTap
         self.onVerticalDragUpdate = onVerticalDragUpdate
         self.onVerticalDragEnd = onVerticalDragEnd
         self.onLongPress = onLongPress
@@ -71,7 +76,7 @@ public struct Listener: SingleChildRenderObjectWidget {
 
     /// Creates a `RenderPointerListener` with these handlers.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderPointerListener(
+        let listener = RenderPointerListener(
             onPointerDown: onPointerDown,
             onScroll: onScroll,
             onTap: onTap,
@@ -83,6 +88,8 @@ public struct Listener: SingleChildRenderObjectWidget {
             onHoverEnter: onHoverEnter,
             onHoverExit: onHoverExit,
             hoverCursor: hoverCursor)
+        listener.onSecondaryTap = onSecondaryTap
+        return listener
     }
 
     /// Replaces the handlers on an existing `RenderPointerListener`.
@@ -91,6 +98,7 @@ public struct Listener: SingleChildRenderObjectWidget {
         listener.onPointerDown = onPointerDown
         listener.onScroll = onScroll
         listener.onTap = onTap
+        listener.onSecondaryTap = onSecondaryTap
         listener.onVerticalDragUpdate = onVerticalDragUpdate
         listener.onVerticalDragEnd = onVerticalDragEnd
         listener.onLongPress = onLongPress

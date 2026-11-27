@@ -231,6 +231,18 @@ public final class AppRuntime {
         let result = hitTest(event.position)
         lastPointerHit = result
         switch event.phase {
+        case .down where event.button != .primary:
+            // Only the primary button starts gestures. A secondary or middle press waits for its release.
+            break
+        case .up where event.button == .secondary:
+            // A secondary tap goes to the innermost listener under the pointer that has `onSecondaryTap`. It does not
+            // touch the primary arena, so a left drag in progress is unaffected.
+            let target = result.path.lazy.compactMap { $0.target as? RenderPointerListener }
+                .first { $0.onSecondaryTap != nil }
+            target?.onSecondaryTap?()
+        case .up where event.button != .primary:
+            // Middle release: nothing handles it yet.
+            break
         case .down:
             // Every listener under the pointer joins one arena, innermost first, so nested gestures compete.
             let arena = GestureArena()

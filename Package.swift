@@ -212,6 +212,14 @@ let package = Package(
                 .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ]
         ),
+        // E16 pointer rules (leave tracking, wheel points). The tests compile only on Windows; the module is empty elsewhere.
+        .testTarget(
+            name: "AdigaWin32Tests",
+            dependencies: [
+                "AdigaWin32",
+                .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
+            ]
+        ),
         // E22-S1 check: several windows, each running its own widget.
         .executableTarget(
             name: "MultiWindowDemoApp",

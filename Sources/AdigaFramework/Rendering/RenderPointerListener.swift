@@ -21,6 +21,10 @@ public final class RenderPointerListener: RenderProxyBox {
     /// Called once when a tap wins the arena on this box.
     public var onTap: (@MainActor () -> Void)?
 
+    /// Called when the secondary (right) button is released over this box. Only the innermost box with this handler
+    /// under the pointer receives it, so a context menu opens once.
+    public var onSecondaryTap: (@MainActor () -> Void)?
+
     /// Called with the vertical movement, in logical points, once a drag starts on this box. The first call carries
     /// the whole distance moved so far.
     public var onVerticalDragUpdate: (@MainActor (Double) -> Void)?

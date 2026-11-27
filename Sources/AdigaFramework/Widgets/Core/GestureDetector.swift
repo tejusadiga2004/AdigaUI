@@ -11,6 +11,8 @@ public struct GestureDetector: ComponentWidget {
     public var key: Key?
     /// Called once for a single tap.
     public var onTap: (@MainActor () -> Void)?
+    /// Called when the right button is released here (context menus). See `Listener.onSecondaryTap`.
+    public var onSecondaryTap: (@MainActor () -> Void)?
     /// Called once for a double tap. Setting it makes a single tap wait about 300 ms before `onTap` fires.
     public var onDoubleTap: (@MainActor () -> Void)?
     /// Called once when the pointer is held still for about half a second.
@@ -28,6 +30,7 @@ public struct GestureDetector: ComponentWidget {
     public init(
         key: Key? = nil,
         onTap: (@MainActor () -> Void)? = nil,
+        onSecondaryTap: (@MainActor () -> Void)? = nil,
         onDoubleTap: (@MainActor () -> Void)? = nil,
         onLongPress: (@MainActor () -> Void)? = nil,
         onVerticalDragUpdate: (@MainActor (Double) -> Void)? = nil,
@@ -37,6 +40,7 @@ public struct GestureDetector: ComponentWidget {
     ) {
         self.key = key
         self.onTap = onTap
+        self.onSecondaryTap = onSecondaryTap
         self.onDoubleTap = onDoubleTap
         self.onLongPress = onLongPress
         self.onVerticalDragUpdate = onVerticalDragUpdate
@@ -49,6 +53,7 @@ public struct GestureDetector: ComponentWidget {
     public func build(context: any BuildContext) -> any Widget {
         Listener(
             onTap: onTap,
+            onSecondaryTap: onSecondaryTap,
             onVerticalDragUpdate: onVerticalDragUpdate,
             onVerticalDragEnd: onVerticalDragEnd,
             onLongPress: onLongPress,
