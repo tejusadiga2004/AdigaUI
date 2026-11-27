@@ -61,6 +61,15 @@ final class MacRunLoop: AdigaFoundation.RunLoop, Sendable {
 final class MacView: NSView {
     var inputContinuation: AsyncStream<PlatformEvent>.Continuation?
     var onFrame: ((Duration) -> Void)?
+    /// The accessibility tree the framework published. VoiceOver's children of this view come from it.
+    var accessibilityRoot: AccessibilityNode?
+    /// Receives the id of a node that VoiceOver pressed.
+    var onAccessibilityPress: (@MainActor (Int) -> Void)?
+
+    /// VoiceOver's elements for the published tree, one per node below the root.
+    override func accessibilityChildren() -> [Any]? {
+        accessibilityRoot?.children.map { accessibilityElement(for: $0, parent: self) }
+    }
     /// Regions with their own cursor, set through `MacHost.setCursorRegions`.
     var cursorRegions: [CursorRegion] = []
     /// Holds the size of a live resize until the next display refresh or the end of the drag.
@@ -304,7 +313,7 @@ public enum MacPresentation: Sendable {
 /// Keyboard input (E11-S1-T6), the clipboard and cursor shapes (E11-S1-T8), live-resize throttling (E11-S1-T9), the
 /// menu bar and activation or termination events (E11-S1-T10) are in place.
 @MainActor
-public final class MacHost: PlatformHost, CursorSetting {
+public final class MacHost: PlatformHost, CursorSetting, AccessibilitySink {
     /// The window that shows the app.
     public let window: NSWindow
     /// The surface that `runApp` presents frames to: `MacSurface` for `.cpu`, `MetalSurface` for `.metal`.
@@ -454,6 +463,18 @@ public final class MacHost: PlatformHost, CursorSetting {
     /// pointer moves over a cursor rectangle. Main thread only.
     public func setCursor(_ shape: CursorShape) {
         Self.nsCursor(for: shape).set()
+    }
+
+    /// Publishes the framework's accessibility tree to VoiceOver. The view reports its children from it.
+    public func setAccessibilityTree(_ root: AccessibilityNode?) {
+        view.accessibilityRoot = root
+        NSAccessibility.post(element: view, notification: .layoutChanged)
+    }
+
+    /// Called with the id of a node that VoiceOver pressed.
+    public var onAccessibilityPress: (@MainActor (Int) -> Void)? {
+        get { view.onAccessibilityPress }
+        set { view.onAccessibilityPress = newValue }
     }
 
     /// Replaces the cursor regions. AppKit keeps each shape while the pointer is inside its region, so this holds

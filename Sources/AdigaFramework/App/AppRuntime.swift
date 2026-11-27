@@ -56,6 +56,10 @@ public final class AppRuntime {
 
     /// The host, if it can set the cursor. Hosts that cannot set it leave this nil.
     private let cursorHost: (any CursorSetting)?
+    /// The host's screen reader API, or nil. Each new semantics tree is published here.
+    private let accessibilityHost: (any AccessibilitySink)?
+    /// The press actions of the published tree, by node id.
+    private var pressActions: [Int: @MainActor () -> Void] = [:]
     /// The cursor last sent to the host.
     private var lastCursor: CursorShape = .arrow
     /// Number of frames presented to the surface.
@@ -131,6 +135,7 @@ public final class AppRuntime {
         self.backend = backend
         self.background = background
         self.cursorHost = host as? CursorSetting
+        self.accessibilityHost = host as? AccessibilitySink
         self.vsync = vsync
         self.runLoop = runLoop
         self.systemInfo = host.systemInfo
@@ -159,6 +164,14 @@ public final class AppRuntime {
                 guard let self, !self.inFrame else { return }
                 self.binding.scheduleFrame()
             }
+        }
+        pipelineOwner.onSemanticsChanged = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.publishSemantics()
+            }
+        }
+        accessibilityHost?.onAccessibilityPress = { [weak self] id in
+            self?.pressActions[id]?()
         }
 
         let events = host.inputEvents
@@ -252,6 +265,38 @@ public final class AppRuntime {
             updateHover([])
         }
         return result
+    }
+
+    /// The semantics tree of the last frame, for tests and embedders that read it directly.
+    public var semanticsTree: SemanticsNode? {
+        pipelineOwner.semanticsRoot
+    }
+
+    /// Converts the semantics tree to the platform's accessibility tree and publishes it. Press actions are kept by
+    /// node id, so a screen reader press can reach the tap of its node.
+    private func publishSemantics() {
+        guard let accessibilityHost else { return }
+        var actions: [Int: @MainActor () -> Void] = [:]
+        var nextID = 0
+        func convert(_ node: SemanticsNode) -> AccessibilityNode {
+            let id = nextID
+            nextID += 1
+            if let tap = node.performTap {
+                actions[id] = tap
+            }
+            let role: AccessibilityNode.Role
+            switch node.role {
+            case .none: role = .group
+            case .text: role = .staticText
+            case .button: role = .button
+            }
+            return AccessibilityNode(
+                id: id, role: role, label: node.label, frame: node.rect,
+                children: node.children.map(convert), isPressable: node.isTappable)
+        }
+        let root = pipelineOwner.semanticsRoot.map(convert)
+        pressActions = actions
+        accessibilityHost.setAccessibilityTree(root)
     }
 
     /// Hover enter and exit: a box is hovered while the pointer is over it. Boxes that are no longer under the pointer
