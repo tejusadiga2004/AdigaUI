@@ -82,6 +82,18 @@ enum Win32WheelRules {
     }
 }
 
+/// Turns the DPI in `WM_DPICHANGED` into the device-pixel scale (the 100 percent DPI is 96).
+enum Win32DPIRules {
+    static let defaultDPI = 96.0
+
+    /// The scale for a `WM_DPICHANGED` `wParam`, from its low word (the X DPI). Nil for a zero DPI.
+    static func scale(forDPIChangedWParam wParam: UInt) -> Double? {
+        let dpi = wParam & 0xFFFF
+        guard dpi > 0 else { return nil }
+        return Double(dpi) / defaultDPI
+    }
+}
+
 /// Maps `WM_ACTIVATE` to the app lifecycle, as `AppRuntime` expects from every embedder.
 enum Win32ActivationRules {
     /// `WA_INACTIVE`: the window is being deactivated.

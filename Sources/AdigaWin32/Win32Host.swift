@@ -353,6 +353,19 @@ final class Win32Window: Sendable {
                 requestLeaveMessage(window)
             }
             return 0
+        case UINT(WM_DPICHANGED):
+            // Windows suggests the window's rectangle at the new DPI (lParam points to a RECT). Apply it, so the logical
+            // size stays the same. The WM_SIZE that follows reports the new device size and scale.
+            if let suggested = UnsafePointer<RECT>(bitPattern: Int(lParam)) {
+                let rect = suggested.pointee
+                SetWindowPos(
+                    window, nil, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+                    UINT(SWP_NOZORDER) | UINT(SWP_NOACTIVATE))
+            }
+            if Win32DPIRules.scale(forDPIChangedWParam: UInt(wParam)) != nil {
+                input.yield(.systemInfoChanged(Win32Host.currentSystemInfo(scale: scale)))
+            }
+            return 0
         case UINT(WM_ACTIVATE):
             // The default procedure still handles activation (focus and the frame); the app only hears the state.
             if let state = Win32ActivationRules.lifecycleState(forActivateWParam: UInt(wParam)) {
@@ -565,10 +578,12 @@ public final class Win32Host: PlatformHost {
 
     /// Scale and dark-mode settings, read on each access.
     public var systemInfo: SystemInfo {
-        SystemInfo(
-            devicePixelRatio: window.scale,
-            isDarkMode: Win32Host.appsUseDarkTheme(),
-            locale: Win32Host.userLocale())
+        Win32Host.currentSystemInfo(scale: window.scale)
+    }
+
+    /// The system info with the given scale. Also used when the DPI changes (`WM_DPICHANGED`). Main thread only.
+    nonisolated static func currentSystemInfo(scale: Double) -> SystemInfo {
+        SystemInfo(devicePixelRatio: scale, isDarkMode: appsUseDarkTheme(), locale: userLocale())
     }
 
     /// Runs the main queue, which drives the app. Does not return; the process ends when the window closes.
@@ -577,7 +592,7 @@ public final class Win32Host: PlatformHost {
     }
 
     /// Reads the Windows app theme setting. Light is 1; dark is 0.
-    private static func appsUseDarkTheme() -> Bool {
+    nonisolated private static func appsUseDarkTheme() -> Bool {
         var value: DWORD = 1
         var size = DWORD(MemoryLayout<DWORD>.size)
         let status = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize".withCString(encodedAs: UTF16.self) {
@@ -590,7 +605,7 @@ public final class Win32Host: PlatformHost {
     }
 
     /// The user's locale name, for example "en-US".
-    private static func userLocale() -> String {
+    nonisolated private static func userLocale() -> String {
         var buffer = [WCHAR](repeating: 0, count: 85)
         let length = GetUserDefaultLocaleName(&buffer, Int32(buffer.count))
         guard length > 1 else { return "" }

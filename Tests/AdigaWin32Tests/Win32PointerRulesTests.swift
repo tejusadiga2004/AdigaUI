@@ -140,4 +140,23 @@ import Testing
         #expect(state.takeFlush() == nil)
     }
 }
+@Suite struct Win32DPIRulesTests {
+    @Test func the100PercentDPIIsScaleOne() {
+        #expect(Win32DPIRules.scale(forDPIChangedWParam: 96) == 1.0)
+    }
+
+    @Test func otherDPIsScaleFromNinetySix() {
+        #expect(Win32DPIRules.scale(forDPIChangedWParam: 144) == 1.5)
+        #expect(Win32DPIRules.scale(forDPIChangedWParam: 192) == 2.0)
+    }
+
+    @Test func onlyTheLowWordIsTheDPI() {
+        // The high word repeats the Y DPI; the X DPI in the low word is the one used.
+        #expect(Win32DPIRules.scale(forDPIChangedWParam: 0x00C0_0060) == 1.0)
+    }
+
+    @Test func aZeroDPIHasNoScale() {
+        #expect(Win32DPIRules.scale(forDPIChangedWParam: 0) == nil)
+    }
+}
 #endif
