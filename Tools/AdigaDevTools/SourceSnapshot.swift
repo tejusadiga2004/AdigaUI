@@ -28,18 +28,26 @@ public struct SourceSnapshot: Equatable, Sendable {
         let fileManager = FileManager()
         var result: [String: Date] = [:]
         for root in roots {
-            guard
-                let enumerator = fileManager.enumerator(
-                    at: URL(fileURLWithPath: canonicalPath(root)),
-                    includingPropertiesForKeys: [.contentModificationDateKey],
-                    options: [.skipsHiddenFiles])
-            else { continue }
-            for case let url as URL in enumerator where url.pathExtension == "swift" {
-                let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-                result[url.path] = date ?? .distantPast
-            }
+            collect(directory: canonicalPath(root), into: &result, fileManager: fileManager)
         }
         return SourceSnapshot(modified: result)
+    }
+
+    /// Walks `directory` and records each `.swift` file. Hidden entries are skipped. This uses `contentsOfDirectory`
+    /// rather than `FileManager.enumerator`, which returns nothing for these roots on Windows (FoundationEssentials).
+    /// A path that is not a directory has no contents, so it is treated as a file.
+    private static func collect(directory: String, into result: inout [String: Date], fileManager: FileManager) {
+        guard let names = try? fileManager.contentsOfDirectory(atPath: directory) else { return }
+        for name in names where !name.hasPrefix(".") {
+            let path = directory.hasSuffix("/") ? directory + name : directory + "/" + name
+            if name.hasSuffix(".swift") {
+                let date = (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate
+                result[path] = date ?? .distantPast
+            } else {
+                collect(directory: path, into: &result, fileManager: fileManager)
+            }
+        }
     }
 
     /// The paths added, removed or modified between this snapshot and `later`, sorted.
