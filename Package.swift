@@ -115,6 +115,7 @@ let package = Package(
             dependencies: [
                 "AdigaFoundation", "AdigaGraphics", "AdigaFramework", "AdigaPlatform", "AdigaSkia",
                 .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])),
+                .target(name: "AdigaWin32", condition: .when(platforms: [.windows])),
             ]
         ),
         .target(
