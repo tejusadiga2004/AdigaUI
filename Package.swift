@@ -63,7 +63,9 @@ let package = Package(
                 .unsafeFlags(["-std=c++20"], .when(platforms: [.windows])),
             ],
             linkerSettings: [
-                .unsafeFlags(["-LThirdParty/skia/windows-shared/lib"], .when(platforms: [.windows])),
+                // Absolute, from the framework's own location: a relative path would resolve against the app that uses
+                // the framework, not against this package.
+                .unsafeFlags(["-L\(Context.packageDirectory)/ThirdParty/skia/windows-shared/lib"], .when(platforms: [.windows])),
                 .linkedLibrary("skia", .when(platforms: [.windows])),
                 .linkedLibrary("skshaper", .when(platforms: [.windows])),
                 .linkedLibrary("skunicode_core", .when(platforms: [.windows])),
