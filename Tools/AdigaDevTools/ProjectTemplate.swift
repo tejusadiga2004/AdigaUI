@@ -279,12 +279,14 @@ public enum ProjectTemplate {
         let imports = material ? "import Adiga\nimport AdigaMaterial" : "import Adiga"
         // The tap button: Material's filled button in a local checkout, else a core label with a tap handler.
         let tapButtonCode = material
-            ? "MaterialButton(\"Tap\", style: .filled, onPressed: increment)\n                    .positioned(right: 16, bottom: 16)"
-            : "Text(\"Tap\", style: TextStyle(fontSize: 16, color: .white))\n"
+            ? "MaterialButton(\"Tap\")\n                    .buttonStyle(.filled)\n"
+                + "                    .onTap { [self] in count += 1 }\n"
+                + "                    .positioned(right: 16, bottom: 16)"
+            : "Text(\"Tap\").font(size: 16).foregroundColor(.white)\n"
                 + "                    .padding(EdgeInsets.symmetric(horizontal: 20, vertical: 12))\n"
                 + "                    .background(Color(value: 0xFF1E_88E5))\n"
                 + "                    .clipped(cornerRadius: 22)\n"
-                + "                    .onTap(increment)\n"
+                + "                    .onTap { [self] in count += 1 }\n"
                 + "                    .positioned(right: 16, bottom: 16)"
         return """
         \(imports)
@@ -295,33 +297,20 @@ public enum ProjectTemplate {
             @State var count = 0
 
             func build(context: any BuildContext) -> any Widget {
-                let increment: @MainActor () -> Void = { [self] in count += 1 }
-
-                // The app bar: a full-width row with the project title on a blue background.
-                let appBar = Row {
-                    Text("\(name)", style: TextStyle(fontSize: 18, weight: .bold, color: .white))
-                }
-                .padding(EdgeInsets.symmetric(horizontal: 16, vertical: 14))
-                .background(Color(value: 0xFF1E_88E5))
-
-                // The counter, centred in the body.
-                let counter = Text("Count: \\(count)", style: TextStyle(fontSize: 32, weight: .bold))
-                    .centered()
-
-                // The tap button, in the bottom right corner of the body.
-                let tapButton = \(tapButtonCode)
-
-                let body = Stack {
-                    counter
-                    tapButton
-                }
-                .expanded()
-
-                // Fills the window: the column is given tight constraints, so the app bar spans the full width.
-                return Stack {
+                // The app bar, the counter and the tap button, written inline with modifiers.
+                Stack {
                     Column {
-                        appBar
-                        body
+                        Row {
+                            Text("\(name)").font(size: 18, weight: .bold).foregroundColor(.white)
+                        }
+                        .padding(EdgeInsets.symmetric(horizontal: 16, vertical: 14))
+                        .background(Color(value: 0xFF1E_88E5))
+                        Stack {
+                            Text("Count: \\(count)").font(size: 32, weight: .bold)
+                                .centered()
+                            \(tapButtonCode)
+                        }
+                        .expanded()
                     }
                     .positioned(left: 0, top: 0, right: 0, bottom: 0)
                 }

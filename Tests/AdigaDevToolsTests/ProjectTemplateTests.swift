@@ -160,7 +160,9 @@ struct ProjectTemplateTests {
         #expect(package.contains(".package(path: \"/src/AdigaUI/Packages/AdigaMaterial\")"))
         #expect(package.contains(".product(name: \"AdigaMaterial\", package: \"AdigaMaterial\")"))
         #expect(main.contains("import AdigaMaterial"))
-        #expect(main.contains("MaterialButton(\"Tap\", style: .filled, onPressed: increment)"))
+        #expect(main.contains("MaterialButton(\"Tap\")"))
+        #expect(main.contains(".buttonStyle(.filled)"))
+        #expect(main.contains(".onTap { [self] in count += 1 }"))
     }
 
     @Test func aGitAppKeepsTheCoreButtonWithoutAdigaMaterial() throws {
@@ -170,6 +172,6 @@ struct ProjectTemplateTests {
         #expect(!package.contains("AdigaMaterial"))
         #expect(!main.contains("AdigaMaterial"))
         #expect(!main.contains("MaterialButton"))
-        #expect(main.contains("onTap(increment)"))
+        #expect(main.contains("onTap { [self] in count += 1 }"))
     }
 }

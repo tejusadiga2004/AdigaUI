@@ -111,3 +111,19 @@ public struct MaterialButton: ComponentWidget {
         Color(alpha: UInt8((alpha * 255).rounded()), red: content.red, green: content.green, blue: content.blue)
     }
 }
+
+extension MaterialButton {
+    /// Returns the button with its style set: `.filled`, `.outlined` or `.text`.
+    public func buttonStyle(_ style: MaterialButtonStyle) -> MaterialButton {
+        var copy = self
+        copy.style = style
+        return copy
+    }
+
+    /// Returns the button with its tap action set. Without one the button is disabled.
+    public func onTap(_ action: @escaping @MainActor () -> Void) -> MaterialButton {
+        var copy = self
+        copy.onPressed = action
+        return copy
+    }
+}
