@@ -19,6 +19,126 @@
             "target": "Counter",
             "configuration": "release",
             "preLaunchTask": "swift: Build Release Counter"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Debug ScrollDemo",
+            "target": "ScrollDemo",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug ScrollDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Release ScrollDemo",
+            "target": "ScrollDemo",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release ScrollDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Debug InputDemo",
+            "target": "InputDemo",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug InputDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Release InputDemo",
+            "target": "InputDemo",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release InputDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Debug TextDemo",
+            "target": "TextDemo",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug TextDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Release TextDemo",
+            "target": "TextDemo",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release TextDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Debug TodoDemo",
+            "target": "TodoDemo",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug TodoDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Release TodoDemo",
+            "target": "TodoDemo",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release TodoDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Debug MultiWindowDemo",
+            "target": "MultiWindowDemo",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug MultiWindowDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Release MultiWindowDemo",
+            "target": "MultiWindowDemo",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release MultiWindowDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Debug adiga",
+            "target": "adiga",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug adiga"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Release adiga",
+            "target": "adiga",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release adiga"
         }
     ]
 }

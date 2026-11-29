@@ -355,6 +355,10 @@ def stage_prebuilt_framework(framework: Path, bin_path: Path, version: str) -> N
 
     # CSkia is C++; its objects are packed into one static library.
     skia_objects = sorted((bin_path / "CSkia.objlib").glob("*.o"))
+    if not skia_objects and (bin_path / "CSkia.o").is_file():
+        # Some SwiftPM builds (this macOS toolchain) link the C++ target into a single CSkia.o instead of an
+        # .objlib folder. That object holds every shim function the header declares.
+        skia_objects = [bin_path / "CSkia.o"]
     make_archive(skia_objects, lib_folder / archive_name("CSkia"))
     write_c_module(modules_folder / "CSkia", "CSkia", SKIA_HEADERS / "adiga_skia.h")
     c_modules.append("CSkia")

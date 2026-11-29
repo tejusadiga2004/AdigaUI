@@ -58,9 +58,10 @@ import Testing
                 if pixel.red > 200 && pixel.green < 80 && pixel.blue < 80 {
                     red += 1
                 }
-                // Any pixel that is not white is red text, or an anti-aliased edge of it: red leads, and green and blue
-                // stay equal. A grey or black pixel means the colour was not applied.
-                if pixel.green < 250 && (pixel.red < pixel.green + 10 || abs(Int(pixel.green) - Int(pixel.blue)) > 10) {
+                // Red text on white leaves the red channel at 255 whatever the anti-aliasing coverage, so a visibly
+                // non-white pixel with red below 250 is grey or black: the colour was not applied. Green and blue are
+                // not compared, because LCD (subpixel) anti-aliasing gives them different coverage at text edges.
+                if pixel.green < 250 && pixel.red < 250 {
                     notRed += 1
                 }
             }
