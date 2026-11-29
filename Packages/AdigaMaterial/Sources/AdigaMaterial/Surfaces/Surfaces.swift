@@ -76,7 +76,7 @@ public struct MaterialListTile: ComponentWidget {
         if let subtitle {
             lines.append(Text(subtitle, style: subtitleStyle).lineLimit(1))
         }
-        let body = Padding(padding: EdgeInsets(top: 12, left: 16, bottom: 12, right: 16), child: Column(children: lines))
+        let body = Padding(padding: EdgeInsets(top: 12, left: 16, bottom: 12, right: 16), child: Column(mainAxisSize: .min, children: lines))
         let tappable = onTap != nil
         let row = GestureDetector(onTap: onTap, child: body)
         return Semantics(label: subtitle.map { "\(title), \($0)" } ?? title,

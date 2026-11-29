@@ -34,7 +34,7 @@ public struct MaterialTooltip: ComponentWidget {
             children.append(Padding(padding: EdgeInsets(top: 0, left: 0, bottom: 4, right: 0), child: bubble))
         }
         children.append(child)
-        let column = Column(children: children)
+        let column = Column(mainAxisSize: .min, children: children)
         let pointer = Listener(
             onHoverEnter: { [self] in hovered = true },
             onHoverExit: { [self] in hovered = false },
@@ -117,11 +117,11 @@ public struct MaterialDropdown: ComponentWidget {
                     Padding(padding: EdgeInsets(top: 12, left: 16, bottom: 12, right: 16), child: Text(option, style: style))))
             }
             children.append(DecoratedBox(color: colors.surface, cornerRadius: 4, borderWidth: 1,
-                                         borderColor: colors.outlineVariant, child: Column(children: rows)))
+                                         borderColor: colors.outlineVariant, child: Column(mainAxisSize: .min, children: rows)))
         }
 
         let label = selected == nil ? placeholder : shown
         return Semantics(label: "\(label), dropdown", role: .button, onTap: toggleAction,
-                         child: SizedBox(width: 240, child: Column(children: children)))
+                         child: SizedBox(width: 240, child: Column(mainAxisSize: .min, children: children)))
     }
 }

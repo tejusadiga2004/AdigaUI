@@ -3,8 +3,7 @@ import Adiga
 /// A Material 3 tab bar with the body of the selected tab (E20-S2-T8).
 ///
 /// Each tab is a label with a 3-point indicator under it, in the primary colour, when it is selected. The app keeps
-/// the selected index and changes it in `onSelected`; the body for that index is shown below the bar and fills the
-/// rest of the space. The tabs are controlled: `selected` is clamped to the range of the labels.
+/// the selected index and changes it in `onSelected`; the body for that index is shown below the bar at its own size. The tabs are controlled: `selected` is clamped to the range of the labels.
 public struct MaterialTabs: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
@@ -45,22 +44,25 @@ public struct MaterialTabs: ComponentWidget {
             let on = position == index
             var style = typography.titleSmall
             style.color = on ? colors.primary : colors.onSurfaceVariant
-            let tab = Column(children: [
+            // Content height: a tab must not fill the window, or the divider and body below are pushed out of view.
+            let tab = Column(mainAxisSize: .min, children: [
                 Padding(padding: EdgeInsets(top: 14, left: 16, bottom: 12, right: 16), child: Text(label, style: style)),
                 SizedBox(height: 3, child: ColoredBox(color: on ? colors.primary : .transparent)),
-            ]).expanded()
+            ])
 
             var tapAction: (@MainActor () -> Void)?
             if let handler = onSelected {
                 tapAction = { handler(position) }
             }
             let tappable = GestureDetector(onTap: tapAction, child: tab)
-            tabs.append(Semantics(label: on ? "\(label), selected" : label, role: .button, onTap: tapAction, child: tappable))
+            // expanded() must sit directly on the Row's child, so it wraps the Semantics, not the inner column.
+            tabs.append(Semantics(label: on ? "\(label), selected" : label, role: .button, onTap: tapAction, child: tappable).expanded())
         }
 
         var children: [any Widget] = [Row(children: tabs), MaterialDivider()]
         if index < bodies.count {
-            children.append(bodies[index].expanded())
+            // Not expanded: the body sits under the tab bar. A flexible body was laid out with no visible height.
+            children.append(bodies[index])
         }
         return Column(children: children)
     }

@@ -54,7 +54,7 @@ public struct MaterialContextMenu: ComponentWidget {
 
         let card = SizedBox(width: 200, child: DecoratedBox(
             color: colors.surface, cornerRadius: 4, borderWidth: 1, borderColor: colors.outlineVariant,
-            child: Column(children: rows)
+            child: Column(mainAxisSize: .min, children: rows)
         ))
         let scrimTap: (@MainActor () -> Void)? = dismiss
         return Stack(children: [

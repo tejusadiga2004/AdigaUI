@@ -35,12 +35,14 @@ public struct CupertinoNavigationBar: ComponentWidget {
         if let leading {
             children.append(leading)
         }
-        children.append(Text(title, style: titleStyle).lineLimit(1).multilineTextAlignment(.center).expanded())
+        // Centred vertically in the 44-point bar: a tight 44-point box around a centred title.
+        children.append(SizedBox(height: 44, child: Center(child: Text(title, style: titleStyle).lineLimit(1))).expanded())
         if let trailing {
             children.append(trailing)
         }
         let row = Padding(padding: EdgeInsets(top: 0, left: 16, bottom: 0, right: 16), child: Row(children: children))
-        return Column(children: [
+        // mainAxisSize .min: the bar is 45 points tall, not the whole window.
+        return Column(mainAxisSize: .min, children: [
             SizedBox(height: 44, child: row),
             SizedBox(height: 1, child: ColoredBox(color: CupertinoColors.separator)),
         ])
