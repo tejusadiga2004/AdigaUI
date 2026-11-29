@@ -5,8 +5,18 @@ import Foundation
 // product once. `adiga watch <product>` also rebuilds and restarts it whenever a Swift file under Sources/ or Examples/
 // changes (E19-S2, S4). Restart is the reload: state in the app starts over, so this is not state-preserving hot reload.
 
+/// The version of the adiga command and the framework it ships with.
+let adigaVersion = "0.1"
+
+let about = """
+    Copyright (c) Entropy Labs
+    Tejus Adiga M
+    """
+
 let usage = """
     usage: adiga create <name> [--framework <path> | --git <url> [--branch <branch>]]
+           adiga --version
+           adiga --about
            adiga run <product>
            adiga watch <product>
     create writes a new app in the current folder, using the Adiga framework installed on this machine. --git <url> uses
@@ -89,6 +99,14 @@ func createProject(_ args: [String]) -> Int32 {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments == ["--version"] {
+    print("adiga \(adigaVersion)")
+    exit(0)
+}
+if arguments == ["--about"] {
+    print(about)
+    exit(0)
+}
 if arguments.first == "create" {
     exit(createProject(Array(arguments.dropFirst())))
 }
