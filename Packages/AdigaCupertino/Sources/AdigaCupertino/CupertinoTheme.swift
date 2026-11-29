@@ -15,6 +15,12 @@ public enum CupertinoColors {
     public static let switchOffTrack = Color(value: 0xFFE9_E9EA)
     /// White, for switch thumbs and text on filled buttons.
     public static let white = Color(value: 0xFFFF_FFFF)
+    /// The system red for destructive actions, `#FF3B30`.
+    public static let systemRed = Color(value: 0xFFFF_3B30)
+    /// The background of an alert, `#F9F9F9`.
+    public static let alertBackground = Color(value: 0xFFF9_F9F9)
+    /// The hairline between parts of a bar or alert, `#C6C6C8`.
+    public static let separator = Color(value: 0xFFC6_C6C8)
 }
 
 /// The Apple system colours and text style that Cupertino widgets use on macOS (E20-S1, theme part of S3).
