@@ -70,6 +70,15 @@ import Testing
         #expect(notRed == 0)
     }
 
+    /// A line limit stops the paragraph after one line, with an ellipsis, and the box is one line tall.
+    @Test func lineLimitEndsTheTextWithAnEllipsis() {
+        let unlimited = SkiaTextLayout().layout("Hello adiga text layout world", style: style, maxWidth: 120, maxLines: nil)
+        #expect(unlimited.lineCount > 1)
+        let limited = SkiaTextLayout().layout("Hello adiga text layout world", style: style, maxWidth: 120, maxLines: 1)
+        #expect(limited.lineCount == 1)
+        #expect(limited.width <= 120)
+    }
+
     /// The caret moves right with each character, and a click at a caret's position finds that character again.
     @Test func caretPositionsFollowTheTextAndRoundTripThroughClicks() {
         let layout = SkiaTextLayout()

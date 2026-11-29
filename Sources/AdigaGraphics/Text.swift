@@ -50,6 +50,16 @@ public struct TextStyle: Hashable, Sendable {
 
 /// A run of text laid out in a box `width` points wide. Backends draw it with its top-left corner at the current
 /// origin, wrapping at `width`. `height` is the laid-out height, used for bounds and clips.
+/// How the lines of a paragraph are placed across its width.
+public enum TextAlignment: Hashable, Sendable {
+    /// Lines start at the leading edge (left in left-to-right text).
+    case start
+    /// Lines are centred.
+    case center
+    /// Lines end at the trailing edge.
+    case end
+}
+
 public struct TextRun: Hashable, Sendable {
     /// The characters to draw. Line breaks in the text start new lines.
     public var text: String
@@ -59,13 +69,22 @@ public struct TextRun: Hashable, Sendable {
     public var width: Double
     /// The laid-out height in logical points.
     public var height: Double
+    /// The most lines to draw, or nil for no limit. Text past the last line is replaced by an ellipsis.
+    public var maxLines: Int?
+    /// How the lines are placed across `width`.
+    public var alignment: TextAlignment
 
     /// Creates a run.
-    public init(text: String, style: TextStyle, width: Double, height: Double) {
+    public init(
+        text: String, style: TextStyle, width: Double, height: Double,
+        maxLines: Int? = nil, alignment: TextAlignment = .start
+    ) {
         self.text = text
         self.style = style
         self.width = width
         self.height = height
+        self.maxLines = maxLines
+        self.alignment = alignment
     }
 }
 
@@ -89,8 +108,9 @@ public struct TextLayoutResult: Hashable, Sendable {
 /// Measures text for a given wrap width. Backends that can shape text (Skia) implement it with the real font; the
 /// approximate engine below does not need a backend.
 public protocol TextLayoutEngine: Sendable {
-    /// Lays out `text` in `style`, wrapping at `maxWidth`, and returns its size.
-    func layout(_ text: String, style: TextStyle, maxWidth: Double) -> TextLayoutResult
+    /// Lays out `text` in `style`, wrapping at `maxWidth`, showing at most `maxLines` lines (nil for no limit), and
+    /// returns its size. Text past the last line is replaced by an ellipsis.
+    func layout(_ text: String, style: TextStyle, maxWidth: Double, maxLines: Int?) -> TextLayoutResult
 
     /// The x position, in one line of `text`, of the caret before the UTF-16 unit `utf16Offset`. Offsets fall on
     /// character boundaries.
@@ -98,6 +118,13 @@ public protocol TextLayoutEngine: Sendable {
 
     /// The UTF-16 offset of the character boundary nearest to `x` in one line of `text`.
     func utf16Offset(_ text: String, style: TextStyle, atX x: Double) -> Int
+}
+
+extension TextLayoutEngine {
+    /// Lays out `text` with no line limit.
+    public func layout(_ text: String, style: TextStyle, maxWidth: Double) -> TextLayoutResult {
+        layout(text, style: style, maxWidth: maxWidth, maxLines: nil)
+    }
 }
 
 /// A text engine that estimates each glyph as 0.55 times the font size wide and lines as 1.2 times the font size
@@ -124,7 +151,7 @@ public struct ApproximateTextLayout: TextLayoutEngine {
         return text.utf16.distance(from: text.utf16.startIndex, to: index)
     }
 
-    public func layout(_ text: String, style: TextStyle, maxWidth: Double) -> TextLayoutResult {
+    public func layout(_ text: String, style: TextStyle, maxWidth: Double, maxLines: Int?) -> TextLayoutResult {
         let glyph = style.fontSize * Self.glyphWidthFactor
         let lineHeight = style.fontSize * Self.lineHeightFactor
         var lines: [Int] = []
@@ -143,6 +170,9 @@ public struct ApproximateTextLayout: TextLayoutEngine {
             lines.append(current)
         }
         if text.isEmpty { lines = [0] }
+        if let limit = maxLines, limit >= 1, lines.count > limit {
+            lines = Array(lines.prefix(limit))
+        }
         let longest = lines.max() ?? 0
         return TextLayoutResult(
             width: Double(longest) * glyph,

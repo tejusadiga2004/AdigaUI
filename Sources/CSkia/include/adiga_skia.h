@@ -236,11 +236,14 @@ double adiga_d3d_presenter_last_gpu_ms(adiga_d3d_presenter* presenter);
 /// Lays out the text wrapped at `width` and writes the longest line width, the total height and the line count.
 /// Returns -1 when an output pointer is NULL, `width` or `size` is not positive and finite, or the text is malformed.
 int adiga_skia_measure_text(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
-                            int32_t italic, float width, float* out_width, float* out_height, int32_t* out_lines);
+                            int32_t italic, float width, float* out_width, float* out_height, int32_t* out_lines,
+                            int32_t max_lines, int32_t align);
 
 /// Draws the text wrapped at `width`, with its top-left corner at the canvas origin in the current matrix.
+/// `max_lines` is the line limit (0 for none; past it the text ends in an ellipsis). `align`: 0 start, 1 centre, 2 end.
 int adiga_skia_draw_text(adiga_skia_canvas* canvas, const char* utf8, int32_t length, const char* family, float size,
-                         int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width);
+                         int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width,
+                         int32_t max_lines, int32_t align);
 
 /// Caret position for single-line text: writes the x of the caret before UTF-16 unit `utf16_offset`, from the left edge.
 int adiga_skia_text_caret_x(const char* utf8, int32_t length, const char* family, float size, int32_t weight,

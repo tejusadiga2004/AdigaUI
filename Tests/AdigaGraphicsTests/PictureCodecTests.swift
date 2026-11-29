@@ -66,7 +66,7 @@ import AdigaFoundation
 
     @Test func rejectsUnknownCommandTag() {
         #expect(throws: PictureCodecError.badTag(99)) {
-            try PictureCodec.decode([0x41, 0x44, 0x50, 0x4C, 1, 1, 99])
+            try PictureCodec.decode([0x41, 0x44, 0x50, 0x4C, PictureCodec.version, 1, 99])
         }
     }
 

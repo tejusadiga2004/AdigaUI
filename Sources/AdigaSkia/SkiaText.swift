@@ -12,11 +12,11 @@ public struct SkiaTextLayout: TextLayoutEngine {
     /// Creates the engine.
     public init() {}
 
-    public func layout(_ text: String, style: TextStyle, maxWidth: Double) -> TextLayoutResult {
-        if let measured = SkiaText.measure(text, style: style, maxWidth: maxWidth) {
+    public func layout(_ text: String, style: TextStyle, maxWidth: Double, maxLines: Int?) -> TextLayoutResult {
+        if let measured = SkiaText.measure(text, style: style, maxWidth: maxWidth, maxLines: maxLines) {
             return measured
         }
-        return ApproximateTextLayout().layout(text, style: style, maxWidth: maxWidth)
+        return ApproximateTextLayout().layout(text, style: style, maxWidth: maxWidth, maxLines: maxLines)
     }
 
     public func caretX(_ text: String, style: TextStyle, utf16Offset: Int) -> Double {
@@ -37,7 +37,7 @@ public struct SkiaTextLayout: TextLayoutEngine {
 /// The C calls behind `SkiaTextLayout` and `SkiaBackend`'s `drawText`. Swift passes UTF-8 bytes and C strings only.
 enum SkiaText {
     /// Measures `text` wrapped at `maxWidth`. Returns nil when the shim cannot (not built, or it rejects the input).
-    static func measure(_ text: String, style: TextStyle, maxWidth: Double) -> TextLayoutResult? {
+    static func measure(_ text: String, style: TextStyle, maxWidth: Double, maxLines: Int?) -> TextLayoutResult? {
         #if os(macOS) || os(Windows)
         guard maxWidth > 0, maxWidth.isFinite, style.fontSize > 0 else { return nil }
         // Clamp unbounded widths; Skia lays out in floats.
@@ -51,7 +51,8 @@ enum SkiaText {
                 adiga_skia_measure_text(
                     buffer.baseAddress.map { UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self) },
                     Int32(buffer.count), family, Float(style.fontSize), Int32(style.weight.value),
-                    style.italic ? 1 : 0, width, &outWidth, &outHeight, &outLines)
+                    style.italic ? 1 : 0, width, &outWidth, &outHeight, &outLines,
+                    Int32(maxLines.map { Swift.max($0, 0) } ?? 0), 0)
             }
         }
         guard code == 0 else { return nil }
@@ -77,12 +78,22 @@ enum SkiaText {
                     buffer.baseAddress.map { UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self) },
                     Int32(buffer.count), family, Float(run.style.fontSize), Int32(run.style.weight.value),
                     run.style.italic ? 1 : 0, color.red, color.green, color.blue, color.alpha,
-                    Float(Swift.min(run.width, 1_000_000)))
+                    Float(Swift.min(run.width, 1_000_000)),
+                    Int32(run.maxLines.map { Swift.max($0, 0) } ?? 0), alignmentCode(run.alignment))
             }
         }
         return code == 0
     }
     #endif
+
+    /// The shim's code for an alignment: 0 start, 1 centre, 2 end.
+    static func alignmentCode(_ alignment: TextAlignment) -> Int32 {
+        switch alignment {
+        case .start: return 0
+        case .center: return 1
+        case .end: return 2
+        }
+    }
 
     /// The caret x for the UTF-16 offset in single-line text, or nil when the shim cannot measure it.
     static func caretX(_ text: String, style: TextStyle, utf16Offset: Int) -> Double? {

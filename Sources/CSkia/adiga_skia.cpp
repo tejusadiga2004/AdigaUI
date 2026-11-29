@@ -990,11 +990,21 @@ sk_sp<skia::textlayout::FontCollection> adigaFontCollection() {
 std::unique_ptr<skia::textlayout::Paragraph> adigaBuildParagraph(const char* utf8, int32_t length,
                                                                  const char* family, float size, int32_t weight,
                                                                  int32_t italic, uint8_t r, uint8_t g, uint8_t b,
-                                                                 uint8_t a) {
+                                                                 uint8_t a, int32_t max_lines, int32_t align) {
     if (utf8 == nullptr && length > 0) return nullptr;
     if (length < 0 || !(size > 0) || !std::isfinite(size) || weight < 100 || weight > 900) return nullptr;
     using namespace skia::textlayout;
     ParagraphStyle paragraphStyle;
+    if (max_lines > 0) {
+        // Past the last line the text ends in an ellipsis (U+2026).
+        paragraphStyle.setMaxLines(static_cast<size_t>(max_lines));
+        paragraphStyle.setEllipsis(SkString("\xE2\x80\xA6"));
+    }
+    switch (align) {
+        case 1: paragraphStyle.setTextAlign(TextAlign::kCenter); break;
+        case 2: paragraphStyle.setTextAlign(TextAlign::kEnd); break;
+        default: paragraphStyle.setTextAlign(TextAlign::kStart); break;
+    }
     TextStyle textStyle;
     textStyle.setFontSize(size);
     if (family != nullptr) textStyle.setFontFamilies({SkString(family)});
@@ -1017,10 +1027,11 @@ std::unique_ptr<skia::textlayout::Paragraph> adigaBuildParagraph(const char* utf
 extern "C" {
 
 int adiga_skia_measure_text(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
-                            int32_t italic, float width, float* out_width, float* out_height, int32_t* out_lines) {
+                            int32_t italic, float width, float* out_width, float* out_height, int32_t* out_lines,
+                            int32_t max_lines, int32_t align) {
     if (out_width == nullptr || out_height == nullptr || out_lines == nullptr) return -1;
     if (!(width > 0) || !std::isfinite(width)) return -1;
-    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, 0, 0, 0, 255);
+    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, 0, 0, 0, 255, max_lines, align);
     if (!paragraph) return -1;
     paragraph->layout(width);
     *out_width = paragraph->getLongestLine();
@@ -1030,10 +1041,11 @@ int adiga_skia_measure_text(const char* utf8, int32_t length, const char* family
 }
 
 int adiga_skia_draw_text(adiga_skia_canvas* c, const char* utf8, int32_t length, const char* family, float size,
-                         int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width) {
+                         int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width,
+                         int32_t max_lines, int32_t align) {
     if (c == nullptr || c->canvas == nullptr) return -1;
     if (!(width > 0) || !std::isfinite(width)) return -1;
-    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, r, g, b, a);
+    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, r, g, b, a, max_lines, align);
     if (!paragraph) return -1;
     paragraph->layout(width);
     paragraph->paint(c->canvas, 0, 0);
@@ -1045,7 +1057,7 @@ int adiga_skia_text_caret_x(const char* utf8, int32_t length, const char* family
     if (out_x == nullptr || utf16_offset < 0) return -1;
     *out_x = 0;
     if (utf16_offset == 0) return 0;
-    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, 0, 0, 0, 255);
+    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, 0, 0, 0, 255, 0, 0);
     if (!paragraph) return -1;
     paragraph->layout(kAdigaUnboundedTextWidth);
     auto boxes = paragraph->getRectsForRange(0, static_cast<unsigned>(utf16_offset),
@@ -1058,7 +1070,7 @@ int adiga_skia_text_caret_x(const char* utf8, int32_t length, const char* family
 int adiga_skia_text_offset_at_x(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
                                 int32_t italic, float x, int32_t* out_offset) {
     if (out_offset == nullptr || !std::isfinite(x)) return -1;
-    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, 0, 0, 0, 255);
+    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, 0, 0, 0, 255, 0, 0);
     if (!paragraph) return -1;
     paragraph->layout(kAdigaUnboundedTextWidth);
     *out_offset = paragraph->getGlyphPositionAtCoordinate(x, size / 2).position;
@@ -1071,15 +1083,17 @@ int adiga_skia_text_offset_at_x(const char* utf8, int32_t length, const char* fa
 
 extern "C" {
 int adiga_skia_measure_text(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
-                            int32_t italic, float width, float* out_width, float* out_height, int32_t* out_lines) {
+                            int32_t italic, float width, float* out_width, float* out_height, int32_t* out_lines,
+                            int32_t max_lines, int32_t align) {
     (void)utf8; (void)length; (void)family; (void)size; (void)weight; (void)italic; (void)width;
-    (void)out_width; (void)out_height; (void)out_lines;
+    (void)out_width; (void)out_height; (void)out_lines; (void)max_lines; (void)align;
     return -1;
 }
 int adiga_skia_draw_text(adiga_skia_canvas* c, const char* utf8, int32_t length, const char* family, float size,
-                         int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width) {
+                         int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width,
+                         int32_t max_lines, int32_t align) {
     (void)c; (void)utf8; (void)length; (void)family; (void)size; (void)weight; (void)italic;
-    (void)r; (void)g; (void)b; (void)a; (void)width;
+    (void)r; (void)g; (void)b; (void)a; (void)width; (void)max_lines; (void)align;
     return -1;
 }
 int adiga_skia_text_caret_x(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
@@ -1183,15 +1197,17 @@ adiga_skia_canvas* adiga_skia_metal_canvas_create(adiga_skia_metal_context* cont
 
 extern "C" {
 int adiga_skia_measure_text(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
-                            int32_t italic, float width, float* out_width, float* out_height, int32_t* out_lines) {
+                            int32_t italic, float width, float* out_width, float* out_height, int32_t* out_lines,
+                            int32_t max_lines, int32_t align) {
     (void)utf8; (void)length; (void)family; (void)size; (void)weight; (void)italic; (void)width;
-    (void)out_width; (void)out_height; (void)out_lines;
+    (void)out_width; (void)out_height; (void)out_lines; (void)max_lines; (void)align;
     return -1;
 }
 int adiga_skia_draw_text(adiga_skia_canvas* c, const char* utf8, int32_t length, const char* family, float size,
-                         int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width) {
+                         int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width,
+                         int32_t max_lines, int32_t align) {
     (void)c; (void)utf8; (void)length; (void)family; (void)size; (void)weight; (void)italic;
-    (void)r; (void)g; (void)b; (void)a; (void)width;
+    (void)r; (void)g; (void)b; (void)a; (void)width; (void)max_lines; (void)align;
     return -1;
 }
 int adiga_skia_text_caret_x(const char* utf8, int32_t length, const char* family, float size, int32_t weight,

@@ -41,17 +41,41 @@ public struct Text: ComponentWidget {
     public var text: String
     /// The style, or nil to use the `DefaultTextStyle` above.
     public var style: TextStyle?
+    /// The most lines to show, or nil for no limit. Text past the last line is replaced by an ellipsis.
+    public var maxLines: Int?
+    /// How the lines are placed across the width.
+    public var alignment: TextAlignment
 
     /// Creates a text widget.
-    public init(_ text: String, key: Key? = nil, style: TextStyle? = nil) {
+    public init(
+        _ text: String, key: Key? = nil, style: TextStyle? = nil,
+        maxLines: Int? = nil, alignment: TextAlignment = .start
+    ) {
         self.key = key
         self.text = text
         self.style = style
+        self.maxLines = maxLines
+        self.alignment = alignment
+    }
+
+    /// The same text showing at most `lines` lines (nil for no limit), with an ellipsis after the last one.
+    public func lineLimit(_ lines: Int?) -> Text {
+        var copy = self
+        copy.maxLines = lines
+        return copy
+    }
+
+    /// The same text with its lines placed at `alignment`.
+    public func multilineTextAlignment(_ alignment: TextAlignment) -> Text {
+        var copy = self
+        copy.alignment = alignment
+        return copy
     }
 
     /// Resolves the style and hands the text to a leaf that owns the `RenderText`.
     public func build(context: any BuildContext) -> any Widget {
-        TextLeaf(text: text, style: style ?? context.defaultTextStyle ?? TextStyle())
+        TextLeaf(text: text, style: style ?? context.defaultTextStyle ?? TextStyle(),
+                 maxLines: maxLines, alignment: alignment)
     }
 }
 
@@ -60,14 +84,18 @@ struct TextLeaf: LeafRenderObjectWidget {
     var key: Key?
     var text: String
     var style: TextStyle
+    var maxLines: Int?
+    var alignment: TextAlignment
 
     func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderText(text: text, style: style)
+        RenderText(text: text, style: style, maxLines: maxLines, alignment: alignment)
     }
 
     func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
         guard let box = renderObject as? RenderText else { return }
         box.text = text
         box.style = style
+        box.maxLines = maxLines
+        box.alignment = alignment
     }
 }

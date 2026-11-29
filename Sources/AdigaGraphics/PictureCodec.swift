@@ -16,7 +16,7 @@ public enum PictureCodecError: Error, Equatable, Sendable {
 /// IEEE-754 bit patterns, so decoding is exact. There are no field names. Tag 13 is `drawShadow`: path, color
 /// (varint), offset dx and dy, then blurRadius.
 public enum PictureCodec {
-    public static let version: UInt8 = 1
+    public static let version: UInt8 = 2
     static let magic: [UInt8] = [0x41, 0x44, 0x50, 0x4C]  // "ADPL"
 
     public static func encode(_ picture: Picture) -> [UInt8] {
@@ -69,6 +69,17 @@ private extension Writer {
         color(run.style.color)
         double(run.width)
         double(run.height)
+        if let limit = run.maxLines {
+            u8(1)
+            varint(UInt64(limit))
+        } else {
+            u8(0)
+        }
+        switch run.alignment {
+        case .start: u8(0)
+        case .center: u8(1)
+        case .end: u8(2)
+        }
     }
 }
 
@@ -91,9 +102,18 @@ private extension Reader {
         let textColor = try color()
         let width = try double()
         let height = try double()
+        let maxLines: Int? = try u8() == 1 ? Int(try varint()) : nil
+        let alignment: TextAlignment
+        switch try u8() {
+        case 0: alignment = .start
+        case 1: alignment = .center
+        case 2: alignment = .end
+        default: throw PictureCodecError.malformed("unknown text alignment")
+        }
         let style = TextStyle(
             fontFamily: family, fontSize: size, weight: weight, italic: italic, color: textColor)
-        return TextRun(text: text, style: style, width: width, height: height)
+        return TextRun(text: text, style: style, width: width, height: height,
+                       maxLines: maxLines, alignment: alignment)
     }
 }
 
