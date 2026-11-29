@@ -16,7 +16,8 @@ test     Runs `swift test`. On Windows it first adds the Swift Testing, XCTest a
          folder, to PATH for the run, because the test runners fail to start without them.
 release  Builds (unless --skip-build), tests (unless --skip-tests), then writes dist/adiga-<version>-<os>-<arch>.zip with
          the command-line tool, the runtime, the framework as a Swift package, the documentation and the legal notices, and
-         a SHA-256 checksum in dist/SHA256SUMS.txt.
+         a SHA-256 checksum in dist/SHA256SUMS.txt. The companion packages AdigaMaterial and AdigaCupertino are built and
+         tested with the framework, and their compiled modules and libraries are in the bundle's framework/ folder.
 install-swift
          Installs the Swift toolchain this repository builds with (Swift 6.4.2). Windows: downloads the official installer
          and runs it. macOS and Linux: needs --url, the package or tarball for your machine from swift.org, because this
@@ -50,6 +51,8 @@ IS_MACOS = sys.platform == "darwin"
 EXE = ".exe" if IS_WINDOWS else ""
 
 REPOSITORY = Path(__file__).resolve().parent.parent
+# The packages in Packages/ that ship with the framework: they are built, tested, cleaned and released with it.
+COMPANION_PACKAGES = ["AdigaMaterial", "AdigaCupertino"]
 SKIA_WINDOWS = REPOSITORY / "ThirdParty" / "skia" / "windows-shared"
 SKIA_MACOS_BUNDLE = REPOSITORY / "ThirdParty" / "skia" / "CSkiaBinary.artifactbundle"
 
@@ -103,8 +106,14 @@ def run(command: list[str], *, capture: bool = False, extra_folders: list[Path] 
     return (result.stdout or "").strip()
 
 
-def swift(arguments: list[str], *, capture: bool = False, extra_folders: list[Path] | None = None) -> str:
-    return run(["swift", *arguments], capture=capture, extra_folders=extra_folders)
+def swift(arguments: list[str], *, capture: bool = False, extra_folders: list[Path] | None = None,
+          cwd: Path = REPOSITORY) -> str:
+    return run(["swift", *arguments], capture=capture, extra_folders=extra_folders, cwd=cwd)
+
+
+def companion_folders() -> list[Path]:
+    """The folders of the companion packages (AdigaMaterial, AdigaCupertino), each with its own Package.swift."""
+    return [REPOSITORY / "Packages" / name for name in COMPANION_PACKAGES]
 
 
 def swift_bin_path(configuration: str) -> Path:
@@ -198,6 +207,9 @@ def build(output: str | None, configuration: str) -> None:
     total = 4
     with step("build", 1, total, f"swift build -c {configuration} (compiling, this can take minutes)"):
         swift(["build", "-c", configuration])
+        for folder in companion_folders():
+            log("build", f"  building {folder.name} ({folder})")
+            swift(["build", "-c", configuration], cwd=folder)
 
     destination = Path(output).resolve() if output else REPOSITORY / "build"
     bin_folder = destination / "bin"
@@ -236,6 +248,9 @@ def test(filter_name: str | None) -> None:
                 log("test", f"  on PATH for the run: {folder}")
     with step("test", 2, 2, "swift " + " ".join(arguments) + " (running the unit tests)"):
         swift(arguments, extra_folders=extra)
+        for folder in companion_folders():
+            log("test", f"  testing {folder.name} ({folder})")
+            swift(arguments, extra_folders=extra, cwd=folder)
     log("test", "all tests passed")
 
 
@@ -353,6 +368,19 @@ def stage_prebuilt_framework(framework: Path, bin_path: Path, version: str) -> N
         module_archive(bin_path, module, lib_folder / archive_name(module))
     log("release", f"  copied {len(swift_modules)} Swift modules and their libraries")
 
+    # The companion packages (AdigaMaterial, AdigaCupertino) are compiled here too: their modules and libraries go in
+    # the same folders, so an app links them from the bundle. Their sources are not copied.
+    for folder in companion_folders():
+        module = folder.name
+        companion_bin = Path(swift(["build", "-c", "release", "--show-bin-path"], capture=True, cwd=folder))
+        module_folder = companion_bin / f"{module}.swiftmodule"
+        if not module_folder.is_dir():
+            raise ToolError(f"missing {module_folder}; run without --skip-build")
+        copy_tree(module_folder, modules_folder / f"{module}.swiftmodule")
+        module_archive(companion_bin, module, lib_folder / archive_name(module))
+        swift_modules = swift_modules + [module]
+        log("release", f"  copied the compiled {module} module and its library")
+
     # CSkia is C++; its objects are packed into one static library.
     skia_objects = sorted((bin_path / "CSkia.objlib").glob("*.o"))
     if not skia_objects and (bin_path / "CSkia.o").is_file():
@@ -371,7 +399,7 @@ def stage_prebuilt_framework(framework: Path, bin_path: Path, version: str) -> N
         # makes every build fail with "redefinition of module".
     log("release", "  built the C libraries and wrote their clang modules")
 
-    libraries = ["Adiga", "CSkia"]
+    libraries = ["Adiga", "CSkia"] + COMPANION_PACKAGES
     system_libraries: list[str] = []
     frameworks: list[str] = []
     if IS_WINDOWS:
@@ -620,6 +648,7 @@ def clean(keep_swift_build: bool) -> None:
     targets = [REPOSITORY / "build", REPOSITORY / "dist"]
     if not keep_swift_build:
         targets.append(REPOSITORY / ".build")
+        targets += [folder / ".build" for folder in companion_folders()]
 
     failed: list[str] = []
     for number, path in enumerate(targets, 1):

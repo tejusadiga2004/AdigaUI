@@ -141,17 +141,10 @@ public enum ProjectTemplate {
     public static func files(name: String, framework: FrameworkSource) -> [String: String] {
         [
             "Package.swift": packageSwift(name: name, framework: framework),
-            "Sources/\(name)/main.swift": mainSwift(name: name, material: usesMaterial(framework)),
+            "Sources/\(name)/main.swift": mainSwift(name: name),
             "README.md": readme(name: name, framework: framework),
             ".gitignore": ".build/\n.swiftpm/\n",
         ]
-    }
-
-    /// Whether the app uses AdigaMaterial (its MaterialButton). Only a local checkout contains the Material package
-    /// (Packages/AdigaMaterial), so git and installed frameworks keep the core button.
-    static func usesMaterial(_ framework: FrameworkSource) -> Bool {
-        if case .path = framework { return true }
-        return false
     }
 
     /// Writes the app's files under `folder`, creating the folders they need.
@@ -202,7 +195,7 @@ public enum ProjectTemplate {
         case .git, .prebuilt: identity = packageIdentity(for: framework)
         }
         let targetDependencies: String
-        if usesMaterial(framework) {
+        if case .path = framework {
             targetDependencies = "[.product(name: \"Adiga\", package: \"\(identity)\"), "
                 + ".product(name: \"AdigaMaterial\", package: \"AdigaMaterial\")]"
         } else {
@@ -275,21 +268,10 @@ public enum ProjectTemplate {
             """
     }
 
-    static func mainSwift(name: String, material: Bool = false) -> String {
-        let imports = material ? "import Adiga\nimport AdigaMaterial" : "import Adiga"
-        // The tap button: Material's filled button in a local checkout, else a core label with a tap handler.
-        let tapButtonCode = material
-            ? "MaterialButton(\"Tap\")\n                    .buttonStyle(.filled)\n"
-                + "                    .onTap { [self] in count += 1 }\n"
-                + "                    .positioned(right: 16, bottom: 16)"
-            : "Text(\"Tap\").font(size: 16).foregroundColor(.white)\n"
-                + "                    .padding(EdgeInsets.symmetric(horizontal: 20, vertical: 12))\n"
-                + "                    .background(Color(value: 0xFF1E_88E5))\n"
-                + "                    .clipped(cornerRadius: 22)\n"
-                + "                    .onTap { [self] in count += 1 }\n"
-                + "                    .positioned(right: 16, bottom: 16)"
+    static func mainSwift(name: String) -> String {
         return """
-        \(imports)
+        import Adiga
+        import AdigaMaterial
 
         // The app's root widget. Replace its body with your own widgets.
         @MainActor
@@ -308,7 +290,10 @@ public enum ProjectTemplate {
                         Stack {
                             Text("Count: \\(count)").font(size: 32, weight: .bold)
                                 .centered()
-                            \(tapButtonCode)
+                            MaterialButton("Tap")
+                                .buttonStyle(.filled)
+                                .onTap { [self] in count += 1 }
+                                .positioned(right: 16, bottom: 16)
                         }
                         .expanded()
                     }

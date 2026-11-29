@@ -165,13 +165,11 @@ struct ProjectTemplateTests {
         #expect(main.contains(".onTap { [self] in count += 1 }"))
     }
 
-    @Test func aGitAppKeepsTheCoreButtonWithoutAdigaMaterial() throws {
-        let files = ProjectTemplate.files(name: "Hello", framework: .git(url: "https://example.com/adiga.git", branch: "main"))
-        let package = try #require(files["Package.swift"])
-        let main = try #require(files["Sources/Hello/main.swift"])
-        #expect(!package.contains("AdigaMaterial"))
-        #expect(!main.contains("AdigaMaterial"))
-        #expect(!main.contains("MaterialButton"))
-        #expect(main.contains("onTap { [self] in count += 1 }"))
+    @Test func everyAppUsesTheMaterialButtonFromAdigaMaterial() throws {
+        let main = try #require(ProjectTemplate.files(name: "Hello", framework: .path("/src/AdigaUI"))["Sources/Hello/main.swift"])
+        #expect(main.contains("import AdigaMaterial"))
+        #expect(main.contains("MaterialButton(\"Tap\")"))
+        #expect(!main.contains("onTap(increment)"))
+        #expect(!main.contains("TextStyle("))
     }
 }

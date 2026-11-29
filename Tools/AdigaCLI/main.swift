@@ -14,36 +14,23 @@ let about = """
     """
 
 let usage = """
-    usage: adiga create <name> [--framework <path> | --git <url> [--branch <branch>]]
+    usage: adiga create <name>
            adiga --version
            adiga --about
            adiga run <product>
            adiga watch <product>
-    create writes a new app in the current folder, using the Adiga framework installed on this machine. --git <url> uses
-    a framework from a git repository instead. --framework <path> uses a local checkout of the framework (for development).
+    create writes a new app in the current folder. Run it from inside the AdigaUI folder: the app builds the framework
+    from that checkout, and uses the AdigaMaterial package in it.
     run and watch work from the package directory. <product> is an executable product in Package.swift, such as TodoDemo.
     """
 
 /// `adiga create`: writes the app's files into a new folder named after the app. Returns the exit status.
 func createProject(_ args: [String]) -> Int32 {
     var name: String?
-    var gitURL: String?
-    var frameworkPath: String?
-    var branch = "main"
     var index = 0
     while index < args.count {
         let argument = args[index]
         switch argument {
-        case "--git", "--branch", "--framework":
-            guard index + 1 < args.count else {
-                print(usage)
-                return 2
-            }
-            let value = args[index + 1]
-            if argument == "--git" { gitURL = value }
-            if argument == "--branch" { branch = value }
-            if argument == "--framework" { frameworkPath = value }
-            index += 2
         default:
             guard name == nil, !argument.hasPrefix("--") else {
                 print(usage)
@@ -61,27 +48,15 @@ func createProject(_ args: [String]) -> Int32 {
         print("[adiga] the app name must start with a letter and use only letters, digits and underscores")
         return 2
     }
-    // Where the framework comes from: --git when given, otherwise the Adiga framework installed on this machine.
-    let source: FrameworkSource
-    if let frameworkPath {
-        // A local checkout: the app builds the framework from its sources, with the generated Skia files in place.
-        let absolute = URL(fileURLWithPath: frameworkPath).standardizedFileURL.path
-        guard ProjectTemplate.isFrameworkPackage(URL(fileURLWithPath: absolute)) else {
-            print("[adiga] \(absolute) is not an Adiga framework checkout (no Package.swift named Adiga)")
-            return 1
-        }
-        source = .path(absolute)
-        print("[adiga] using the framework checkout at \(absolute)")
-    } else if let gitURL {
-        source = .git(url: gitURL, branch: branch)
-        print("[adiga] using the framework from \(gitURL) (branch \(branch))")
-    } else if let installed = ProjectTemplate.installedFramework(executable: Bundle.main.executableURL) {
-        source = .prebuilt(installed)
-        print("[adiga] using the installed framework \(installed.version) at \(installed.root)")
-    } else {
-        print("[adiga] no installed Adiga framework was found. Install it first, or use --git <url>.")
+    // The framework is the AdigaUI checkout this command runs from (or was built in). Apps need AdigaMaterial, which only
+    // a checkout contains, so the git and installed-framework sources are not supported for create yet.
+    let here = URL(fileURLWithPath: FileManager().currentDirectoryPath)
+    guard let checkout = ProjectTemplate.localFramework(start: here, executable: Bundle.main.executableURL) else {
+        print("[adiga] run adiga from inside the AdigaUI folder: that is the framework checkout the app is built from.")
         return 1
     }
+    let source = FrameworkSource.path(checkout)
+    print("[adiga] using the framework checkout at \(checkout)")
     let folder = "\(FileManager().currentDirectoryPath)/\(name)"
     guard !FileManager().fileExists(atPath: folder) else {
         print("[adiga] \(name) already exists in this folder")
