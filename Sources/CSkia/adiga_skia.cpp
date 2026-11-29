@@ -490,14 +490,15 @@ int adiga_skia_concat_affine(adiga_skia_canvas* c,
 
 int adiga_skia_clip_rect(adiga_skia_canvas* c, float left, float top, float right, float bottom) {
     if (c == nullptr) return -1;
-    c->canvas->clipRect(SkRect::MakeLTRB(left, top, right, bottom), false);
+    // Anti-aliased, so clipped edges (rounded corners in particular) are smooth.
+    c->canvas->clipRect(SkRect::MakeLTRB(left, top, right, bottom), true);
     return 0;
 }
 
 int adiga_skia_clip_rrect(adiga_skia_canvas* c, float left, float top, float right, float bottom,
                           const float* radii) {
     if (c == nullptr || radii == nullptr) return -1;
-    c->canvas->clipRRect(makeRRect(left, top, right, bottom, radii), false);
+    c->canvas->clipRRect(makeRRect(left, top, right, bottom, radii), true);
     return 0;
 }
 
@@ -505,7 +506,7 @@ int adiga_skia_clip_polygons(adiga_skia_canvas* c, const float* points, const in
                              int32_t contour_count, int32_t point_count, int32_t even_odd) {
     if (c == nullptr || (contour_count > 0 && (points == nullptr || counts == nullptr))) return -1;
     if (contour_count > 0 && !countsFit(counts, contour_count, point_count)) return -1;
-    c->canvas->clipPath(makePath(points, counts, nullptr, contour_count, even_odd != 0), false);
+    c->canvas->clipPath(makePath(points, counts, nullptr, contour_count, even_odd != 0), true);
     return 0;
 }
 

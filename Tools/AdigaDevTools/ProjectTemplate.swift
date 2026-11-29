@@ -114,7 +114,7 @@ public enum ProjectTemplate {
     }
 
     /// Whether `folder` is the Adiga framework's package: its manifest names the package Adiga and it has Sources/Adiga.
-    static func isFrameworkPackage(_ folder: URL) -> Bool {
+    public static func isFrameworkPackage(_ folder: URL) -> Bool {
         let manifest = folder.appendingPathComponent("Package.swift")
         guard let text = try? String(contentsOf: manifest, encoding: .utf8) else { return false }
         return text.contains("name: \"Adiga\",")
@@ -269,18 +269,40 @@ public enum ProjectTemplate {
             @State var count = 0
 
             func build(context: any BuildContext) -> any Widget {
-                Padding(padding: .all(16)) {
+                let increment: @MainActor () -> Void = { [self] in count += 1 }
+
+                // The app bar: a full-width row with the project title on a blue background.
+                let appBar = Row {
+                    Text("\(name)", style: TextStyle(fontSize: 18, weight: .bold, color: .white))
+                }
+                .padding(EdgeInsets.symmetric(horizontal: 16, vertical: 14))
+                .background(Color(value: 0xFF1E_88E5))
+
+                // The counter, centred in the body.
+                let counter = Text("Count: \\(count)", style: TextStyle(fontSize: 32, weight: .bold))
+                    .centered()
+
+                // The tap button, in the bottom right corner of the body.
+                let tapButton = Text("Tap", style: TextStyle(fontSize: 16, color: .white))
+                    .padding(EdgeInsets.symmetric(horizontal: 20, vertical: 12))
+                    .background(Color(value: 0xFF1E_88E5))
+                    .clipped(cornerRadius: 22)
+                    .onTap(increment)
+                    .positioned(right: 16, bottom: 16)
+
+                let body = Stack {
+                    counter
+                    tapButton
+                }
+                .expanded()
+
+                // Fills the window: the column is given tight constraints, so the app bar spans the full width.
+                return Stack {
                     Column {
-                        Text("Count: \\(count)", style: TextStyle(fontSize: 24, weight: .bold))
-                        SizedBox(height: 16)
-                        SizedBox(height: 44) {
-                            GestureDetector(onTap: { count += 1 }) {
-                                ColoredBox(color: Color(value: 0xFF1E_88E5)) {
-                                    Text("Tap me", style: TextStyle(fontSize: 16, color: .white))
-                                }
-                            }
-                        }
+                        appBar
+                        body
                     }
+                    .positioned(left: 0, top: 0, right: 0, bottom: 0)
                 }
             }
         }

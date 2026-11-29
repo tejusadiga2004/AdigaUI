@@ -6,11 +6,11 @@ import Foundation
 // changes (E19-S2, S4). Restart is the reload: state in the app starts over, so this is not state-preserving hot reload.
 
 let usage = """
-    usage: adiga create <name> [--git <url> [--branch <branch>]]
+    usage: adiga create <name> [--framework <path> | --git <url> [--branch <branch>]]
            adiga run <product>
            adiga watch <product>
     create writes a new app in the current folder, using the Adiga framework installed on this machine. --git <url> uses
-    a framework from a git repository instead.
+    a framework from a git repository instead. --framework <path> uses a local checkout of the framework (for development).
     run and watch work from the package directory. <product> is an executable product in Package.swift, such as TodoDemo.
     """
 
@@ -18,12 +18,13 @@ let usage = """
 func createProject(_ args: [String]) -> Int32 {
     var name: String?
     var gitURL: String?
+    var frameworkPath: String?
     var branch = "main"
     var index = 0
     while index < args.count {
         let argument = args[index]
         switch argument {
-        case "--git", "--branch":
+        case "--git", "--branch", "--framework":
             guard index + 1 < args.count else {
                 print(usage)
                 return 2
@@ -31,6 +32,7 @@ func createProject(_ args: [String]) -> Int32 {
             let value = args[index + 1]
             if argument == "--git" { gitURL = value }
             if argument == "--branch" { branch = value }
+            if argument == "--framework" { frameworkPath = value }
             index += 2
         default:
             guard name == nil, !argument.hasPrefix("--") else {
@@ -51,7 +53,16 @@ func createProject(_ args: [String]) -> Int32 {
     }
     // Where the framework comes from: --git when given, otherwise the Adiga framework installed on this machine.
     let source: FrameworkSource
-    if let gitURL {
+    if let frameworkPath {
+        // A local checkout: the app builds the framework from its sources, with the generated Skia files in place.
+        let absolute = URL(fileURLWithPath: frameworkPath).standardizedFileURL.path
+        guard ProjectTemplate.isFrameworkPackage(URL(fileURLWithPath: absolute)) else {
+            print("[adiga] \(absolute) is not an Adiga framework checkout (no Package.swift named Adiga)")
+            return 1
+        }
+        source = .path(absolute)
+        print("[adiga] using the framework checkout at \(absolute)")
+    } else if let gitURL {
         source = .git(url: gitURL, branch: branch)
         print("[adiga] using the framework from \(gitURL) (branch \(branch))")
     } else if let installed = ProjectTemplate.installedFramework(executable: Bundle.main.executableURL) {
