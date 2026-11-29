@@ -100,6 +100,35 @@ address for 6.4.2 on those systems. Use `--dry-run` to see the steps first.
 The Counter flags are documented in `Examples/Counter/main.swift`: `--cpu`, `--cursor-demo`, `--pump-frames N`, `--seconds S`,
 `--taps-per-second T`.
 
+## Release
+
+Run a release from a clean checkout of the commit you want to ship:
+
+```sh
+sh scripts/skia/fetch-skia.sh                # macOS only, once: generates the Skia artifact bundle
+python3 scripts/repo.py release              # builds, runs the tests, then writes the bundle
+```
+
+`release` runs eight steps and stops at the first failure. Each step prints its name and timing:
+
+1. Builds the release configuration (`swift build -c release`). Skipped by `--skip-build`.
+2. Runs the unit tests. Skipped by `--skip-tests`.
+3. Stages the command-line tool (`adiga`) and, on Windows, the Skia DLLs.
+4. Packages the compiled framework: static libraries and Swift and C modules, with no source code. The layout is described by `framework/adiga.json`.
+5. Copies the README, licences, the widget reference, the writing guide and the installer.
+6. Writes `VERSION.txt` with the version, commit, build time and Swift version.
+7. Zips the staged folder.
+8. Writes the SHA-256 checksum.
+
+The output is `dist/adiga-<version>-<os>-<arch>.zip`, with its checksum in `dist/SHA256SUMS.txt`. The version comes from `git describe`.
+
+Check these before you distribute a bundle:
+
+- **Commit everything first.** A release made with uncommitted changes has `-dirty` in its version and prints a warning. It is not a clean release.
+- **Legal review.** The licence and third-party notices in the bundle are drafts. Legal, Compliance or the relevant control owner must review them before release (`VERSION.txt` says the same).
+- **Linking the CSkia shim.** Step 4 expects the C++ shim's objects in `.objlib` folders. On the current macOS toolchain, SwiftPM links them into one `CSkia.o`, and the script uses that file when no `.objlib` folder exists.
+- **Skia on macOS.** `fetch-skia.sh` must have run first, or the Skia targets do not build.
+
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AI-KNOWLEDGE.md](AI-KNOWLEDGE.md) before changing code. Task IDs go in
