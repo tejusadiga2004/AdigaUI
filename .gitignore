@@ -74,3 +74,6 @@ Tests/**/Goldens/_failures/
 
 # SwiftPM local state. Package.resolved is intentionally NOT ignored (pins the dependency revisions).
 .swiftpm/
+dist/
+__pycache__/
+build/

@@ -19,21 +19,24 @@ public struct CounterApp: ComponentWidget {
     public func build(context: any BuildContext) -> any Widget {
         let barWidth = min(480, Double(count.magnitude) * 20)
         let barColor = count < 0 ? Color(value: 0xFFFF_3B30) : Color(value: 0xFF34_C759)
-        return ColoredBox(
-            color: Color(value: 0xFFF2_F2F7),
-            child: Column(children: [
-                SizedBox(width: barWidth, height: 80, child: ColoredBox(color: barColor)),
-                Row(children: [
-                    Listener(
-                        onPointerDown: { count -= 1 },
-                        child: SizedBox(width: 240, height: 240, child: ColoredBox(color: Color(value: 0xFFFF_B3B0)))
-                    ),
-                    Listener(
-                        onPointerDown: { count += 1 },
-                        child: SizedBox(width: 240, height: 240, child: ColoredBox(color: Color(value: 0xFFB3_F0C4)))
-                    ),
-                ]),
-            ])
-        )
+        return ColoredBox(color: Color(value: 0xFFF2_F2F7)) {
+            Column {
+                SizedBox(width: barWidth, height: 80) {
+                    ColoredBox(color: barColor)
+                }
+                Row {
+                    Listener(onPointerDown: { count -= 1 }) {
+                        SizedBox(width: 240, height: 240) {
+                            ColoredBox(color: Color(value: 0xFFFF_B3B0))
+                        }
+                    }
+                    Listener(onPointerDown: { count += 1 }) {
+                        SizedBox(width: 240, height: 240) {
+                            ColoredBox(color: Color(value: 0xFFB3_F0C4))
+                        }
+                    }
+                }
+            }
+        }
     }
 }

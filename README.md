@@ -80,6 +80,23 @@ swift build --product Counter
 .\.build\debug\Counter.exe --cpu          # CPU presentation (optional)
 ```
 
+Repository tasks are in `scripts/repo.py`. It needs only Python 3.8 or later, on Windows, macOS and Linux (use `python3` on
+macOS and Linux):
+
+```sh
+python scripts/repo.py build [--output <folder>] [--configuration debug|release]   # programs and Skia DLLs to build/ by default
+python scripts/repo.py test [--filter <test>]                                       # unit tests
+python scripts/repo.py release [--skip-build] [--skip-tests]                       # build, tests, then the dist/ zip with its checksum
+python scripts/repo.py install-swift [--url <url>] [--sha256 <hash>] [--dry-run]   # install the Swift 6.4.2 toolchain
+```
+
+`test` adds the Swift Testing and XCTest runtime folders and the Skia DLLs to `PATH` on Windows for the run. Without them,
+the test runners fail to load their DLLs (exit code 0xC0000135), and `swift test` reports failures in several targets.
+
+`install-swift` downloads the official Windows installer for Swift 6.4.2 and runs it. On macOS and Linux, pass `--url` with
+the package or tarball for your machine from https://www.swift.org/install/, because the script does not know the exact
+address for 6.4.2 on those systems. Use `--dry-run` to see the steps first.
+
 The Counter flags are documented in `Examples/Counter/main.swift`: `--cpu`, `--cursor-demo`, `--pump-frames N`, `--seconds S`,
 `--taps-per-second T`.
 

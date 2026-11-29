@@ -27,6 +27,14 @@ by `fetch-skia.sh`.
   for `skshaper`, `skunicode_core` and `skunicode_icu`). `bin/` gets `skia.dll`, `skparagraph.dll`, `skshaper.dll`,
   `skunicode_core.dll`, `skunicode_icu.dll` and `icudtl.dat`. `include/` holds the headers, including `gpu/ganesh/d3d` and
   `modules/skcms`.
-- **At run time:** `bin/` must be on `PATH`. CI adds it with `GITHUB_PATH`.
+- **SkParagraph (text):** the paragraph classes are exported from `skparagraph.dll` by `patches/skparagraph-windows-export.patch`,
+  which adds an `SKPARAGRAPH_API` export macro (`modules/skparagraph/include/SkParagraphAPI.h`) to the public classes and
+  defines `SKPARAGRAPH_IMPLEMENTATION` for the target in `modules/skparagraph/BUILD.gn`. Apply it to the Skia checkout
+  before the build (`git apply`). Without it the DLL has no import library and text cannot link.
+- **Also copied for SkParagraph:** `lib/skparagraph.lib` (from `out/Shared/skparagraph.dll.lib`), the headers of
+  `modules/skparagraph/include` and `modules/skunicode/include`, and the private `src/` headers those include (`src/core/SkUTF.h`
+  and the rest, copied as `.h` files only).
+- **At run time:** `bin/` must be on `PATH`. CI adds it with `GITHUB_PATH`. `icudtl.dat` must sit beside the Skia DLLs; the
+  release bundle's `runtime/` folder has it.
 - **Limits:** Vulkan is not compiled in. The bundled ICU and the other components have not been licence-reviewed, the same
   as the macOS archives.

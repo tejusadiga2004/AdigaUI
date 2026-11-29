@@ -25,44 +25,38 @@ public struct InputDemoApp: ComponentWidget {
 
     /// Builds the rows.
     public func build(context: any BuildContext) -> any Widget {
-        Column(children: [
-            SizedBox(
-                width: 480,
-                height: 60,
-                child: MouseRegion(
-                    onEnter: { print("hover enter") },
-                    onExit: { print("hover exit") },
-                    cursor: .pointingHand,
-                    child: ColoredBox(color: Color(value: 0xFFE5_3935)))),
-            SizedBox(
-                width: 480,
-                height: 60,
-                child: GestureDetector(
-                    onTap: { print("tap") },
-                    onDoubleTap: { print("double tap") },
-                    onLongPress: { print("long press") },
-                    child: ColoredBox(color: Color(value: 0xFF43_A047)))),
-            SizedBox(
-                width: 480,
-                height: 60,
-                child: GestureDetector(
-                    onMagnify: { print("pinch \($0)") },
-                    child: ColoredBox(color: Color(value: 0xFF1E_88E5)))),
-            focusRow(alpha),
-            focusRow(beta),
-            focusRow(gamma),
-        ])
+        Column {
+            SizedBox(width: 480, height: 60) {
+                MouseRegion(onEnter: { print("hover enter") }, onExit: { print("hover exit") }, cursor: .pointingHand) {
+                    ColoredBox(color: Color(value: 0xFFE5_3935))
+                }
+            }
+            SizedBox(width: 480, height: 60) {
+                GestureDetector(
+                    onTap: { print("tap") }, onDoubleTap: { print("double tap") }, onLongPress: { print("long press") }
+                ) {
+                    ColoredBox(color: Color(value: 0xFF43_A047))
+                }
+            }
+            SizedBox(width: 480, height: 60) {
+                GestureDetector(onMagnify: { print("pinch \($0)") }) {
+                    ColoredBox(color: Color(value: 0xFF1E_88E5))
+                }
+            }
+            focusRow(alpha)
+            focusRow(beta)
+            focusRow(gamma)
+        }
     }
 
     /// A focusable row. Bright while it has focus, dim otherwise.
     private func focusRow(_ node: FocusNode) -> any Widget {
-        SizedBox(
-            width: 480,
-            height: 60,
-            child: Focus(
-                node: node,
-                child: ListenableBuilder(listenable: node) { _ in
+        SizedBox(width: 480, height: 60) {
+            Focus(node: node) {
+                ListenableBuilder(listenable: node) { _ in
                     ColoredBox(color: node.hasFocus ? Color(value: 0xFFFF_B300) : Color(value: 0xFF88_8888))
-                }))
+                }
+            }
+        }
     }
 }

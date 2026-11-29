@@ -1,11 +1,11 @@
-#if os(macOS)
+#if os(macOS) || os(Windows)
 import AdigaFoundation
 import AdigaGraphics
 import AdigaRenderer
 import AdigaSkia
 import Testing
 
-/// Text through SkParagraph (E12-S2, E12-S3). macOS only: the shim has no text on other platforms yet.
+/// Text through SkParagraph (E12-S2, E12-S3). macOS (CoreText) and Windows (DirectWrite).
 @Suite struct SkiaTextTests {
     private let style = TextStyle(fontSize: 16)
 
@@ -13,7 +13,9 @@ import Testing
         let result = SkiaTextLayout().layout("Hello adiga text layout world", style: style, maxWidth: 120)
         #expect(result.lineCount == 2)
         #expect(result.width <= 120)
-        #expect(result.height > 30 && result.height < 40)
+        // Line height depends on the platform's font metrics (about 19 pt per line on macOS, 21 on Windows at 16 pt),
+        // so the check is one to two font sizes per line.
+        #expect(result.height >= 2 * 16 && result.height <= 4 * 16)
     }
 
     @Test func unboundedWidthKeepsOneLine() {
@@ -39,6 +41,44 @@ import Testing
             }
         }
         #expect(dark > 100)
+    }
+
+    /// The colour of a text run reaches the pixels: red text on white leaves red pixels and no green or blue ones.
+    @Test func drawsGlyphsInTheirColour() {
+        var canvas = Canvas()
+        canvas.drawText(TextRun(text: "Hello", style: TextStyle(fontSize: 32, color: Color(value: 0xFFFF_0000)),
+                                width: 200, height: 40))
+        var framebuffer = Framebuffer(width: 200, height: 60, fill: .white)
+        SkiaBackend().render(canvas.finish(), into: &framebuffer)
+        var red = 0
+        var notRed = 0
+        for y in 0..<60 {
+            for x in 0..<200 {
+                let pixel = framebuffer.color(x: x, y: y)
+                if pixel.red > 200 && pixel.green < 80 && pixel.blue < 80 {
+                    red += 1
+                }
+                // Any pixel that is not white is red text, or an anti-aliased edge of it: red leads, and green and blue
+                // stay equal. A grey or black pixel means the colour was not applied.
+                if pixel.green < 250 && (pixel.red < pixel.green + 10 || abs(Int(pixel.green) - Int(pixel.blue)) > 10) {
+                    notRed += 1
+                }
+            }
+        }
+        #expect(red > 100)
+        #expect(notRed == 0)
+    }
+
+    /// The caret moves right with each character, and a click at a caret's position finds that character again.
+    @Test func caretPositionsFollowTheTextAndRoundTripThroughClicks() {
+        let layout = SkiaTextLayout()
+        let text = "Hello"
+        let caret1 = layout.caretX(text, style: style, utf16Offset: 1)
+        let caret3 = layout.caretX(text, style: style, utf16Offset: 3)
+        #expect(caret1 > 0)
+        #expect(caret3 > caret1)
+        #expect(layout.utf16Offset(text, style: style, atX: caret3) == 3)
+        #expect(layout.utf16Offset(text, style: style, atX: caret1) == 1)
     }
 }
 #endif

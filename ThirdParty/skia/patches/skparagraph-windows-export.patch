@@ -1,0 +1,141 @@
+diff --git a/modules/skparagraph/BUILD.gn b/modules/skparagraph/BUILD.gn
+index 258bf7e836..e8d6073844 100644
+--- a/modules/skparagraph/BUILD.gn
++++ b/modules/skparagraph/BUILD.gn
+@@ -32,6 +32,8 @@ if (skia_enable_skparagraph && skia_enable_skshaper && skia_enable_skunicode &&
+       "../skunicode",
+     ]
+     deps = [ "../skshaper" ]
++    # Makes SKPARAGRAPH_API export the SkParagraph classes from skparagraph.dll (see include/SkParagraphAPI.h).
++    defines = [ "SKPARAGRAPH_IMPLEMENTATION=1" ]
+   }
+ 
+   config("utils_config") {
+diff --git a/modules/skparagraph/include/FontCollection.h b/modules/skparagraph/include/FontCollection.h
+index 09cd5546af..ea101adec2 100644
+--- a/modules/skparagraph/include/FontCollection.h
++++ b/modules/skparagraph/include/FontCollection.h
+@@ -2,6 +2,7 @@
+ #ifndef FontCollection_DEFINED
+ #define FontCollection_DEFINED
+ 
++#include "modules/skparagraph/include/SkParagraphAPI.h"
+ #include <memory>
+ #include <optional>
+ #include <set>
+@@ -17,7 +18,7 @@ namespace textlayout {
+ 
+ class Paragraph;
+ class TextStyle;
+-class FontCollection : public SkRefCnt {
++class SKPARAGRAPH_API FontCollection : public SkRefCnt {
+ public:
+     FontCollection();
+     ~FontCollection() override;
+diff --git a/modules/skparagraph/include/Paragraph.h b/modules/skparagraph/include/Paragraph.h
+index cdab620662..5cdb3db28c 100644
+--- a/modules/skparagraph/include/Paragraph.h
++++ b/modules/skparagraph/include/Paragraph.h
+@@ -2,6 +2,7 @@
+ #ifndef Paragraph_DEFINED
+ #define Paragraph_DEFINED
+ 
++#include "modules/skparagraph/include/SkParagraphAPI.h"
+ #include "include/core/SkPath.h"
+ #include "modules/skparagraph/include/FontCollection.h"
+ #include "modules/skparagraph/include/Metrics.h"
+@@ -16,7 +17,7 @@ namespace textlayout {
+ 
+ class ParagraphPainter;
+ 
+-class Paragraph {
++class SKPARAGRAPH_API Paragraph {
+ 
+ public:
+     Paragraph(ParagraphStyle style, sk_sp<FontCollection> fonts);
+diff --git a/modules/skparagraph/include/ParagraphBuilder.h b/modules/skparagraph/include/ParagraphBuilder.h
+index 983dfc27d3..c64a1a96e5 100644
+--- a/modules/skparagraph/include/ParagraphBuilder.h
++++ b/modules/skparagraph/include/ParagraphBuilder.h
+@@ -2,6 +2,7 @@
+ #ifndef ParagraphBuilder_DEFINED
+ #define ParagraphBuilder_DEFINED
+ 
++#include "modules/skparagraph/include/SkParagraphAPI.h"
+ #include <memory>
+ #include <stack>
+ #include <string>
+@@ -16,7 +17,7 @@
+ namespace skia {
+ namespace textlayout {
+ 
+-class ParagraphBuilder {
++class SKPARAGRAPH_API ParagraphBuilder {
+ protected:
+     ParagraphBuilder() {}
+ 
+diff --git a/modules/skparagraph/include/ParagraphStyle.h b/modules/skparagraph/include/ParagraphStyle.h
+index 0ca4c84b47..73aba0a047 100644
+--- a/modules/skparagraph/include/ParagraphStyle.h
++++ b/modules/skparagraph/include/ParagraphStyle.h
+@@ -2,6 +2,7 @@
+ #ifndef ParagraphStyle_DEFINED
+ #define ParagraphStyle_DEFINED
+ 
++#include "modules/skparagraph/include/SkParagraphAPI.h"
+ #include "include/core/SkFontStyle.h"
+ #include "include/core/SkScalar.h"
+ #include "include/core/SkString.h"
+@@ -75,7 +76,7 @@ private:
+     bool fHalfLeading;
+ };
+ 
+-struct ParagraphStyle {
++struct SKPARAGRAPH_API ParagraphStyle {
+     ParagraphStyle();
+ 
+     bool operator==(const ParagraphStyle& rhs) const {
+diff --git a/modules/skparagraph/include/TextStyle.h b/modules/skparagraph/include/TextStyle.h
+index e8ab9a0807..3c9de91843 100644
+--- a/modules/skparagraph/include/TextStyle.h
++++ b/modules/skparagraph/include/TextStyle.h
+@@ -2,6 +2,7 @@
+ #ifndef TextStyle_DEFINED
+ #define TextStyle_DEFINED
+ 
++#include "modules/skparagraph/include/SkParagraphAPI.h"
+ #include <optional>
+ #include <vector>
+ #include "include/core/SkColor.h"
+@@ -149,7 +150,7 @@ struct PlaceholderStyle {
+     SkScalar fBaselineOffset = 0;
+ };
+ 
+-class TextStyle {
++class SKPARAGRAPH_API TextStyle {
+ public:
+     TextStyle() = default;
+     TextStyle(const TextStyle& other) = default;
+diff --git a/modules/skparagraph/include/SkParagraphAPI.h b/modules/skparagraph/include/SkParagraphAPI.h
+new file mode 100644
+index 0000000000..5117649e4f
+--- /dev/null
++++ b/modules/skparagraph/include/SkParagraphAPI.h
+@@ -0,0 +1,17 @@
++// Export macro for the SkParagraph classes that Adiga uses. On Windows the DLL exports them when it is built
++// (SKPARAGRAPH_IMPLEMENTATION) and programs import them otherwise. Skia's own SK_API is not changed, so the core
++// library's exports stay as they are.
++#ifndef SkParagraphAPI_DEFINED
++#define SkParagraphAPI_DEFINED
++
++#if defined(_WIN32)
++#if defined(SKPARAGRAPH_IMPLEMENTATION)
++#define SKPARAGRAPH_API __declspec(dllexport)
++#else
++#define SKPARAGRAPH_API __declspec(dllimport)
++#endif
++#else
++#define SKPARAGRAPH_API
++#endif
++
++#endif  // SkParagraphAPI_DEFINED
