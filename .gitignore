@@ -77,3 +77,6 @@ Tests/**/Goldens/_failures/
 dist/
 __pycache__/
 build/
+
+# Generated DocC archive (E21-S2-T1)
+docs/api/

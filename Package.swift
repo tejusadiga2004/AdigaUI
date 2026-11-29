@@ -42,6 +42,8 @@ let package = Package(
         .package(
             url: "https://github.com/swiftlang/swift-testing.git",
             revision: "288a2328ff846444543d58054a9dec00b1a91efc"),
+        // Command-line DocC builds: `swift package generate-documentation` (E21-S2-T1). Build-time only, not linked.
+        .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.4.0"),
     ],
     targets: [
         // Prebuilt Skia m144 (JetBrains skia-pack), packaged as a static-library artifact bundle.
