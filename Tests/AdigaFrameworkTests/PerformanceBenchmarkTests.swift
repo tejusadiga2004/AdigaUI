@@ -1,9 +1,15 @@
 // E21-S1-T1: performance measurements. They print timings and check the scenes still render.
-// No budgets are enforced yet: the plan does not give numbers, so budgets are set from a measured baseline.
-// Timings are only meaningful in a release build: run with `swift test -c release --filter PerformanceBenchmarkTests`.
+// Budgets are enforced in release builds only (debug timings mean nothing). Run with
+// `swift test -c release --filter PerformanceBenchmarkTests`. The budgets are about twice the release baseline:
+// the text list took 33-34 ms and the rebuilds averaged 0.157 ms.
 import Adiga
 import AdigaTesting
 import Testing
+
+/// The text-list budget: the slowest mount of 2,000 rows, in milliseconds.
+let textListBudgetMilliseconds = 70.0
+/// The rapid-rebuild budget: the average tap, in milliseconds.
+let rebuildAverageBudgetMilliseconds = 0.5
 
 /// Milliseconds taken by `body`.
 @MainActor
@@ -38,6 +44,9 @@ private struct CounterScene: ComponentWidget {
             })
         }
         print("BENCH text-list 2000 rows, mount and first frame (ms): \(timings.map { Int($0) })")
+        #if !DEBUG
+        #expect((timings.max() ?? 0) <= textListBudgetMilliseconds, "text list over budget: \(timings.max() ?? 0) ms")
+        #endif
     }
 
     @Test func rapidRebuildsKeepTheCountRight() {
@@ -54,5 +63,8 @@ private struct CounterScene: ComponentWidget {
         let average = timings.reduce(0, +) / Double(timings.count)
         let worst = timings.max() ?? 0
         print("BENCH rapid rebuilds, 200 taps: average \(average) ms, worst \(worst) ms")
+        #if !DEBUG
+        #expect(average <= rebuildAverageBudgetMilliseconds, "rebuild average over budget: \(average) ms")
+        #endif
     }
 }
