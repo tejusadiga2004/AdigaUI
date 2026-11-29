@@ -61,6 +61,36 @@ Download the bundle from the [Releases page](https://github.com/tejusadiga2004/A
 adiga --version
 ```
 
+## Create a new app
+
+After installing the release, `adiga create` writes a new app project. It uses only the installed release, so it works
+from any folder and needs no AdigaUI checkout.
+
+1. Create the project in the current folder. The name must start with a letter and use only letters, digits and `_`:
+
+   ```bash
+   adiga create MyApp
+   ```
+
+2. Build and run it from the project folder:
+
+   ```bash
+   cd MyApp
+   adiga run MyApp
+   ```
+
+   `adiga watch MyApp` does the same and rebuilds and restarts the app whenever a Swift file under `Sources/` changes.
+   `swift run MyApp` also works, because the project is a normal Swift package.
+
+3. Edit `Sources/MyApp/main.swift` to change the app. The starter app has an app bar, a centred counter and a Material
+   **Tap** button in the bottom right.
+
+The project's `README.md` repeats these steps. The Windows installer already adds the `runtime` folder, which holds the
+Skia DLLs, to your `PATH`, so no extra step is needed after installing.
+
+If `adiga create` reports that no installed Adiga framework was found, install the release first, or set `ADIGA_HOME` to
+the folder that contains `framework\adiga.json`.
+
 ## Status
 
 - **M0** (coloured rectangles to PNG, CI): source present.
