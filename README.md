@@ -3,6 +3,64 @@
 A Swift-native, Flutter-style declarative UI framework for desktop. Adiga draws every pixel itself through its own
 rendering pipeline (no native widgets), with a software reference backend and a Skia backend.
 
+## Install from a release build
+
+Download the bundle from the [Releases page](https://github.com/tejusadiga2004/AdigaUI/releases). Pick the zip for your platform:
+
+- macOS (Apple silicon): `adiga-<version>-macos-arm64.zip`
+- Windows (x64): `adiga-<version>-windows-x64.zip`
+
+**Requirements:** the Swift 6.4.2 toolchain. The installer checks for it but does not install it.
+
+**macOS (Apple silicon)**
+
+1. Download `adiga-<version>-macos-arm64.zip` from the release, or with the GitHub CLI:
+
+   ```bash
+   gh release download <tag> --repo tejusadiga2004/AdigaUI -p "adiga-*-macos-arm64.zip"
+   ```
+
+2. Unzip it and check the download (optional, only if `SHA256SUMS.txt` is attached to the release):
+
+   ```bash
+   unzip adiga-<version>-macos-arm64.zip
+   shasum -a 256 -c SHA256SUMS.txt
+   ```
+
+3. Install from the unzipped bundle folder:
+
+   ```bash
+   cd adiga-<version>-macos-arm64
+   chmod +x install.sh
+   sh install.sh
+   ```
+
+   The script installs to `~/.adiga`, sets `ADIGA_HOME` and adds `bin` to your `PATH`. Open a new terminal afterwards.
+
+**Windows (x64)**
+
+1. Download `adiga-<version>-windows-x64.zip` from the release, then unzip it. Or in PowerShell:
+
+   ```powershell
+   gh release download <tag> --repo tejusadiga2004/AdigaUI -p "adiga-*-windows-x64.zip"
+   Expand-Archive adiga-<version>-windows-x64.zip -DestinationPath .
+   ```
+
+2. Install from the unzipped bundle folder:
+
+   ```powershell
+   cd adiga-<version>-windows-x64
+   powershell -ExecutionPolicy Bypass -File install.ps1
+   ```
+
+   The script installs to `%USERPROFILE%\.adiga`, sets `ADIGA_HOME` for your user and adds the `bin` and `runtime` folders to your `PATH`. Open a new terminal afterwards.
+
+**Check the install**
+
+```bash
+adiga --version
+```
+
 ## Status
 
 - **M0** (coloured rectangles to PNG, CI): source present.
