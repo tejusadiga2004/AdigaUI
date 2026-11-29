@@ -101,7 +101,7 @@ let package = Package(
         .target(
             name: "AdigaTesting",
             dependencies: [
-                "AdigaFoundation", "AdigaGraphics", "AdigaRenderer", "AdigaSoftware", "AdigaPlatform",
+                "AdigaFoundation", "AdigaGraphics", "AdigaRenderer", "AdigaSoftware", "AdigaPlatform", "AdigaFramework",
                 .product(
                     name: "FoundationEssentials", package: "swift-foundation",
                     condition: .when(platforms: [.linux, .windows])),
@@ -297,7 +297,7 @@ let package = Package(
         .testTarget(
             name: "AdigaTestingTests",
             dependencies: [
-                "AdigaTesting", "AdigaSoftware", "AdigaPlatform",
+                "AdigaTesting", "AdigaFramework", "AdigaSoftware", "AdigaPlatform",
                 .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
                 .product(
                     name: "FoundationEssentials", package: "swift-foundation",

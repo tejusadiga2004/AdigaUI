@@ -248,6 +248,26 @@ Test models as plain Swift. `TodoModelTests` create a `TodoModel` and check its 
 
 Test the screen with a headless host. `TodoTests` runs the list screen through the software backend and compares it with a golden image in `Tests/AdigaTodoTests/Goldens/`. Update a golden after an intended visual change with `ADIGA_UPDATE_GOLDENS=1`, then review the new image.
 
+To test a screen's behaviour rather than its pixels, use `WidgetTester` from `AdigaTesting`. It runs the widget tree with no window, finds widgets, and taps them:
+
+```swift
+@MainActor final class Taps { var count = 0 }
+
+@Test @MainActor func tappingAButtonRunsItsHandler() throws {
+    let taps = Taps()
+    let tester = WidgetTester(Text("Save").onTap { taps.count += 1 })
+    let save = try #require(tester.find(text: "Save").first)
+    #expect(tester.tap(save))
+    #expect(taps.count == 1)
+}
+```
+
+- `find(_:)` returns the elements of a widget type, `find(text:)` the `Text` elements with that text, and `find(key:)` the elements with a key (set with `.id(_:)`).
+- `tap(_:)` presses and releases at the centre of the element's first box, then pumps one frame. It returns false if the element has no box on screen.
+- `pump()` runs a frame if one is scheduled. `pumpWidget(_:)` replaces the whole tree.
+
+Tests that use `WidgetTester` need `AdigaTesting` and `AdigaFramework` in their target's dependencies.
+
 Use `@MainActor` on suites that create widgets, as the existing tests do.
 
 ## 13. Limits to plan around
