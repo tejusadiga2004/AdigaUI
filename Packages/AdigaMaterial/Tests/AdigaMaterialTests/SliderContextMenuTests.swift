@@ -53,4 +53,23 @@ private final class Readings {
         #expect(controller.entries.isEmpty)
         #expect(tester.find(text: "Copy").isEmpty)
     }
+
+    @Test func tappingOutsideTheMenuClosesIt() {
+        let controller = OverlayController()
+        let tester = WidgetTester(Overlay(controller: controller, child: MaterialContextArea(
+            controller: controller,
+            items: [MaterialMenuItem("Copy")],
+            child: Text("Target"))))
+        _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .up, position: Offset(dx: 5, dy: 5), button: .secondary))
+        tester.pump()
+        #expect(tester.find(text: "Copy").count == 1)
+
+        // Well away from the 200-point menu card, so the tap lands on the scrim.
+        let outside = Offset(dx: 300, dy: 450)
+        _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .down, position: outside))
+        _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .up, position: outside))
+        tester.pump()
+        #expect(controller.entries.isEmpty)
+        #expect(tester.find(text: "Copy").isEmpty)
+    }
 }

@@ -70,7 +70,7 @@ public struct MaterialDialog: ComponentWidget {
 
         let card = SizedBox(width: 320, child: DecoratedBox(
             color: colors.surface, cornerRadius: 28,
-            child: Padding(padding: EdgeInsets.all(24), child: Column(children: [
+            child: Padding(padding: EdgeInsets.all(24), child: Column(mainAxisSize: .min, children: [
                 Text(title, style: titleStyle),
                 SizedBox(height: 16),
                 Text(message, style: messageStyle),
