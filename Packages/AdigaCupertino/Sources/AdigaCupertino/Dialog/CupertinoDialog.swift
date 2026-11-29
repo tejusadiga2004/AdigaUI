@@ -89,7 +89,7 @@ public struct CupertinoDialog: ComponentWidget {
 
         let card = SizedBox(width: 270, child: DecoratedBox(
             color: CupertinoColors.alertBackground, cornerRadius: 13,
-            child: Column(children: [
+            child: Column(mainAxisSize: .min, children: [
                 // No nested Column here: a Column fills the height it is given, which pushed the button row out.
                 Padding(padding: EdgeInsets(top: 19, left: 16, bottom: 0, right: 16),
                         child: Text(title, style: titleStyle).multilineTextAlignment(.center)),
@@ -101,7 +101,9 @@ public struct CupertinoDialog: ComponentWidget {
         ))
 
         let scrimTap: (@MainActor () -> Void)? = barrierDismissible ? dismiss : nil
+        // Positioned on all four edges so the scrim covers the whole screen; a ColoredBox with no child would be 0 x 0.
         let scrim = GestureDetector(onTap: scrimTap, child: ColoredBox(color: Color(alpha: 82, red: 0, green: 0, blue: 0)))
+            .positioned(left: 0, top: 0, right: 0, bottom: 0)
         return Stack(children: [
             scrim,
             Center(child: Semantics(label: title, role: .text, child: card)),

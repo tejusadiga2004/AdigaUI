@@ -58,7 +58,9 @@ public struct MaterialContextMenu: ComponentWidget {
         ))
         let scrimTap: (@MainActor () -> Void)? = dismiss
         return Stack(children: [
-            GestureDetector(onTap: scrimTap, child: ColoredBox(color: .transparent)),
+            // Positioned on all four edges so the scrim covers the window and taps outside the menu close it.
+            GestureDetector(onTap: scrimTap, child: ColoredBox(color: .transparent))
+                .positioned(left: 0, top: 0, right: 0, bottom: 0),
             card.positioned(left: position.dx, top: position.dy),
         ])
     }

@@ -9,6 +9,14 @@ public enum Axis: Hashable, Sendable {
     case vertical
 }
 
+/// How much of the main axis a flex box takes (Flutter's MainAxisSize).
+public enum MainAxisSize: Hashable, Sendable {
+    /// Takes all the main-axis space it is offered (the default).
+    case max
+    /// Takes only as much main-axis space as its children use, so a card can be as tall as its content.
+    case min
+}
+
 /// How a flex child fills its share of the main axis (Flutter's FlexFit).
 public enum FlexFit: Hashable, Sendable {
     /// The child must fill its share exactly.
@@ -28,7 +36,7 @@ public final class FlexParentData: BoxParentData {
 /// Lays children out along one axis (a row or a column). Children with a flex factor share the space
 /// that the other children leave. The cross axis is start-aligned and sized to the largest child.
 ///
-/// Not yet: main and cross alignment, `MainAxisSize.min`, overflow reporting, and intrinsic sizes.
+/// Not yet: main and cross alignment, overflow reporting, and intrinsic sizes.
 /// A flex child on an unbounded main axis is laid out as an inflexible child.
 public final class RenderFlex: RenderBox {
     /// The main axis.
@@ -40,12 +48,22 @@ public final class RenderFlex: RenderBox {
         }
     }
 
+    /// Whether the box fills the main axis it is offered, or only takes what its children use.
+    public var mainAxisSize: MainAxisSize {
+        didSet {
+            if oldValue != mainAxisSize {
+                markNeedsLayout()
+            }
+        }
+    }
+
     /// The children in paint order. Set them with `setChildren(_:)`.
     public private(set) var children: [RenderBox] = []
 
     /// Creates an empty flex box.
-    public init(direction: Axis = .vertical) {
+    public init(direction: Axis = .vertical, mainAxisSize: MainAxisSize = .max) {
         self.direction = direction
+        self.mainAxisSize = mainAxisSize
         super.init()
     }
 
@@ -211,7 +229,7 @@ public final class RenderFlex: RenderBox {
             position += mainExtent(child.size)
         }
 
-        let mainSize = boundedMain ? maxMain : position
+        let mainSize = boundedMain && mainAxisSize == .max ? maxMain : position
         let size =
             horizontal
             ? Size(width: mainSize, height: maxChildCross)

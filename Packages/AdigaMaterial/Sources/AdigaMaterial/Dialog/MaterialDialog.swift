@@ -80,7 +80,9 @@ public struct MaterialDialog: ComponentWidget {
         ))
 
         let scrimTap: (@MainActor () -> Void)? = barrierDismissible ? dismiss : nil
+        // Positioned on all four edges so the scrim covers the whole screen; a ColoredBox with no child would be 0 x 0.
         let scrim = GestureDetector(onTap: scrimTap, child: ColoredBox(color: Color(alpha: 82, red: 0, green: 0, blue: 0)))
+            .positioned(left: 0, top: 0, right: 0, bottom: 0)
         return Stack(children: [
             scrim,
             Center(child: Semantics(label: title, role: .text, child: card)),

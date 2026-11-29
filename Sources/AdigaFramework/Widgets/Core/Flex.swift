@@ -10,31 +10,39 @@ public struct Flex: MultiChildRenderObjectWidget {
     public var key: Key?
     /// The main axis.
     public var direction: Axis
+    /// Whether the box fills the main axis it is offered, or only takes what its children use.
+    public var mainAxisSize: MainAxisSize
     /// The children, in order.
     public var children: [any Widget]
 
     /// Creates a flex widget.
-    public init(key: Key? = nil, direction: Axis, children: [any Widget] = []) {
+    public init(key: Key? = nil, direction: Axis, mainAxisSize: MainAxisSize = .max, children: [any Widget] = []) {
         self.key = key
         self.direction = direction
+        self.mainAxisSize = mainAxisSize
         self.children = children
     }
 
     /// Creates a flex widget whose children come from a result-builder block.
-    public init(key: Key? = nil, direction: Axis, @WidgetBuilder content: () -> [any Widget]) {
+    public init(
+        key: Key? = nil, direction: Axis, mainAxisSize: MainAxisSize = .max, @WidgetBuilder content: () -> [any Widget]
+    ) {
         self.key = key
         self.direction = direction
+        self.mainAxisSize = mainAxisSize
         self.children = content()
     }
 
     /// Creates a `RenderFlex` along `direction`.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderFlex(direction: direction)
+        RenderFlex(direction: direction, mainAxisSize: mainAxisSize)
     }
 
-    /// Sets the main axis on an existing `RenderFlex`.
+    /// Sets the main axis and main-axis size on an existing `RenderFlex`.
     public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
-        (renderObject as? RenderFlex)?.direction = direction
+        guard let flex = renderObject as? RenderFlex else { return }
+        flex.direction = direction
+        flex.mainAxisSize = mainAxisSize
     }
 }
 
@@ -72,28 +80,34 @@ public struct Row: MultiChildRenderObjectWidget {
 public struct Column: MultiChildRenderObjectWidget {
     /// Identity among siblings.
     public var key: Key?
+    /// Whether the column fills the height it is offered, or only takes what its children use.
+    public var mainAxisSize: MainAxisSize
     /// The children, in order from top to bottom.
     public var children: [any Widget]
 
     /// Creates a column widget.
-    public init(key: Key? = nil, children: [any Widget] = []) {
+    public init(key: Key? = nil, mainAxisSize: MainAxisSize = .max, children: [any Widget] = []) {
         self.key = key
+        self.mainAxisSize = mainAxisSize
         self.children = children
     }
 
     /// Creates a column whose children come from a result-builder block.
-    public init(key: Key? = nil, @WidgetBuilder content: () -> [any Widget]) {
+    public init(key: Key? = nil, mainAxisSize: MainAxisSize = .max, @WidgetBuilder content: () -> [any Widget]) {
         self.key = key
+        self.mainAxisSize = mainAxisSize
         self.children = content()
     }
 
     /// Creates a vertical `RenderFlex`.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderFlex(direction: .vertical)
+        RenderFlex(direction: .vertical, mainAxisSize: mainAxisSize)
     }
 
     /// Keeps the axis vertical on an existing `RenderFlex`.
     public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
-        (renderObject as? RenderFlex)?.direction = .vertical
+        guard let flex = renderObject as? RenderFlex else { return }
+        flex.direction = .vertical
+        flex.mainAxisSize = mainAxisSize
     }
 }

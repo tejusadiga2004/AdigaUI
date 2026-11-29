@@ -116,6 +116,27 @@ func renderNear(_ a: Double, _ b: Double) -> Bool {
         _ = owner
     }
 
+    @Test func columnTakesTheFullHeightByDefault() {
+        let top = RenderTestBox(width: 40, height: 20)
+        let bottom = RenderTestBox(width: 40, height: 30)
+        let column = RenderFlex(direction: .vertical)
+        column.setChildren([top, bottom])
+        _ = layoutRoot(column, BoxConstraints(maxWidth: 100, maxHeight: 300))
+
+        #expect(column.size == Size(width: 40, height: 300))
+    }
+
+    @Test func columnWithMinimumMainAxisSizeTakesOnlyItsContentHeight() {
+        let top = RenderTestBox(width: 40, height: 20)
+        let bottom = RenderTestBox(width: 40, height: 30)
+        let column = RenderFlex(direction: .vertical, mainAxisSize: .min)
+        column.setChildren([top, bottom])
+        _ = layoutRoot(column, BoxConstraints(maxWidth: 100, maxHeight: 300))
+
+        #expect(column.size == Size(width: 40, height: 50))
+        #expect(column.boxOffset(of: bottom) == Offset(dx: 0, dy: 20))
+    }
+
     @Test func markNeedsLayoutReRunsOnlyTheBoundarySubtree() {
         let leaf = RenderTestBox(width: 10, height: 10)
         let proxy = RenderTestProxy()
