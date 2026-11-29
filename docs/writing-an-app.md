@@ -2,7 +2,7 @@
 
 This guide shows how to build a macOS app with Adiga, from the entry point to tests. It follows the Todo app in `Sources/AdigaTodo` and `Examples/TodoDemo`, which is the M2 exit app. For every widget and modifier, see `docs/widgets.md`.
 
-Adiga is pre-release. Apps run on macOS only. Windows (E16) is partly built, and Linux (E17) is not started. The framework has no Material or Cupertino widgets yet (E20).
+Adiga is pre-release. Apps run on macOS only. Windows (E16) is partly built, and Linux (E17) is not started. Material and Cupertino widget packages exist (E20), with their limits listed in section 13.
 
 ## 1. What you need
 
@@ -275,8 +275,8 @@ Use `@MainActor` on suites that create widgets, as the existing tests do.
 - **macOS only** for running apps. Windows and Linux are not ready.
 - **No animations.** There is no animation API, so state changes are immediate.
 - **No safe area.** Layout uses the whole window.
-- **Text** has no line limit, alignment or truncation controls yet.
-- **No Material or Cupertino widgets** (E20). Build the look from the core widgets and modifiers.
+- **Text** supports a line limit and alignment (`lineLimit`, `multilineTextAlignment`). Text is not yet checked on Windows or Linux.
+- **Material and Cupertino** widgets are in `AdigaMaterial` and `AdigaCupertino`. The dropdown and tooltip push content down rather than floating over it, and the slider supports drag but not tap. Switches, checkboxes, radios and sliders use the button role, because the framework has no toggled or slider roles yet.
 - **Scroll wheel on a Logitech mouse** is not calibrated; the scroll scale is an assumption (10 points per line).
 - **Hot reload** restarts the app and loses state.
 - **Shadows and circle clips** are not yet checked on screen.
