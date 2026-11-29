@@ -69,6 +69,7 @@ let package = Package(
                 .linkedLibrary("skia", .when(platforms: [.windows])),
                 .linkedLibrary("skshaper", .when(platforms: [.windows])),
                 .linkedLibrary("skunicode_core", .when(platforms: [.windows])),
+                .linkedLibrary("skparagraph", .when(platforms: [.windows])),
                 .linkedLibrary("skunicode_icu", .when(platforms: [.windows])),
                 // Direct3D 12 presentation (adiga_d3d_presenter_*) and the DXGI swap chain.
                 .linkedLibrary("d3d12", .when(platforms: [.windows])),

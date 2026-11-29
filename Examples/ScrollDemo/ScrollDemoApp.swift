@@ -21,6 +21,7 @@ public struct ScrollDemoApp: ComponentWidget {
     /// Builds the bar above the scrolling list, with a listener that reports drags to the console.
     public func build(context: any BuildContext) -> any Widget {
         let controller = controller
+        // The list's rows are a plain array: `SliverList` takes its children as an array.
         let rows: [any Widget] = (0..<40).map { index in
             let color: Color
             if index % 5 == 0 {
@@ -30,22 +31,27 @@ public struct ScrollDemoApp: ComponentWidget {
             } else {
                 color = Color(value: 0xFF1E_88E5)
             }
-            return SizedBox(height: 60, child: ColoredBox(color: color))
+            return SizedBox(height: 60) { ColoredBox(color: color) }
         }
-        return Column(children: [
-            SizedBox(
-                height: 24,
-                child: ColoredBox(color: Color(value: 0xFFF2_F2F7), child: ProgressBar(controller: controller))),
-            Expanded(
-                child: Listener(
+        return Column {
+            SizedBox(height: 24) {
+                ColoredBox(color: Color(value: 0xFFF2_F2F7)) {
+                    ProgressBar(controller: controller)
+                }
+            }
+            Expanded {
+                Listener(
                     onScroll: { delta in
                         print("wheel dy \(delta.dy) offset \(controller.offset)")
                     },
                     onVerticalDragUpdate: { dy in
                         print("drag dy \(dy) offset \(controller.offset)")
-                    },
-                    child: ScrollView(controller: controller, slivers: [SliverList(children: rows)]))),
-        ])
+                    }
+                ) {
+                    ScrollView(controller: controller, slivers: [SliverList(children: rows)])
+                }
+            }
+        }
     }
 }
 
@@ -58,11 +64,11 @@ struct ProgressBar: ComponentWidget {
         let controller = controller
         return ListenableBuilder(listenable: controller.position) { _ in
             let fraction = controller.maxScrollExtent > 0 ? controller.offset / controller.maxScrollExtent : 0
-            return Align(
-                alignment: .centerLeft,
-                child: SizedBox(
-                    width: Swift.max(0, min(1, fraction)) * 480, height: 24,
-                    child: ColoredBox(color: Color(value: 0xFF34_C759))))
+            return Align(alignment: .centerLeft) {
+                SizedBox(width: Swift.max(0, min(1, fraction)) * 480, height: 24) {
+                    ColoredBox(color: Color(value: 0xFF34_C759))
+                }
+            }
         }
     }
 }

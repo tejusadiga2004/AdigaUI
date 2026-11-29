@@ -6,30 +6,29 @@ import Foundation
 // changes (E19-S2, S4). Restart is the reload: state in the app starts over, so this is not state-preserving hot reload.
 
 let usage = """
-    usage: adiga create <name> [--framework <path> | --git <url> [--branch <branch>]]
+    usage: adiga create <name> [--git <url> [--branch <branch>]]
            adiga run <product>
            adiga watch <product>
-    create writes a new app in the current folder. Without --framework or --git it uses the AdigaUI repository.
+    create writes a new app in the current folder, using the Adiga framework installed on this machine. --git <url> uses
+    a framework from a git repository instead.
     run and watch work from the package directory. <product> is an executable product in Package.swift, such as TodoDemo.
     """
 
 /// `adiga create`: writes the app's files into a new folder named after the app. Returns the exit status.
 func createProject(_ args: [String]) -> Int32 {
     var name: String?
-    var localPath: String?
     var gitURL: String?
     var branch = "main"
     var index = 0
     while index < args.count {
         let argument = args[index]
         switch argument {
-        case "--framework", "--git", "--branch":
+        case "--git", "--branch":
             guard index + 1 < args.count else {
                 print(usage)
                 return 2
             }
             let value = args[index + 1]
-            if argument == "--framework" { localPath = value }
             if argument == "--git" { gitURL = value }
             if argument == "--branch" { branch = value }
             index += 2
@@ -50,15 +49,17 @@ func createProject(_ args: [String]) -> Int32 {
         print("[adiga] the app name must start with a letter and use only letters, digits and underscores")
         return 2
     }
-    guard localPath == nil || gitURL == nil else {
-        print("[adiga] give either --framework or --git, not both")
-        return 2
-    }
+    // Where the framework comes from: --git when given, otherwise the Adiga framework installed on this machine.
     let source: FrameworkSource
-    if let localPath {
-        source = .path(localPath)
+    if let gitURL {
+        source = .git(url: gitURL, branch: branch)
+        print("[adiga] using the framework from \(gitURL) (branch \(branch))")
+    } else if let installed = ProjectTemplate.installedFramework(executable: Bundle.main.executableURL) {
+        source = .prebuilt(installed)
+        print("[adiga] using the installed framework \(installed.version) at \(installed.root)")
     } else {
-        source = .git(url: gitURL ?? ProjectTemplate.defaultGitURL, branch: branch)
+        print("[adiga] no installed Adiga framework was found. Install it first, or use --git <url>.")
+        return 1
     }
     let folder = "\(FileManager().currentDirectoryPath)/\(name)"
     guard !FileManager().fileExists(atPath: folder) else {

@@ -1,6 +1,10 @@
 #include "adiga_skia.h"
 
 #if defined(ADIGA_SKIA_ENABLED)
+// Windows.h defines min and max as macros, which break Skia's own min and max members (for example SkFontParameters).
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -948,10 +952,18 @@ int adiga_d3d_presenter_end(adiga_d3d_presenter* p, adiga_skia_canvas* canvas) {
 }  // extern "C"
 #endif  // defined(_WIN32)
 
-// Text (E12-S2, E12-S3): SkParagraph with the CoreText font manager, on Apple platforms. The paragraph headers
-// include private Skia headers from src/, which scripts/skia/fetch-skia.sh copies into the artifact bundle.
+// Text (E12-S2, E12-S3): SkParagraph with the platform font manager (CoreText on Apple, DirectWrite on Windows). The
+// paragraph headers include private Skia headers from src/, which scripts/skia/fetch-skia.sh copies into the artifact
+// bundle on Apple. On Windows the headers come from ThirdParty/skia/windows-shared/modules/skparagraph.
+#if defined(__APPLE__) || defined(_WIN32)
 #if defined(__APPLE__)
 #include "include/ports/SkFontMgr_mac_ct.h"
+#else
+#include "include/ports/SkTypeface_win.h"
+#endif
+#if SK_MILESTONE >= 160
+#include "modules/skunicode/include/SkUnicode_icu.h"
+#endif
 #include "modules/skparagraph/include/FontCollection.h"
 #include "modules/skparagraph/include/Paragraph.h"
 #include "modules/skparagraph/include/ParagraphBuilder.h"
@@ -964,7 +976,11 @@ constexpr float kAdigaUnboundedTextWidth = 1000000.0f;
 sk_sp<skia::textlayout::FontCollection> adigaFontCollection() {
     static sk_sp<skia::textlayout::FontCollection> collection = [] {
         auto fonts = sk_make_sp<skia::textlayout::FontCollection>();
+#if defined(__APPLE__)
         fonts->setDefaultFontManager(SkFontMgr_New_CoreText(nullptr));
+#else
+        fonts->setDefaultFontManager(SkFontMgr_New_DirectWrite());
+#endif
         return fonts;
     }();
     return collection;
@@ -985,7 +1001,12 @@ std::unique_ptr<skia::textlayout::Paragraph> adigaBuildParagraph(const char* utf
     textStyle.setFontStyle(SkFontStyle(weight, SkFontStyle::kNormal_Width,
                                        italic ? SkFontStyle::kItalic_Slant : SkFontStyle::kUpright_Slant));
     textStyle.setColor(SkColorSetARGB(a, r, g, b));
+#if SK_MILESTONE >= 160
+    // Milestone 160 takes the Unicode services too; the ICU ones are the portable choice.
+    auto builder = ParagraphBuilder::make(paragraphStyle, adigaFontCollection(), SkUnicodes::ICU::Make());
+#else
     auto builder = ParagraphBuilder::make(paragraphStyle, adigaFontCollection());
+#endif
     builder->pushStyle(textStyle);
     builder->addText(utf8 != nullptr ? utf8 : "", static_cast<size_t>(length));
     return builder->Build();
@@ -1046,7 +1067,7 @@ int adiga_skia_text_offset_at_x(const char* utf8, int32_t length, const char* fa
 
 }  // extern "C"
 
-#else  // Text is drawn only on Apple platforms for now.
+#else  // No text on platforms other than Apple and Windows.
 
 extern "C" {
 int adiga_skia_measure_text(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
@@ -1074,7 +1095,7 @@ int adiga_skia_text_offset_at_x(const char* utf8, int32_t length, const char* fa
 
 }  // extern "C"
 
-#endif  // defined(__APPLE__)
+#endif  // defined(__APPLE__) || defined(_WIN32)
 
 #else  // !defined(ADIGA_SKIA_ENABLED)
 
