@@ -103,15 +103,41 @@ private func rectPaint(_ color: Color, style: PaintStyle = .fill, width: Double 
     }
 
     @Test func clipsMatchSoftware() {
+        // A pixel-aligned rectangle clip has hard edges, so Skia and the software backend agree exactly.
         var canvas = Canvas()
         canvas.save()
         canvas.clipRect(Rect(left: 10, top: 10, right: 50, bottom: 50))
         canvas.drawColor(.init(value: 0xFF00FF00))
         canvas.restore()
+        expectMatch(canvas.finish(), tolerance: hardEdgeTolerance)
+    }
+
+    @Test func roundedClipEdgeIsAntiAliasedInSkia() {
+        // Skia anti-aliases rounded clips, so the corner pixels are partly covered: neither pure blue nor pure white.
+        // The software backend clips without anti-aliasing, so only the interior is compared with it.
+        var canvas = Canvas()
         canvas.save()
         canvas.clipRRect(RRect(rect: Rect(left: 20, top: 20, right: 60, bottom: 60), radius: 12))
         canvas.drawRect(Rect(left: 0, top: 0, right: 64, bottom: 64), rectPaint(.init(value: 0xFF0000FF)))
         canvas.restore()
+        let picture = canvas.finish()
+        let skia = render(SkiaBackend(), picture, width: 64, height: 64)
+        let software = render(SoftwareBackend(), picture, width: 64, height: 64)
+
+        // The corner arc passes near (23.5, 23.5). Pixel (23, 23) is partly inside the clip.
+        let edge = (23 * 64 + 23) * 4
+        let red = Int(skia.pixels[edge])
+        #expect(red > 1 && red < 254, "rounded clip corner is not anti-aliased (red \(red))")
+
+        // The centre of the clip is fully inside, so both backends paint it the same.
+        let centre = (40 * 64 + 40) * 4
+        #expect(Int(skia.pixels[centre]) == Int(software.pixels[centre]))
+        #expect(Int(skia.pixels[centre + 2]) == Int(software.pixels[centre + 2]))
+    }
+
+    @Test func pathClipInteriorMatchesSoftware() {
+        // Skia anti-aliases path clips; the software backend does not. The interior of the star is compared.
+        var canvas = Canvas()
         var star = Path()
         star.moveTo(Offset(dx: 32, dy: 2))
         star.lineTo(Offset(dx: 40, dy: 30))
@@ -129,7 +155,13 @@ private func rectPaint(_ color: Color, style: PaintStyle = .fill, width: Double 
         canvas.clipPath(star)
         canvas.drawColor(.init(value: 0xFFFF8000))
         canvas.restore()
-        expectMatch(canvas.finish(), tolerance: hardEdgeTolerance)
+        let picture = canvas.finish()
+        let skia = render(SkiaBackend(), picture, width: 64, height: 64)
+        let software = render(SoftwareBackend(), picture, width: 64, height: 64)
+        // The centre of the star's body, well away from every edge.
+        let centre = (34 * 64 + 32) * 4
+        #expect(Int(skia.pixels[centre]) == Int(software.pixels[centre]))
+        #expect(Int(skia.pixels[centre + 1]) == Int(software.pixels[centre + 1]))
     }
 
     @Test func linearGradientMatchesSoftware() {
