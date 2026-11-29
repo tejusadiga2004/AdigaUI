@@ -25,6 +25,14 @@ public struct Listener: SingleChildRenderObjectWidget {
     public var onVerticalDragUpdate: (@MainActor (Double) -> Void)?
     /// Called once when a vertical drag that started here ends.
     public var onVerticalDragEnd: (@MainActor () -> Void)?
+    /// Called with the horizontal movement in logical points once a horizontal drag that started here begins. The
+    /// first call carries the whole distance moved so far. Use it for sliders and other horizontal controls.
+    public var onHorizontalDragUpdate: (@MainActor (Double) -> Void)?
+    /// Called once when a horizontal drag that started here ends.
+    public var onHorizontalDragEnd: (@MainActor () -> Void)?
+    /// Called with the window position when the right button is released here. Like `onSecondaryTap`, the innermost
+    /// widget with this handler gets it. Use the position to open a context menu at the pointer.
+    public var onSecondaryTapAt: (@MainActor (Offset) -> Void)?
     /// Called once when a long press that started here wins: the pointer stays down, still, for about half a second.
     public var onLongPress: (@MainActor () -> Void)?
     /// Called once when two taps close together land here. While it is set, a single tap waits about 300 ms before
@@ -50,6 +58,9 @@ public struct Listener: SingleChildRenderObjectWidget {
         onSecondaryTap: (@MainActor () -> Void)? = nil,
         onVerticalDragUpdate: (@MainActor (Double) -> Void)? = nil,
         onVerticalDragEnd: (@MainActor () -> Void)? = nil,
+        onHorizontalDragUpdate: (@MainActor (Double) -> Void)? = nil,
+        onHorizontalDragEnd: (@MainActor () -> Void)? = nil,
+        onSecondaryTapAt: (@MainActor (Offset) -> Void)? = nil,
         onLongPress: (@MainActor () -> Void)? = nil,
         onDoubleTap: (@MainActor () -> Void)? = nil,
         onMagnify: (@MainActor (Double) -> Void)? = nil,
@@ -58,6 +69,9 @@ public struct Listener: SingleChildRenderObjectWidget {
         hoverCursor: CursorShape? = nil,
         child: (any Widget)? = nil
     ) {
+        self.onHorizontalDragUpdate = onHorizontalDragUpdate
+        self.onHorizontalDragEnd = onHorizontalDragEnd
+        self.onSecondaryTapAt = onSecondaryTapAt
         self.onHoverEnter = onHoverEnter
         self.onHoverExit = onHoverExit
         self.hoverCursor = hoverCursor
@@ -89,6 +103,9 @@ public struct Listener: SingleChildRenderObjectWidget {
             onHoverExit: onHoverExit,
             hoverCursor: hoverCursor)
         listener.onSecondaryTap = onSecondaryTap
+        listener.onHorizontalDragUpdate = onHorizontalDragUpdate
+        listener.onHorizontalDragEnd = onHorizontalDragEnd
+        listener.onSecondaryTapAt = onSecondaryTapAt
         return listener
     }
 
@@ -101,6 +118,9 @@ public struct Listener: SingleChildRenderObjectWidget {
         listener.onSecondaryTap = onSecondaryTap
         listener.onVerticalDragUpdate = onVerticalDragUpdate
         listener.onVerticalDragEnd = onVerticalDragEnd
+        listener.onHorizontalDragUpdate = onHorizontalDragUpdate
+        listener.onHorizontalDragEnd = onHorizontalDragEnd
+        listener.onSecondaryTapAt = onSecondaryTapAt
         listener.onLongPress = onLongPress
         listener.onDoubleTap = onDoubleTap
         listener.onMagnify = onMagnify

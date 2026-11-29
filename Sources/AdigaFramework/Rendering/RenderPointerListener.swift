@@ -32,6 +32,17 @@ public final class RenderPointerListener: RenderProxyBox {
     /// Called once when a vertical drag that started on this box ends.
     public var onVerticalDragEnd: (@MainActor () -> Void)?
 
+    /// Called with the horizontal movement, in logical points, once a horizontal drag starts on this box. The first
+    /// call carries the whole distance moved so far.
+    public var onHorizontalDragUpdate: (@MainActor (Double) -> Void)?
+
+    /// Called once when a horizontal drag that started on this box ends.
+    public var onHorizontalDragEnd: (@MainActor () -> Void)?
+
+    /// Called with the window position of a secondary-button release on this box. The innermost box with this handler
+    /// gets it, as with `onSecondaryTap`; use the position to open a context menu at the pointer.
+    public var onSecondaryTapAt: (@MainActor (Offset) -> Void)?
+
     /// Called once when a long press that started on this box wins. Needs the owner's timer to be set, which
     /// `AppRuntime` does.
     public var onLongPress: (@MainActor () -> Void)?
@@ -62,6 +73,7 @@ public final class RenderPointerListener: RenderProxyBox {
     private var ownsArena = false
     private var tapRecognizer: TapRecognizer?
     private var dragRecognizer: VerticalDragRecognizer?
+    private var horizontalDragRecognizer: HorizontalDragRecognizer?
     private var longPressRecognizer: LongPressRecognizer?
     /// Shared by every press on this box, so it can pair two taps.
     private var doubleTapDetector: DoubleTapDetector?
@@ -154,6 +166,11 @@ public final class RenderPointerListener: RenderProxyBox {
                 dragRecognizer = drag
                 drag.pointerDown(at: event.position, in: joined)
             }
+            if onHorizontalDragUpdate != nil || onHorizontalDragEnd != nil {
+                let drag = HorizontalDragRecognizer(onUpdate: onHorizontalDragUpdate, onEnd: onHorizontalDragEnd)
+                horizontalDragRecognizer = drag
+                drag.pointerDown(at: event.position, in: joined)
+            }
             if onLongPress != nil {
                 let longPress = LongPressRecognizer(
                     schedule: owner?.scheduleGestureWork, onLongPress: onLongPress)
@@ -163,12 +180,14 @@ public final class RenderPointerListener: RenderProxyBox {
         case .move:
             tapRecognizer?.pointerMove(to: event.position)
             dragRecognizer?.pointerMove(to: event.position)
+            horizontalDragRecognizer?.pointerMove(to: event.position)
             longPressRecognizer?.pointerMove(to: event.position)
         case .up:
             // The tap decides first: while it is still pending, it wins on a still pointer. In a shared arena the
             // innermost listener is first in line, so it wins over the listeners that contain it.
             tapRecognizer?.pointerUp()
             dragRecognizer?.pointerUp()
+            horizontalDragRecognizer?.pointerUp()
             longPressRecognizer?.pointerUp()
             if ownsArena {
                 arena?.sweep()

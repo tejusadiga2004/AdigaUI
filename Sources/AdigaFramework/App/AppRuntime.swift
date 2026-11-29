@@ -238,8 +238,9 @@ public final class AppRuntime {
             // A secondary tap goes to the innermost listener under the pointer that has `onSecondaryTap`. It does not
             // touch the primary arena, so a left drag in progress is unaffected.
             let target = result.path.lazy.compactMap { $0.target as? RenderPointerListener }
-                .first { $0.onSecondaryTap != nil }
+                .first { $0.onSecondaryTap != nil || $0.onSecondaryTapAt != nil }
             target?.onSecondaryTap?()
+            target?.onSecondaryTapAt?(event.position)
         case .up where event.button != .primary:
             // Middle release: nothing handles it yet.
             break

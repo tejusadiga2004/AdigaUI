@@ -120,3 +120,72 @@ public final class VerticalDragRecognizer: GestureArenaMember {
         isRejected = true
     }
 }
+
+/// Recognises a horizontal drag: a pointer that moves more than `slop` points along x. Once it wins, every later
+/// movement is reported as a delta (the horizontal counterpart of `VerticalDragRecognizer`, one pointer).
+@MainActor
+public final class HorizontalDragRecognizer: GestureArenaMember {
+    /// How far the pointer must move before the drag starts, in logical points.
+    public var slop: Double
+    /// Called with the movement along x, in logical points. The first call carries the whole distance moved so far.
+    public var onUpdate: (@MainActor (Double) -> Void)?
+    /// Called once when the drag ends (pointer-up after the drag won).
+    public var onEnd: (@MainActor () -> Void)?
+
+    private var start: Offset?
+    private var last: Offset?
+    private var isAccepted = false
+    private var isRejected = false
+    private weak var arena: GestureArena?
+
+    /// Creates a recogniser with a `slop` of 8 points.
+    public init(
+        slop: Double = 8,
+        onUpdate: (@MainActor (Double) -> Void)? = nil,
+        onEnd: (@MainActor () -> Void)? = nil
+    ) {
+        self.slop = slop
+        self.onUpdate = onUpdate
+        self.onEnd = onEnd
+    }
+
+    /// Joins `arena` and records where the pointer went down.
+    public func pointerDown(at position: Offset, in arena: GestureArena) {
+        self.arena = arena
+        start = position
+        last = position
+        isAccepted = false
+        isRejected = false
+        arena.add(self)
+    }
+
+    /// Starts the drag once the pointer has moved beyond `slop` along x; afterwards reports each movement.
+    public func pointerMove(to position: Offset) {
+        guard let start, let last, !isRejected else { return }
+        self.last = position
+        if isAccepted {
+            onUpdate?(position.dx - last.dx)
+            return
+        }
+        guard abs(position.dx - start.dx) > slop else { return }
+        guard let arena, arena.accept(self) else { return }
+        onUpdate?(position.dx - start.dx)
+    }
+
+    /// Ends an accepted drag. A drag that never won simply leaves the arena.
+    public func pointerUp() {
+        if isAccepted {
+            onEnd?()
+        }
+        start = nil
+        last = nil
+    }
+
+    public func acceptGesture() {
+        isAccepted = true
+    }
+
+    public func rejectGesture() {
+        isRejected = true
+    }
+}

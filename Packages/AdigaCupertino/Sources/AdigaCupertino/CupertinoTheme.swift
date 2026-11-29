@@ -9,6 +9,12 @@ public enum CupertinoColors {
     public static let systemGroupedBackground = Color(value: 0xFFF2_F2F7)
     /// The primary label colour, black.
     public static let labelColor = Color(value: 0xFF00_0000)
+    /// The system green that a switch uses when it is on, `#34C759`.
+    public static let systemGreen = Color(value: 0xFF34_C759)
+    /// The track of a switch that is off, `#E9E9EA`.
+    public static let switchOffTrack = Color(value: 0xFFE9_E9EA)
+    /// White, for switch thumbs and text on filled buttons.
+    public static let white = Color(value: 0xFFFF_FFFF)
 }
 
 /// The Apple system colours and text style that Cupertino widgets use on macOS (E20-S1, theme part of S3).
