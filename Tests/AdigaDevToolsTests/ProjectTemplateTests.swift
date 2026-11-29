@@ -152,4 +152,24 @@ struct ProjectTemplateTests {
         #expect(!package.contains("platforms:"))  // a Windows app does not name macOS
         #endif
     }
+
+    @Test func aLocalAppUsesTheMaterialButtonAndDependsOnAdigaMaterial() throws {
+        let files = ProjectTemplate.files(name: "Hello", framework: .path("/src/AdigaUI"))
+        let package = try #require(files["Package.swift"])
+        let main = try #require(files["Sources/Hello/main.swift"])
+        #expect(package.contains(".package(path: \"/src/AdigaUI/Packages/AdigaMaterial\")"))
+        #expect(package.contains(".product(name: \"AdigaMaterial\", package: \"AdigaMaterial\")"))
+        #expect(main.contains("import AdigaMaterial"))
+        #expect(main.contains("MaterialButton(\"Tap\", style: .filled, onPressed: increment)"))
+    }
+
+    @Test func aGitAppKeepsTheCoreButtonWithoutAdigaMaterial() throws {
+        let files = ProjectTemplate.files(name: "Hello", framework: .git(url: "https://example.com/adiga.git", branch: "main"))
+        let package = try #require(files["Package.swift"])
+        let main = try #require(files["Sources/Hello/main.swift"])
+        #expect(!package.contains("AdigaMaterial"))
+        #expect(!main.contains("AdigaMaterial"))
+        #expect(!main.contains("MaterialButton"))
+        #expect(main.contains("onTap(increment)"))
+    }
 }

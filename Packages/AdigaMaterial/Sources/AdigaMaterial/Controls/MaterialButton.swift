@@ -59,8 +59,10 @@ public struct MaterialButton: ComponentWidget {
                 .positioned(left: 0, top: 0, right: 0, bottom: 0),
             DecoratedBox(color: Self.overlay(palette.content, alpha: layer), cornerRadius: 20)
                 .positioned(left: 0, top: 0, right: 0, bottom: 0),
-            Padding(padding: EdgeInsets(top: 10, left: 24, bottom: 0, right: 24),
-                    child: Text(label, style: labelStyle)),
+            // The label is the only text. Its box is as wide as the label (with the 24-point insets) and as tall as the
+            // face, so the label sits in the middle both ways.
+            Center(widthFactor: 1, child: Padding(padding: EdgeInsets(top: 0, left: 24, bottom: 0, right: 24),
+                                                  child: Text(label, style: labelStyle))),
         ]))
 
         var tapAction: (@MainActor () -> Void)?

@@ -141,10 +141,17 @@ public enum ProjectTemplate {
     public static func files(name: String, framework: FrameworkSource) -> [String: String] {
         [
             "Package.swift": packageSwift(name: name, framework: framework),
-            "Sources/\(name)/main.swift": mainSwift(name: name),
+            "Sources/\(name)/main.swift": mainSwift(name: name, material: usesMaterial(framework)),
             "README.md": readme(name: name, framework: framework),
             ".gitignore": ".build/\n.swiftpm/\n",
         ]
+    }
+
+    /// Whether the app uses AdigaMaterial (its MaterialButton). Only a local checkout contains the Material package
+    /// (Packages/AdigaMaterial), so git and installed frameworks keep the core button.
+    static func usesMaterial(_ framework: FrameworkSource) -> Bool {
+        if case .path = framework { return true }
+        return false
     }
 
     /// Writes the app's files under `folder`, creating the folders they need.
@@ -180,8 +187,10 @@ public enum ProjectTemplate {
         let dependency: String
         switch framework {
         case .path(let path):
-            // A named dependency: the framework's package is called Adiga whatever its folder is called.
-            dependency = ".package(name: \"Adiga\", path: \"\(swiftStringBody(path))\")"
+            // A named dependency: the framework's package is called Adiga whatever its folder is called. The Material
+            // package sits inside the checkout, so the app depends on it there too.
+            dependency = ".package(name: \"Adiga\", path: \"\(swiftStringBody(path))\"),\n"
+                + "        .package(path: \"\(swiftStringBody(path))/Packages/AdigaMaterial\")"
         case .git(let url, let branch):
             dependency = ".package(url: \"\(swiftStringBody(url))\", branch: \"\(swiftStringBody(branch))\")"
         case .prebuilt:
@@ -191,6 +200,13 @@ public enum ProjectTemplate {
         switch framework {
         case .path: identity = "Adiga"
         case .git, .prebuilt: identity = packageIdentity(for: framework)
+        }
+        let targetDependencies: String
+        if usesMaterial(framework) {
+            targetDependencies = "[.product(name: \"Adiga\", package: \"\(identity)\"), "
+                + ".product(name: \"AdigaMaterial\", package: \"AdigaMaterial\")]"
+        } else {
+            targetDependencies = "[.product(name: \"Adiga\", package: \"\(identity)\")]"
         }
         return """
             // swift-tools-version: 6.0
@@ -205,7 +221,7 @@ public enum ProjectTemplate {
                 targets: [
                     .executableTarget(
                         name: "\(name)",
-                        dependencies: [.product(name: "Adiga", package: "\(identity)")],
+                        dependencies: \(targetDependencies),
                         path: "Sources/\(name)"),
                 ]
             )
@@ -259,9 +275,19 @@ public enum ProjectTemplate {
             """
     }
 
-    static func mainSwift(name: String) -> String {
-        """
-        import Adiga
+    static func mainSwift(name: String, material: Bool = false) -> String {
+        let imports = material ? "import Adiga\nimport AdigaMaterial" : "import Adiga"
+        // The tap button: Material's filled button in a local checkout, else a core label with a tap handler.
+        let tapButtonCode = material
+            ? "MaterialButton(\"Tap\", style: .filled, onPressed: increment)\n                    .positioned(right: 16, bottom: 16)"
+            : "Text(\"Tap\", style: TextStyle(fontSize: 16, color: .white))\n"
+                + "                    .padding(EdgeInsets.symmetric(horizontal: 20, vertical: 12))\n"
+                + "                    .background(Color(value: 0xFF1E_88E5))\n"
+                + "                    .clipped(cornerRadius: 22)\n"
+                + "                    .onTap(increment)\n"
+                + "                    .positioned(right: 16, bottom: 16)"
+        return """
+        \(imports)
 
         // The app's root widget. Replace its body with your own widgets.
         @MainActor
@@ -283,12 +309,7 @@ public enum ProjectTemplate {
                     .centered()
 
                 // The tap button, in the bottom right corner of the body.
-                let tapButton = Text("Tap", style: TextStyle(fontSize: 16, color: .white))
-                    .padding(EdgeInsets.symmetric(horizontal: 20, vertical: 12))
-                    .background(Color(value: 0xFF1E_88E5))
-                    .clipped(cornerRadius: 22)
-                    .onTap(increment)
-                    .positioned(right: 16, bottom: 16)
+                let tapButton = \(tapButtonCode)
 
                 let body = Stack {
                     counter
