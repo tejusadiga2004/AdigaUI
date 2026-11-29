@@ -19,8 +19,8 @@ let usage = """
            adiga --about
            adiga run <product>
            adiga watch <product>
-    create writes a new app in the current folder. Run it from inside the AdigaUI folder: the app builds the framework
-    from that checkout, and uses the AdigaMaterial package in it.
+    create writes a new app in the current folder, using the installed Adiga release: the folder ADIGA_HOME names, or the
+    release next to this command.
     run and watch work from the package directory. <product> is an executable product in Package.swift, such as TodoDemo.
     """
 
@@ -48,15 +48,19 @@ func createProject(_ args: [String]) -> Int32 {
         print("[adiga] the app name must start with a letter and use only letters, digits and underscores")
         return 2
     }
-    // The framework is the AdigaUI checkout this command runs from (or was built in). Apps need AdigaMaterial, which only
-    // a checkout contains, so the git and installed-framework sources are not supported for create yet.
-    let here = URL(fileURLWithPath: FileManager().currentDirectoryPath)
-    guard let checkout = ProjectTemplate.localFramework(start: here, executable: Bundle.main.executableURL) else {
-        print("[adiga] run adiga from inside the AdigaUI folder: that is the framework checkout the app is built from.")
+    // The framework is the installed release: the one ADIGA_HOME names, else the release next to this command. The
+    // AdigaUI source is never used here, because it is not present on a customer's machine.
+    let source: FrameworkSource
+    if let installed = ProjectTemplate.installedFramework(home: ProcessInfo.processInfo.environment["ADIGA_HOME"]) {
+        source = .prebuilt(installed)
+        print("[adiga] using the installed framework \(installed.version) at \(installed.root) (ADIGA_HOME)")
+    } else if let installed = ProjectTemplate.installedFramework(executable: Bundle.main.executableURL) {
+        source = .prebuilt(installed)
+        print("[adiga] using the installed framework \(installed.version) at \(installed.root)")
+    } else {
+        print("[adiga] no installed Adiga framework found. Set ADIGA_HOME to the installed release folder.")
         return 1
     }
-    let source = FrameworkSource.path(checkout)
-    print("[adiga] using the framework checkout at \(checkout)")
     let folder = "\(FileManager().currentDirectoryPath)/\(name)"
     guard !FileManager().fileExists(atPath: folder) else {
         print("[adiga] \(name) already exists in this folder")

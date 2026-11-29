@@ -139,7 +139,9 @@ struct ProjectTemplateTests {
         #expect(!package.contains(".package("))  // no package dependency: the app links the bundle's libraries directly
         // The framework is found through ADIGA_HOME; the install path is only the fallback.
         #expect(package.contains("ProcessInfo.processInfo.environment[\"ADIGA_HOME\"]"))
-        #expect(package.contains("?? \"D:/Workspace/Adiga/framework\""))
+        // The lookup uses ADIGA_HOME only when its framework has an adiga.json; otherwise the install path is returned.
+        #expect(package.contains("FileManager.default.fileExists(atPath: home + \"/framework/adiga.json\")"))
+        #expect(package.contains("return \"D:/Workspace/Adiga/framework\""))
         #expect(package.contains("\"-I\", \"\\(adigaFramework)/modules\""))
         #expect(package.contains("\"-I\", \"\\(adigaFramework)/modules/CSkia\""))
         #expect(package.contains("\"-L\", \"\\(adigaFramework)/lib\""))

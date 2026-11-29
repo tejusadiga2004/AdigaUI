@@ -78,6 +78,12 @@ public enum ProjectTemplate {
         candidateFolders(start: start, executable: executable).first(where: isFrameworkPackage)?.path
     }
 
+    /// The Adiga framework named by `home` (ADIGA_HOME: the folder that holds framework/), when it has an adiga.json.
+    public static func installedFramework(home: String?) -> PrebuiltFramework? {
+        guard let home, !home.isEmpty else { return nil }
+        return PrebuiltFramework.read(from: home + "/framework")
+    }
+
     /// The Adiga framework installed next to the running `adiga`, the way the flutter tool finds its SDK: the install
     /// layout is <prefix>/bin/adiga and <prefix>/framework/, so the framework is at ../framework from the executable.
     /// The current folder plays no part. Returns nil when there is no readable adiga.json there.
@@ -236,8 +242,8 @@ public enum ProjectTemplate {
             + framework.systemLibraries.map { ".linkedLibrary(\"\(swiftStringBody($0))\")" }
             + framework.frameworks.map { ".linkedFramework(\"\(swiftStringBody($0))\")" }
         let linkEntries = entries.map { "                        \($0)," }.joined(separator: "\n")
-        // The framework is found through ADIGA_HOME, which the installer sets. The install this app was created from is
-        // only the fallback, so moving the install means updating ADIGA_HOME, not every app.
+        // The framework is found through ADIGA_HOME, which the installer sets, when that folder holds a framework.
+        // Otherwise the install this app was created from is the fallback, so a stale ADIGA_HOME cannot break the build.
         let fallback = swiftStringBody(framework.root.replacingOccurrences(of: "\\", with: "/"))
         return """
             // swift-tools-version: 6.0
@@ -245,8 +251,13 @@ public enum ProjectTemplate {
             import Foundation
             import PackageDescription
 
-            let adigaFramework = (ProcessInfo.processInfo.environment["ADIGA_HOME"].map { $0 + "/framework" }
-                ?? "\(fallback)").replacingOccurrences(of: "\\\\", with: "/")
+            let adigaFramework: String = {
+                if let home = ProcessInfo.processInfo.environment["ADIGA_HOME"],
+                   FileManager.default.fileExists(atPath: home + "/framework/adiga.json") {
+                    return (home + "/framework").replacingOccurrences(of: "\\\\", with: "/")
+                }
+                return "\(fallback)"
+            }()
 
             let package = Package(
                 name: "\(name)",
