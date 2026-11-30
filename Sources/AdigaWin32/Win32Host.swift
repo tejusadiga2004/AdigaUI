@@ -396,6 +396,7 @@ final class Win32WindowCore: Sendable {
 
     private let cursorShape = Mutex<CursorShape>(.arrow)
     private let cursorRegions = Mutex<[CursorRegion]>([])
+    private let textInput = Mutex<TextInputRules>(TextInputRules())
 
     /// Sets the default cursor shape and applies it on the UI thread.
     func setCursorShape(_ shape: CursorShape) {
@@ -656,6 +657,9 @@ final class Win32WindowCore: Sendable {
         case Win32WindowCore.cursorUpdateMessage:
             SetCursor(cursorForPointer(window))
             return 0
+        case UINT(WM_CHAR):
+            emitCharacter(wParam)
+            return 0
         case UINT(WM_KEYDOWN), UINT(WM_KEYUP):
             emitKey(wParam, isDown: message == UINT(WM_KEYDOWN))
             return 0
@@ -678,6 +682,14 @@ final class Win32WindowCore: Sendable {
     private func emitKey(_ wParam: WPARAM, isDown: Bool) {
         guard let name = Win32KeyMapping.name(forVirtualKey: UInt16(truncatingIfNeeded: wParam)) else { return }
         input.yield(.key(KeyEvent(key: name, isDown: isDown)))
+    }
+
+    /// Reports typed text from a WM_CHAR unit. It is a separate key down with an empty key name, so text fields insert
+    /// the characters and shortcuts, which match on key names, do not see them.
+    private func emitCharacter(_ wParam: WPARAM) {
+        let unit = UInt16(truncatingIfNeeded: wParam)
+        guard let text = textInput.withLock({ $0.text(forCharacterUnit: unit) }) else { return }
+        input.yield(.key(KeyEvent(key: "", isDown: true, characters: text)))
     }
 
     /// Client coordinates of the pointer in logical points (device pixels divided by the scale).
