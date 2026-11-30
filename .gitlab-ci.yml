@@ -6,6 +6,7 @@
 # them with actions; on GitLab, install them on the runner, or run `python scripts/repo.py install-swift` first.
 
 stages:
+  - sync
   - beta
   - release
 
@@ -75,3 +76,21 @@ release-windows:
       - dist/adiga-*.zip
       - dist/SHA256SUMS.txt
     expire_in: 30 days
+
+# Sync: mirrors every branch and tag from GitHub into this GitLab project. Start it by hand (Run) before a build.
+# It needs a CI/CD variable GITLAB_PUSH_TOKEN: a project access token with the write_repository scope, marked masked.
+# Warning: --mirror also deletes branches and tags that exist only in GitLab. Use a pull-only copy, or change the push
+# to `git push --all` and `git push --tags` if GitLab has its own branches.
+sync-from-github:
+  stage: sync
+  image:
+    name: alpine/git:latest
+    entrypoint: [""]
+  when: manual
+  variables:
+    GIT_STRATEGY: none
+    GITHUB_URL: "https://github.com/tejusadiga2004/AdigaUI.git"
+  script:
+    - git clone --mirror "$GITHUB_URL" mirror.git
+    - cd mirror.git
+    - git push --mirror "https://oauth2:${GITLAB_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
