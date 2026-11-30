@@ -80,20 +80,31 @@ For the coding agent that continues on Linux and Windows. Read [README.md](READM
 7. **CI:** `ubuntu-24.04` already runs `swift build` and `swift test` without Skia. After step 1 to 5, the Linux job can run
    `scripts/skia/fetch-skia.sh` on Linux as well, with the Linux slice.
 
-### 4.2 Windows (E10-S2-T3, E16): done, with gaps
+### 4.2 Windows (E10-S2-T3, E16, E22): done, with gaps
 
 Done:
 1. **Testing link:** `Package.swift` links swift-testing only on macOS and Linux. Windows uses the toolchain's Testing
    library. CI runs Windows with `windows-2022`.
-2. **Skia:** `ThirdParty/skia/windows-shared/` is a committed local build with Direct3D 12 enabled (see its README).
+2. **Skia:** `ThirdParty/skia/windows-shared/` is a committed local build with Direct3D 12 and SkParagraph enabled (see its
+   README and `ThirdParty/skia/patches/`). SkParagraph is exported with a local patch to the Skia checkout.
 3. **GPU API:** Direct3D 12 is the default presentation (`adiga_d3d_presenter_*` in the shim, `SkiaD3DRenderer`,
    `Win32D3DSurface`). Vulkan is not built.
 4. **Embedder (E16):** `Sources/AdigaWin32`: window, vsync, mouse, named keys, plain-text clipboard, cursor shapes and
-   regions, Direct3D 12 or CPU presentation.
+   regions, Direct3D 12 or CPU presentation. Checked on screen: text drawing (SkParagraph via DirectWrite), typed text
+   (`WM_CHAR`), IME committed text (code written, input method not installed for the on-screen check), DPI changes with the
+   window kept at its logical size (200% and 100% monitors), resize, the device-loss rebuild (Counter with
+   `--simulate-device-loss`), and theme changes while running (`WM_SETTINGCHANGE`).
+5. **Multi-window (E22):** each click on "Open another window" opens one window, and each window keeps its own title and
+   responds independently. Checked with real mouse clicks on screen.
+6. **Todo app:** `TodoDemo` runs on Windows through `runApp(_:config:)`. Typing into the field is covered by an in-process
+   test and was checked on screen.
 
 Open:
-- The device-loss rebuild path has not run. DPI and multi-monitor are untested.
-- Printable text input is not built (E12 is not started).
+- IME on-screen check (composition display and candidate placement): needs a Japanese or Chinese input method installed.
+- Locale change (`intl` setting broadcast): not checked. Deferred.
+- Buttons do not respond to the keyboard (no Enter or Space activation). This is an E13 gap and applies on macOS too.
+- Multi-monitor moves between monitors with different DPI are checked; a DPI change while the window is being dragged is not.
+- Windows CI release job (`ci.yml`) has not run.
 - `scripts/skia/fetch-skia.sh` builds macOS only. Windows uses the committed `windows-shared/` instead.
 
 ### 4.3 Verification for each platform
