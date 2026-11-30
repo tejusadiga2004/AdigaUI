@@ -651,6 +651,7 @@ def clean(keep_swift_build: bool) -> None:
         targets += [folder / ".build" for folder in companion_folders()]
 
     failed: list[str] = []
+    removed = 0
     for number, path in enumerate(targets, 1):
         if not path.exists():
             log("clean", f"step {number}/{len(targets)}: {path} is not there, nothing to remove")
@@ -663,11 +664,15 @@ def clean(keep_swift_build: bool) -> None:
             failed.append(str(path))
             log("clean", f"  could not remove {path}: {error.strerror or error}. Close any program using it, then run clean again.")
             continue
+        removed += 1
         log("clean", f"  removed in {time.monotonic() - started:.1f}s")
 
     if failed:
         raise ToolError("these folders were not removed: " + ", ".join(failed))
-    log("clean", "finished: the built artifacts are removed")
+    if removed:
+        log("clean", "finished: the built artifacts are removed")
+    else:
+        log("clean", "finished: there was nothing to remove")
 
 
 # MARK: - Command line

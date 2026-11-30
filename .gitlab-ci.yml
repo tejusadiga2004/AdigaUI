@@ -1,0 +1,77 @@
+# GitLab CI for Adiga. Port of .github/workflows/ci.yml: beta (build and test) and release (zipped bundle) builds, run
+# through scripts/repo.py. Every job is manual: start it from the pipeline page (Run) for the platform you want.
+#
+# Runners: the jobs need a runner tagged `macos` (macOS 15 with Xcode command line tools) and one tagged `windows`
+# (Windows 10 or 11, x64). Swift 6.4.2 and Python 3.12 must be on the runner's PATH. The GitHub workflow installs
+# them with actions; on GitLab, install them on the runner, or run `python scripts/repo.py install-swift` first.
+
+stages:
+  - beta
+  - release
+
+variables:
+  SWIFT_VERSION: "6.4.2"
+  # Goldens are compared, never regenerated, in CI.
+  ADIGA_UPDATE_GOLDENS: "0"
+
+# Beta: scripts/repo.py build, then scripts/repo.py test.
+beta-macos:
+  stage: beta
+  tags: [macos]
+  when: manual
+  script:
+    # The Skia bundle is gitignored; rebuild it from the pinned JetBrains skia-pack archives (macOS only for now).
+    - sh scripts/skia/fetch-skia.sh
+    - python3 scripts/repo.py build
+    - python3 scripts/repo.py test
+  artifacts:
+    when: on_failure
+    paths:
+      - "**/Goldens/_failures/**"
+    expire_in: 1 week
+
+beta-windows:
+  stage: beta
+  tags: [windows]
+  when: manual
+  before_script:
+    # The Windows Skia DLLs must be on PATH, or test binaries fail to start with STATUS_DLL_NOT_FOUND.
+    - $env:PATH = "$CI_PROJECT_DIR\ThirdParty\skia\windows-shared\bin;$env:PATH"
+  script:
+    - python scripts/repo.py build
+    - python scripts/repo.py test
+  artifacts:
+    when: on_failure
+    paths:
+      - "**/Goldens/_failures/**"
+    expire_in: 1 week
+
+# Release: scripts/repo.py release (builds and tests, then writes dist/adiga-<version>-<os>-<arch>.zip).
+release-macos:
+  stage: release
+  tags: [macos]
+  when: manual
+  script:
+    - sh scripts/skia/fetch-skia.sh
+    - python3 scripts/repo.py release
+  artifacts:
+    name: "adiga-release-macos"
+    paths:
+      - dist/adiga-*.zip
+      - dist/SHA256SUMS.txt
+    expire_in: 30 days
+
+release-windows:
+  stage: release
+  tags: [windows]
+  when: manual
+  before_script:
+    - $env:PATH = "$CI_PROJECT_DIR\ThirdParty\skia\windows-shared\bin;$env:PATH"
+  script:
+    - python scripts/repo.py release
+  artifacts:
+    name: "adiga-release-windows"
+    paths:
+      - dist/adiga-*.zip
+      - dist/SHA256SUMS.txt
+    expire_in: 30 days
