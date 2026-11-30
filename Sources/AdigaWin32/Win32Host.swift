@@ -376,6 +376,7 @@ final class Win32WindowCore: Sendable {
         // The size above used the system DPI. Windows can place the window on a monitor with another DPI, so size it
         // again for the window's own DPI. Otherwise the client area and the surface scale disagree.
         let windowDPI = GetDpiForWindow(created)
+        lastWindowDPI.withLock { $0 = windowDPI }
         if windowDPI != dpi, windowDPI > 0 {
             var fitted = RECT(
                 left: 0, top: 0,
@@ -398,6 +399,8 @@ final class Win32WindowCore: Sendable {
     private let cursorRegions = Mutex<[CursorRegion]>([])
     private let textInput = Mutex<TextInputRules>(TextInputRules())
     private let textInputRect = Mutex<Rect?>(nil)
+    /// The DPI the window's size was last set for. A DPI change keeps the logical size from this value.
+    private let lastWindowDPI = Mutex<UInt32>(0)
 
     /// Sets the default cursor shape and applies it on the UI thread.
     func setCursorShape(_ shape: CursorShape) {
@@ -605,14 +608,32 @@ final class Win32WindowCore: Sendable {
             }
             return 0
         case UINT(WM_DPICHANGED):
-            // Windows suggests the window's rectangle at the new DPI (lParam points to a RECT). Apply it, so the logical
-            // size stays the same. The WM_SIZE that follows reports the new device size and scale.
+            // The window moved to a monitor with another DPI. Windows suggests a rectangle (lParam points to it), but
+            // scaling the old frame gives a client area a few pixels off. So the logical size is kept, converted to the
+            // new DPI, and the window is sized again with its frame adjusted for that DPI.
+            let newDPI = UInt32(wParam & 0xFFFF)
+            let oldDPI = lastWindowDPI.withLock { $0 }
             if let suggested = UnsafePointer<RECT>(bitPattern: Int(lParam)) {
                 let rect = suggested.pointee
                 SetWindowPos(
-                    window, nil, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
-                    UINT(SWP_NOZORDER) | UINT(SWP_NOACTIVATE))
+                    window, nil, rect.left, rect.top, 0, 0,
+                    UINT(SWP_NOSIZE) | UINT(SWP_NOZORDER) | UINT(SWP_NOACTIVATE))
             }
+            if newDPI > 0, oldDPI > 0 {
+                var client = RECT()
+                GetClientRect(window, &client)
+                let logicalWidth = Double(client.right - client.left) * 96 / Double(oldDPI)
+                let logicalHeight = Double(client.bottom - client.top) * 96 / Double(oldDPI)
+                var fitted = RECT(
+                    left: 0, top: 0,
+                    right: LONG((logicalWidth * Double(newDPI) / 96).rounded()),
+                    bottom: LONG((logicalHeight * Double(newDPI) / 96).rounded()))
+                AdjustWindowRectExForDpi(&fitted, DWORD(WS_OVERLAPPEDWINDOW), false, 0, newDPI)
+                SetWindowPos(
+                    window, nil, 0, 0, fitted.right - fitted.left, fitted.bottom - fitted.top,
+                    UINT(SWP_NOMOVE) | UINT(SWP_NOZORDER) | UINT(SWP_NOACTIVATE))
+            }
+            lastWindowDPI.withLock { $0 = newDPI }
             if Win32DPIRules.scale(forDPIChangedWParam: UInt(wParam)) != nil {
                 input.yield(.systemInfoChanged(Win32Host.currentSystemInfo(scale: scale)))
             }
