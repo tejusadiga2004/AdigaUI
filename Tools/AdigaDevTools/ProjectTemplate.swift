@@ -290,26 +290,18 @@ public enum ProjectTemplate {
             @State var count = 0
 
             func build(context: any BuildContext) -> any Widget {
-                // The app bar, the counter and the tap button, written inline with modifiers.
-                Stack {
-                    Column {
-                        Row {
-                            Text("\(name)").font(size: 18, weight: .bold).foregroundColor(.white)
-                        }
-                        .padding(EdgeInsets.symmetric(horizontal: 16, vertical: 14))
-                        .background(Color(value: 0xFF1E_88E5))
-                        Stack {
-                            Text("Count: \\(count)").font(size: 32, weight: .bold)
-                                .centered()
-                            MaterialButton("Tap")
-                                .buttonStyle(.filled)
-                                .onTap { [self] in count += 1 }
-                                .positioned(right: 16, bottom: 16)
-                        }
-                        .expanded()
+                // A Material app bar at the top, with the counter and the tap button in the body.
+                MaterialScaffold(
+                    appBar: MaterialAppBar("\(name)"),
+                    body: Stack {
+                        Text("Count: \\(count)").font(size: 32, weight: .bold)
+                            .centered()
+                        MaterialButton("Tap")
+                            .buttonStyle(.filled)
+                            .onTap { [self] in count += 1 }
+                            .positioned(right: 16, bottom: 16)
                     }
-                    .positioned(left: 0, top: 0, right: 0, bottom: 0)
-                }
+                )
             }
         }
 
