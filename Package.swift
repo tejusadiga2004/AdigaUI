@@ -209,7 +209,7 @@ let package = Package(
         .executableTarget(
             name: "TodoDemoApp",
             dependencies: [
-                "AdigaTodo", "AdigaFoundation", "AdigaFramework", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaSkia",
+                "AdigaTodo", "Adiga",
             ],
             path: "Examples/TodoDemo"
         ),
