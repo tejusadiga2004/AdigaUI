@@ -607,6 +607,16 @@ final class Win32WindowCore: Sendable {
                 requestLeaveMessage(window)
             }
             return 0
+        case UINT(WM_SETTINGCHANGE):
+            // Windows broadcasts a setting's name in lParam: "ImmersiveColorSet" when the app theme changes, and "intl"
+            // when the regional settings change. Either one sends the current system values, so widgets see the change.
+            if let pointer = UnsafePointer<WCHAR>(bitPattern: Int(lParam)) {
+                let name = String(decodingCString: pointer, as: UTF16.self)
+                if name == "ImmersiveColorSet" || name == "intl" {
+                    input.yield(.systemInfoChanged(Win32Host.currentSystemInfo(scale: scale)))
+                }
+            }
+            return nil
         case UINT(WM_DPICHANGED):
             // The window moved to a monitor with another DPI. Windows suggests a rectangle (lParam points to it), but
             // scaling the old frame gives a client area a few pixels off. So the logical size is kept, converted to the
