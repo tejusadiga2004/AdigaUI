@@ -4,6 +4,8 @@ import Foundation
 // `adiga create <name>` writes a new app folder in the current folder (E19). `adiga run <product>` builds and runs the
 // product once. `adiga watch <product>` also rebuilds and restarts it whenever a Swift file under Sources/ or Examples/
 // changes (E19-S2, S4). Restart is the reload: state in the app starts over, so this is not state-preserving hot reload.
+// `adiga build <product>` makes a release build in dist/ (E19-S2-T3). `adiga test` runs `swift test` (E19-S2-T5), and
+// `adiga doctor` checks the tools and the installed framework (E19-S2-T4).
 
 /// The version of the adiga command and the framework it ships with.
 let adigaVersion = "0.1"
@@ -15,13 +17,17 @@ let about = """
 
 let usage = """
     usage: adiga create <name>
-           adiga --version
-           adiga --about
            adiga run <product>
            adiga watch <product>
+           adiga build <product>
+           adiga test [swift test arguments]
+           adiga doctor
+           adiga --version
+           adiga --about
     create writes a new app in the current folder, using the installed Adiga release: the folder ADIGA_HOME names, or the
     release next to this command.
-    run and watch work from the package directory. <product> is an executable product in Package.swift, such as TodoDemo.
+    run, watch, build and test work from the package directory. <product> is an executable product in Package.swift, such
+    as TodoDemo. build writes the release program and the runtime files it needs to dist/<product>/.
     """
 
 /// `adiga create`: writes the app's files into a new folder named after the app. Returns the exit status.
@@ -77,6 +83,103 @@ func createProject(_ args: [String]) -> Int32 {
     return 0
 }
 
+/// The installed framework: the one ADIGA_HOME names, else the release next to this command. Nil when there is none.
+func installedFramework() -> PrebuiltFramework? {
+    ProjectTemplate.installedFramework(home: ProcessInfo.processInfo.environment["ADIGA_HOME"])
+        ?? ProjectTemplate.installedFramework(executable: Bundle.main.executableURL)
+}
+
+/// `adiga doctor`: prints each check and exits with status 1 when a required tool is missing.
+func runDoctor() -> Int32 {
+    let directory = FileManager().currentDirectoryPath
+    let framework = installedFramework()
+    var runtimeHasICUData: Bool?
+    #if os(Windows)
+    if let framework {
+        runtimeHasICUData = FileManager().fileExists(atPath: "\(framework.runtimeFolder)/icudtl.dat")
+    } else {
+        runtimeHasICUData = false
+    }
+    #endif
+    let checks = Doctor.checks(
+        swiftVersion: AppProcess.swiftVersion(),
+        framework: framework,
+        runtimeHasICUData: runtimeHasICUData,
+        hasPackage: FileManager().fileExists(atPath: "\(directory)/Package.swift"))
+    for check in checks {
+        let label: String
+        switch check.level {
+        case .ok: label = "ok"
+        case .warning: label = "warning"
+        case .failure: label = "failure"
+        }
+        print("[adiga] \(label): \(check.name): \(check.detail)")
+    }
+    if Doctor.hasFailure(checks) {
+        print("[adiga] doctor found a problem that must be fixed first")
+        return 1
+    }
+    print("[adiga] doctor: no required tool is missing")
+    return 0
+}
+
+/// Whether the current folder is an app package (it has a Package.swift). Prints a message when it is not.
+func inPackageFolder(_ directory: String) -> Bool {
+    guard FileManager().fileExists(atPath: "\(directory)/Package.swift") else {
+        print("[adiga] no Package.swift in this folder. Run this command from the app's package folder.")
+        return false
+    }
+    return true
+}
+
+/// `adiga test [args]`: runs `swift test` with the arguments given, and returns its exit status.
+func runTests(_ args: [String]) -> Int32 {
+    let directory = FileManager().currentDirectoryPath
+    guard inPackageFolder(directory) else { return 1 }
+    return AppProcess.runSwift(["test"] + args, in: directory)
+}
+
+/// `adiga build <product>`: a release build, copied with the runtime files it needs to dist/<product>/.
+func runBuild(_ args: [String]) -> Int32 {
+    guard args.count == 1, !args[0].hasPrefix("-") else {
+        print(usage)
+        return 2
+    }
+    let product = args[0]
+    let directory = FileManager().currentDirectoryPath
+    guard inPackageFolder(directory) else { return 1 }
+    print("[adiga] building \(product) for release")
+    guard AppProcess.runSwift(["build", "-c", "release", "--product", product], in: directory) == 0 else {
+        print("[adiga] release build failed")
+        return 1
+    }
+    let executable = AppProcess.executablePath(product: product, in: directory, configuration: "release")
+    let folder = "\(directory)/dist/\(product)"
+    // The program needs the Skia DLLs (from the installed release) and the Swift runtime DLLs (from the toolchain), so
+    // dist/ runs on a machine without the Swift toolchain.
+    var runtimeFolders: [String] = []
+    #if os(Windows)
+    if let runtime = installedFramework()?.runtimeFolder {
+        runtimeFolders.append(runtime)
+    } else {
+        print("[adiga] no installed framework, so the Skia runtime files were not copied. Run it from a release install.")
+    }
+    if let swiftRuntime = AppPackage.swiftRuntimeFolder() {
+        runtimeFolders.append(swiftRuntime)
+    } else {
+        print("[adiga] the Swift runtime DLLs were not found on PATH, so they were not copied.")
+    }
+    #endif
+    do {
+        let copied = try AppPackage.copy(executable: executable, runtimeFolders: runtimeFolders, to: folder)
+        print("[adiga] wrote \(copied.count) files to \(folder): \(copied.joined(separator: ", "))")
+    } catch {
+        print("[adiga] could not copy the build to \(folder): \(error)")
+        return 1
+    }
+    return 0
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments == ["--version"] {
     print("adiga \(adigaVersion)")
@@ -88,6 +191,15 @@ if arguments == ["--about"] {
 }
 if arguments.first == "create" {
     exit(createProject(Array(arguments.dropFirst())))
+}
+if arguments == ["doctor"] {
+    exit(runDoctor())
+}
+if arguments.first == "test" {
+    exit(runTests(Array(arguments.dropFirst())))
+}
+if arguments.first == "build" {
+    exit(runBuild(Array(arguments.dropFirst())))
 }
 guard arguments.count == 2, ["run", "watch"].contains(arguments[0]) else {
     print(usage)

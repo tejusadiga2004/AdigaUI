@@ -1,7 +1,7 @@
 import Foundation
 
-/// Builds and runs an Adiga app from the package in `directory` (E19-S2, S4). `swift build` and the built product run
-/// as child processes, so the CLI can stop a running app and start a new build.
+/// Builds and runs an Adiga app from the package in `directory` (E19-S2, S4). `swift` and the built product run as
+/// child processes, so the CLI can stop a running app and start a new build.
 public final class AppProcess {
     private var child: Process?
 
@@ -10,22 +10,49 @@ public final class AppProcess {
 
     /// Runs `swift build --product <product>` in `directory`. Returns true when the build succeeds.
     public static func build(product: String, in directory: String) -> Bool {
+        runSwift(["build", "--product", product], in: directory) == 0
+    }
+
+    /// Runs `swift <arguments>` in `directory`, with its output going to this terminal. Returns the exit status, or a
+    /// non-zero status when swift cannot be found or started.
+    public static func runSwift(_ arguments: [String], in directory: String) -> Int32 {
         guard let swift = swiftExecutable() else {
             print("[adiga] swift was not found on PATH. Install the Swift toolchain, then try again.")
-            return false
+            return 127
         }
         let process = Process()
         process.executableURL = swift
-        process.arguments = ["build", "--product", product]
+        process.arguments = arguments
         process.currentDirectoryURL = URL(fileURLWithPath: directory)
         do {
             try process.run()
         } catch {
             print("[adiga] could not start swift: \(error)")
-            return false
+            return 1
         }
         process.waitUntilExit()
-        return process.terminationStatus == 0
+        return process.terminationStatus
+    }
+
+    /// The first line of `swift --version`, or nil when swift cannot be found or run.
+    public static func swiftVersion() -> String? {
+        guard let swift = swiftExecutable() else { return nil }
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = swift
+        process.arguments = ["--version"]
+        process.standardOutput = output
+        process.standardError = Pipe()
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        let text = String(decoding: data, as: UTF8.self)
+        return text.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
     /// The `swift` command, found by searching PATH. `/usr/bin/env` is not used: it does not exist on Windows.
@@ -49,12 +76,12 @@ public final class AppProcess {
         return nil
     }
 
-    /// The built executable of `product`, under the package's debug build folder.
-    public static func executablePath(product: String, in directory: String) -> String {
+    /// The built executable of `product`, under the package's build folder for `configuration` (debug or release).
+    public static func executablePath(product: String, in directory: String, configuration: String = "debug") -> String {
         #if os(Windows)
-        return "\(directory)/.build/debug/\(product).exe"
+        return "\(directory)/.build/\(configuration)/\(product).exe"
         #else
-        return "\(directory)/.build/debug/\(product)"
+        return "\(directory)/.build/\(configuration)/\(product)"
         #endif
     }
 
