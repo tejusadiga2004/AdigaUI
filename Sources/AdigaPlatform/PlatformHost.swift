@@ -120,8 +120,13 @@ public protocol PlatformHost: AnyObject {
     /// Tells the host where the text caret is, in logical points within the window, so an input method can place its
     /// candidate window beside it. Hosts that do not use it keep the default, which does nothing.
     func setTextInputRect(_ rect: Rect)
+    /// Gives the host a handler for each new window size during a drag, called on the host's UI thread. The handler
+    /// draws the new size at once, so the old frame is not stretched while the window follows the mouse. Hosts that do
+    /// not drag live keep the default, which does nothing.
+    func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void)
 }
 
 extension PlatformHost {
     public func setTextInputRect(_ rect: Rect) {}
+    public func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void) {}
 }

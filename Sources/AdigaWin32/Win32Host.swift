@@ -258,6 +258,27 @@ final class Win32UIThread: Sendable {
         }
     }
 
+    /// Runs `work` on the main thread and waits for it. While it waits, this thread keeps serving its work queue, so
+    /// the main thread can call back into this thread (for example, `run` above). Called during a window drag, when the
+    /// modal loop does not return to the queue by itself.
+    static func runOnMainWhileServingWork(_ work: @escaping @MainActor @Sendable () -> Void) {
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { work() }
+            finished.signal()
+        }
+        var message = MSG()
+        while finished.wait(timeout: .now()) == .timedOut {
+            while PeekMessageW(&message, nil, workMessage, workMessage, UINT(PM_REMOVE)) {
+                guard let raw = UnsafeRawPointer(bitPattern: Int(message.lParam)) else { continue }
+                let request = Unmanaged<UIWork>.fromOpaque(raw).takeRetainedValue()
+                request.body()
+                request.done.signal()
+            }
+            Sleep(1)
+        }
+    }
+
     /// Registers the window class once, on the UI thread.
     private static func registerWindowClass() {
         let instance = GetModuleHandleW(nil)
@@ -332,6 +353,8 @@ final class Win32WindowCore: Sendable {
     private let pressHandler = Mutex<AccessibilityPressBox?>(nil)
     private let leaveTracker = Mutex(MouseLeaveTracker())
     private let liveResize = Mutex(LiveResizeState())
+    /// Called with each size during a live drag, on the main thread (see `setLiveSizeHandler`).
+    private let liveSizeHandler = Mutex<(@MainActor @Sendable (Int, Int, Double) -> Void)?>(nil)
 
     init(input: AsyncStream<PlatformEvent>.Continuation, shared: Win32Shared) {
         self.input = input
@@ -476,6 +499,11 @@ final class Win32WindowCore: Sendable {
     static let cursorUpdateMessage = UINT(0x8001)
     /// Posted when the caret rectangle changes; the UI thread then places the input method's windows.
     static let textInputUpdateMessage = UINT(0x8002)
+
+    /// Stores the handler that draws each size during a live drag. See `PlatformHost.setLiveSizeHandler`.
+    func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void) {
+        liveSizeHandler.withLock { $0 = handler }
+    }
 
     /// Stores the caret rectangle (logical points) and asks the UI thread to place the input method's windows beside it.
     func setTextInputRect(_ rect: Rect) {
@@ -680,6 +708,15 @@ final class Win32WindowCore: Sendable {
         case UINT(WM_SIZE):
             let size = SurfaceSize(
                 width: Int(lParam & 0xFFFF), height: Int((lParam >> 16) & 0xFFFF), scale: scale)
+            // During a drag, draw the new size now (on the main thread) so the window is never stretched. Serving this
+            // thread's queue while the main thread draws keeps the two from waiting on each other.
+            if liveResize.withLock({ $0.isLive }), size.width > 0, size.height > 0,
+               let handler = liveSizeHandler.withLock({ $0 }) {
+                let width = size.width
+                let height = size.height
+                let drawScale = size.scale
+                Win32UIThread.runOnMainWhileServingWork { handler(width, height, drawScale) }
+            }
             switch liveResize.withLock({ $0.submit(size) }) {
             case .deliverNow:
                 input.yield(.resized(width: size.width, height: size.height, scale: size.scale))
@@ -1025,4 +1062,18 @@ extension Win32Host {
         primary.setTextInputRect(rect)
     }
 }
+extension Win32Window {
+    /// Sets the handler that draws each size during a live drag (see `PlatformHost.setLiveSizeHandler`).
+    public func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void) {
+        core.setLiveSizeHandler(handler)
+    }
+}
+
+extension Win32Host {
+    /// Sets the handler for the first window (see `PlatformHost.setLiveSizeHandler`).
+    public func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void) {
+        primary.setLiveSizeHandler(handler)
+    }
+}
+
 #endif

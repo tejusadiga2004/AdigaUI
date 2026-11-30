@@ -187,6 +187,14 @@ public final class AppRuntime {
             }
         }
 
+        // During a window drag the host passes each new size here, on its UI thread. The frame is drawn at once, so the
+        // surface never shows the old frame stretched to the new window size.
+        host.setLiveSizeHandler { [weak self] width, height, scale in
+            guard let self else { return }
+            self.resize(width: width, height: height, scale: scale)
+            _ = self.pumpFrame()
+        }
+
         binding.scheduleFrame()
     }
 
