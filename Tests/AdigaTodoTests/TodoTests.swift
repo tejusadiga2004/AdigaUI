@@ -95,7 +95,7 @@ private final class TodoSurface: RenderSurface, Sendable {
         _ = runtime.pumpFrame()
         let id = try #require(model.items.first?.id)
 
-        app.navigation.push { _ in TodoDetailPage(model: model, id: id) }
+        app.navigation.push { _ in TodoDetailPage(model: model, id: id, buttonFocus: TodoFocusNodes()) }
         _ = runtime.pumpFrame()
         #expect(app.navigation.routes.count == 2)
 

@@ -42,12 +42,16 @@ public struct TextField: ComponentWidget {
                 event, to: controller, shiftHeld: node.isModifierHeld(Shortcut.shift),
                 commandOrControlHeld: commandOrControl, clipboard: clipboard)
         }
+        node.onComposition = { text in
+            controller.composition = (text?.isEmpty == false) ? text : nil
+        }
         return Focus(
             node: node,
             child: ListenableBuilder(listenable: controller) { _ in
                 ListenableBuilder(listenable: node) { _ in
                     TextEditableLeaf(
-                        controller: controller, value: controller.value, focused: node.hasFocus, style: resolved)
+                        controller: controller, value: controller.value, focused: node.hasFocus, style: resolved,
+                        composition: controller.composition)
                 }
             })
     }
@@ -60,10 +64,12 @@ struct TextEditableLeaf: LeafRenderObjectWidget {
     var value: TextEditingValue
     var focused: Bool
     var style: TextStyle
+    var composition: String?
 
     func createRenderObject(context: any BuildContext) -> RenderObject {
         let box = RenderEditable(value: value, style: style, focused: focused)
         box.controller = controller
+        box.composition = composition
         return box
     }
 
@@ -73,5 +79,6 @@ struct TextEditableLeaf: LeafRenderObjectWidget {
         box.value = value
         box.style = style
         box.focused = focused
+        box.composition = composition
     }
 }

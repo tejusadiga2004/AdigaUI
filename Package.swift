@@ -166,6 +166,7 @@ let package = Package(
                 .linkedLibrary("gdi32", .when(platforms: [.windows])),
                 .linkedLibrary("dwmapi", .when(platforms: [.windows])),
                 .linkedLibrary("advapi32", .when(platforms: [.windows])),
+                .linkedLibrary("imm32", .when(platforms: [.windows])),
             ]
         ),
         // M1 exit app: a counter driven by pointer taps (Examples/Counter). macOS only in practice; compiles elsewhere.
@@ -209,7 +210,7 @@ let package = Package(
         .executableTarget(
             name: "TodoDemoApp",
             dependencies: [
-                "AdigaTodo", "AdigaFoundation", "AdigaFramework", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaSkia",
+                "AdigaTodo", "Adiga",
             ],
             path: "Examples/TodoDemo"
         ),
@@ -257,7 +258,7 @@ let package = Package(
         .testTarget(
             name: "AdigaFrameworkTests",
             dependencies: [
-                "AdigaFramework", "AdigaTesting", "AdigaPlatform", "AdigaRenderer", "AdigaSoftware", "AdigaSkia",
+                "Adiga", "AdigaFramework", "AdigaTesting", "AdigaPlatform", "AdigaRenderer", "AdigaSoftware", "AdigaSkia",
                 .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ],
             exclude: ["Goldens"]

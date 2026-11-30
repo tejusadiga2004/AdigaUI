@@ -11,8 +11,8 @@ public protocol LocalPointerDownHandler: AnyObject {
 /// Lays out, paints and edits one line of text (Flutter's RenderEditable, single line). It draws the selection, the
 /// text, and a caret while focused. A pointer down moves the caret to the click.
 ///
-/// The text does not wrap. When it is wider than the box, the box scrolls so the caret stays visible. Not yet: a
-/// blinking caret, vertical text, and composition for input methods.
+/// The text does not wrap. When it is wider than the box, the box scrolls so the caret stays visible. A composition from
+/// an input method is drawn underlined at the caret. Not yet: a blinking caret and vertical text.
 public final class RenderEditable: RenderBox, LocalPointerDownHandler {
     /// Width used to measure the text on one line.
     static let unboundedWidth = 1_000_000.0
@@ -51,6 +51,15 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
     /// The controller that a pointer down writes the caret position to.
     public var controller: TextEditingController?
 
+    /// The text an input method is composing, drawn at the caret and underlined. Nil when nothing is composing.
+    public var composition: String? {
+        didSet {
+            if oldValue != composition {
+                markNeedsLayout()
+            }
+        }
+    }
+
     /// The natural width of the text on one line, from the last layout.
     private(set) var textWidth: Double = 0
     /// How far the text is scrolled left so the caret stays visible, from the last layout.
@@ -69,7 +78,7 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
     }
 
     public override func performLayout(constraints: BoxConstraints) -> Size {
-        let natural = engine.layout(value.text, style: style, maxWidth: Self.unboundedWidth)
+        let natural = engine.layout(shownText, style: style, maxWidth: Self.unboundedWidth)
         textWidth = natural.width
         let proposed = Size(
             width: constraints.maxWidth.isFinite ? constraints.maxWidth : natural.width + Self.caretWidth,
@@ -77,7 +86,7 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
         let size = constraints.constrain(proposed)
 
         let visible = size.width - Self.caretWidth
-        let caret = caretX(atCharacter: value.extent)
+        let caret = shownCaretX()
         var x = scrollX
         if caret - x > visible {
             x = caret - visible
@@ -119,20 +128,75 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
         canvas.translate(offset)
         canvas.clipRect(Rect.fromOriginSize(.zero, size))
         canvas.translate(Offset(dx: -scrollX, dy: 0))
-        if !value.isCollapsed {
+        if !isComposing && !value.isCollapsed {
             let selection = value.selection
             let left = caretX(atCharacter: selection.lowerBound)
             let right = caretX(atCharacter: selection.upperBound)
             canvas.drawRect(Rect.fromLTWH(left, 0, right - left, size.height), Paint(color: Self.selectionColor))
         }
-        if !value.text.isEmpty {
-            canvas.drawText(TextRun(text: value.text, style: style, width: textWidth + 1, height: size.height))
+        if !shownText.isEmpty {
+            canvas.drawText(TextRun(text: shownText, style: style, width: textWidth + 1, height: size.height))
         }
-        if focused && value.isCollapsed {
-            let x = caretX(atCharacter: value.extent)
+        if isComposing {
+            // The composition is underlined, so it reads as text that is not committed yet.
+            let start = compositionStartUTF16
+            let left = engine.caretX(shownText, style: style, utf16Offset: start)
+            let right = engine.caretX(shownText, style: style, utf16Offset: start + compositionUTF16Count)
+            canvas.drawRect(Rect.fromLTWH(left, size.height - 2, right - left, 1), Paint(color: style.color))
+        }
+        if focused && (isComposing || value.isCollapsed) {
+            let x = shownCaretX()
             canvas.drawRect(Rect.fromLTWH(x, 0, Self.caretWidth, size.height), Paint(color: style.color))
         }
+        if focused {
+            owner?.textInputRect = caretRectInWindow()
+        }
         canvas.restore()
+    }
+
+    /// The caret's rectangle in window coordinates: this box's position is the sum of its parents' offsets.
+    private func caretRectInWindow() -> Rect {
+        var x = 0.0
+        var y = 0.0
+        var node: RenderObject? = self
+        while let current = node {
+            if let parentData = current.parentData as? BoxParentData {
+                x += parentData.offset.dx
+                y += parentData.offset.dy
+            }
+            node = current.parent
+        }
+        let caret = shownCaretX() - scrollX
+        return Rect.fromLTWH(x + caret, y, Self.caretWidth, size.height)
+    }
+
+    /// Whether an input method is composing text here.
+    private var isComposing: Bool {
+        !(composition ?? "").isEmpty
+    }
+
+    private var compositionUTF16Count: Int {
+        (composition ?? "").utf16.count
+    }
+
+    /// The UTF-16 offset in the value's text where the caret is, and where a composition is inserted.
+    private var compositionStartUTF16: Int {
+        value.utf16Offset(ofCharacter: value.extent)
+    }
+
+    /// The text drawn: the value's text, with any composition inserted at the caret.
+    private var shownText: String {
+        guard isComposing, let composition else { return value.text }
+        let utf16 = Array(value.text.utf16)
+        let caret = compositionStartUTF16
+        return String(decoding: utf16[..<caret], as: UTF16.self) + composition
+            + String(decoding: utf16[caret...], as: UTF16.self)
+    }
+
+    /// The caret's x in the shown text, unscrolled. While composing, the caret is after the composition.
+    private func shownCaretX() -> Double {
+        guard isComposing else { return caretX(atCharacter: value.extent) }
+        return engine.caretX(shownText, style: style, utf16Offset: compositionStartUTF16 + compositionUTF16Count)
     }
 
     /// The x of the caret before character `offset`, in the box's unscrolled coordinates.
