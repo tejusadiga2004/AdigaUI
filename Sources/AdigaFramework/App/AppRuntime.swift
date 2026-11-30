@@ -62,6 +62,10 @@ public final class AppRuntime {
     private var pressActions: [Int: @MainActor () -> Void] = [:]
     /// The cursor last sent to the host.
     private var lastCursor: CursorShape = .arrow
+    /// The host, for the caret rectangle an input method needs.
+    private let platformHost: any PlatformHost
+    /// The caret rectangle last sent to the host.
+    private var lastTextInputRect: Rect?
     /// Number of frames presented to the surface.
     public private(set) var presentCount = 0
 
@@ -135,6 +139,7 @@ public final class AppRuntime {
         self.backend = backend
         self.background = background
         self.cursorHost = host as? CursorSetting
+        self.platformHost = host
         self.accessibilityHost = host as? AccessibilitySink
         self.vsync = vsync
         self.runLoop = runLoop
@@ -422,6 +427,14 @@ public final class AppRuntime {
         surface.present(framebuffer)
         lastFramebuffer = framebuffer
         presentCount += 1
+        updateTextInputRect()
+    }
+
+    /// Sends the focused field's caret rectangle to the host when it moved, so the input method's window follows it.
+    private func updateTextInputRect() {
+        guard let rect = pipelineOwner.textInputRect, rect != lastTextInputRect else { return }
+        lastTextInputRect = rect
+        platformHost.setTextInputRect(rect)
     }
 
     private func handleInput(_ event: PlatformEvent) {
@@ -430,6 +443,8 @@ public final class AppRuntime {
             resize(width: width, height: height, scale: scale)
         case .pointer(let pointer):
             handlePointerEvent(pointer)
+        case .composition(let text):
+            _ = pipelineOwner.focusManager?.handleComposition(text)
         case .key(let key):
             handleKeyEvent(key)
         case .systemInfoChanged(let info):

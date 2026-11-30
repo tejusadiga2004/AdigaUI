@@ -30,5 +30,16 @@ import Testing
         var rules = TextInputRules()
         #expect(rules.text(forCharacterUnit: 0xDE00) == nil)
     }
+    @Test func committedInputMethodTextIsKept() {
+        // Japanese text from an input method is kept as it is.
+        #expect(TextInputRules.text(fromUTF16: Array("日本語".utf16)) == "日本語")
+    }
+
+    @Test func committedTextDropsControlCharacters() {
+        let withBreak: [UInt16] = [0x61, 0x0D, 0x0A, 0x62]  // a, CR, LF, b
+        #expect(TextInputRules.text(fromUTF16: withBreak) == "ab")
+        #expect(TextInputRules.text(fromUTF16: [0x0D, 0x0A]) == nil)
+        #expect(TextInputRules.text(fromUTF16: []) == nil)
+    }
 }
 #endif

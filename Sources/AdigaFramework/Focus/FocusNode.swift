@@ -34,6 +34,8 @@ public struct Shortcut {
 public final class FocusNode: ChangeNotifier {
     /// Called for each key press while this node has focus. Return `true` to use the key.
     public var onKey: (@MainActor (KeyEvent) -> Bool)?
+    /// Called with the text an input method is composing while this node has focus. Nil ends the composition.
+    public var onComposition: (@MainActor (String?) -> Void)?
     /// Keyboard shortcuts, tried in order when `onKey` does not use the key.
     public var shortcuts: [Shortcut] = []
 
@@ -102,6 +104,14 @@ public final class FocusManager {
         guard primaryFocus === node else { return }
         primaryFocus = nil
         node.notifyListeners()
+    }
+
+    /// Routes the composition text of an input method to the focused node. Returns `true` when a node took it.
+    @discardableResult
+    public func handleComposition(_ text: String?) -> Bool {
+        guard let node = primaryFocus, let onComposition = node.onComposition else { return false }
+        onComposition(text)
+        return true
     }
 
     /// Routes one key event. Returns `true` when a handler used it. Modifier keys update the held set and are never

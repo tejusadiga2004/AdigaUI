@@ -166,6 +166,7 @@ let package = Package(
                 .linkedLibrary("gdi32", .when(platforms: [.windows])),
                 .linkedLibrary("dwmapi", .when(platforms: [.windows])),
                 .linkedLibrary("advapi32", .when(platforms: [.windows])),
+                .linkedLibrary("imm32", .when(platforms: [.windows])),
             ]
         ),
         // M1 exit app: a counter driven by pointer taps (Examples/Counter). macOS only in practice; compiles elsewhere.

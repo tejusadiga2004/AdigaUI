@@ -397,6 +397,7 @@ final class Win32WindowCore: Sendable {
     private let cursorShape = Mutex<CursorShape>(.arrow)
     private let cursorRegions = Mutex<[CursorRegion]>([])
     private let textInput = Mutex<TextInputRules>(TextInputRules())
+    private let textInputRect = Mutex<Rect?>(nil)
 
     /// Sets the default cursor shape and applies it on the UI thread.
     func setCursorShape(_ shape: CursorShape) {
@@ -470,6 +471,40 @@ final class Win32WindowCore: Sendable {
 
     /// Private message the UI thread handles to reapply the cursor. Above WM_APP, so it does not clash with the system.
     static let cursorUpdateMessage = UINT(0x8001)
+    /// Posted when the caret rectangle changes; the UI thread then places the input method's windows.
+    static let textInputUpdateMessage = UINT(0x8002)
+
+    /// Stores the caret rectangle (logical points) and asks the UI thread to place the input method's windows beside it.
+    func setTextInputRect(_ rect: Rect) {
+        textInputRect.withLock { $0 = rect }
+        guard let window = windowHandle else { return }
+        PostMessageW(window, Win32WindowCore.textInputUpdateMessage, 0, 0)
+    }
+
+    /// Puts the candidate list below the caret, outside the text, and the composition at the caret. Device pixels are
+    /// the logical points times the scale. Runs on the UI thread.
+    private func applyTextInputRect(_ window: HWND) {
+        guard let rect = textInputRect.withLock({ $0 }), let context = ImmGetContext(window) else { return }
+        defer { ImmReleaseContext(window, context) }
+        let factor = scale
+        let left = LONG((rect.left * factor).rounded())
+        let top = LONG((rect.top * factor).rounded())
+        let right = LONG((rect.right * factor).rounded())
+        let bottom = LONG((rect.bottom * factor).rounded())
+        var candidate = CANDIDATEFORM(
+            dwIndex: 0, dwStyle: Self.candidateExcludeStyle, ptCurrentPos: POINT(x: left, y: bottom),
+            rcArea: RECT(left: left, top: top, right: right, bottom: bottom))
+        ImmSetCandidateWindow(context, &candidate)
+        var composition = COMPOSITIONFORM(
+            dwStyle: Self.compositionPointStyle, ptCurrentPos: POINT(x: left, y: top),
+            rcArea: RECT(left: left, top: top, right: right, bottom: bottom))
+        ImmSetCompositionWindow(context, &composition)
+    }
+
+    /// CFS_EXCLUDE: the candidate window is placed outside the rectangle it is given.
+    private static let candidateExcludeStyle: DWORD = 0x0080
+    /// CFS_POINT: the composition window is placed at the point it is given.
+    private static let compositionPointStyle: DWORD = 0x0002
 
     /// The system cursor for each shape.
     static func systemCursor(for shape: CursorShape) -> HCURSOR? {
@@ -654,12 +689,34 @@ final class Win32WindowCore: Sendable {
             guard (Int(lParam) & 0xFFFF) == Int(HTCLIENT) else { return nil }
             SetCursor(cursorForPointer(window))
             return 1
+        case Win32WindowCore.textInputUpdateMessage:
+            applyTextInputRect(window)
+            return 0
         case Win32WindowCore.cursorUpdateMessage:
             SetCursor(cursorForPointer(window))
             return 0
         case UINT(WM_CHAR):
             emitCharacter(wParam)
             return 0
+        case UINT(WM_IME_COMPOSITION):
+            // An input method committed text, or is composing it. The committed text ends the composition and is sent
+            // as a key down. The composing text is shown inline. Skipping the default handling stops Windows drawing
+            // its own composition window and sending the committed text again as WM_CHAR.
+            if lParam & LPARAM(Self.imeResultStringFlag) != 0 {
+                input.yield(.composition(nil))
+                if let text = imeString(window, flag: Self.imeResultStringFlag) {
+                    emitText(text)
+                }
+                return 0
+            }
+            if lParam & LPARAM(Self.imeCompositionStringFlag) != 0 {
+                input.yield(.composition(imeString(window, flag: Self.imeCompositionStringFlag)))
+                return 0
+            }
+            return nil
+        case UINT(WM_IME_ENDCOMPOSITION):
+            input.yield(.composition(nil))
+            return nil
         case UINT(WM_KEYDOWN), UINT(WM_KEYUP):
             emitKey(wParam, isDown: message == UINT(WM_KEYDOWN))
             return 0
@@ -689,8 +746,33 @@ final class Win32WindowCore: Sendable {
     private func emitCharacter(_ wParam: WPARAM) {
         let unit = UInt16(truncatingIfNeeded: wParam)
         guard let text = textInput.withLock({ $0.text(forCharacterUnit: unit) }) else { return }
+        emitText(text)
+    }
+
+    /// Sends typed or committed text as a key down with an empty key name (see `emitCharacter`).
+    private func emitText(_ text: String) {
         input.yield(.key(KeyEvent(key: "", isDown: true, characters: text)))
     }
+
+    /// One string of an input method in `window`'s input context: the committed text (`imeResultStringFlag`) or the text
+    /// being composed (`imeCompositionStringFlag`). Control characters are removed. Nil when there is none.
+    private func imeString(_ window: HWND, flag: UInt32) -> String? {
+        guard let context = ImmGetContext(window) else { return nil }
+        defer { ImmReleaseContext(window, context) }
+        let byteCount = ImmGetCompositionStringW(context, DWORD(flag), nil, 0)
+        guard byteCount > 0 else { return nil }
+        var units = [UInt16](repeating: 0, count: Int(byteCount) / 2)
+        let copied = units.withUnsafeMutableBytes { buffer in
+            ImmGetCompositionStringW(context, DWORD(flag), buffer.baseAddress, DWORD(byteCount))
+        }
+        guard copied > 0 else { return nil }
+        return TextInputRules.text(fromUTF16: units)
+    }
+
+    /// GCS_RESULTSTR: the flag for committed text in WM_IME_COMPOSITION and ImmGetCompositionStringW.
+    private static let imeResultStringFlag: UInt32 = 0x0800
+    /// GCS_COMPSTR: the flag for the text being composed.
+    private static let imeCompositionStringFlag: UInt32 = 0x0008
 
     /// Client coordinates of the pointer in logical points (device pixels divided by the scale).
     private func emitPointer(_ phase: PointerPhase, lParam: LPARAM, button: PointerButton = .primary) {
@@ -897,6 +979,19 @@ public final class Win32Host: PlatformHost, CursorSetting, AccessibilitySink {
         let length = GetUserDefaultLocaleName(&buffer, Int32(buffer.count))
         guard length > 1 else { return "" }
         return String(decodingCString: buffer, as: UTF16.self)
+    }
+}
+extension Win32Window {
+    /// Tells the window where the caret is, for the input method's candidate window (see `PlatformHost`).
+    public func setTextInputRect(_ rect: Rect) {
+        core.setTextInputRect(rect)
+    }
+}
+
+extension Win32Host {
+    /// Tells the first window where the caret is, for the input method's candidate window (see `PlatformHost`).
+    public func setTextInputRect(_ rect: Rect) {
+        primary.setTextInputRect(rect)
     }
 }
 #endif

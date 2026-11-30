@@ -298,7 +298,7 @@ FOUNDATION_MODULES = ["FoundationEssentials", "DequeModule", "OrderedCollections
 SKIA_HEADERS = REPOSITORY / "Sources" / "CSkia" / "include"
 UIA_HEADERS = REPOSITORY / "Sources" / "CWin32UIA" / "include"
 WINDOWS_SYSTEM_LIBRARIES = ["d3d12", "dxgi", "uiautomationcore", "ole32", "oleaut32", "user32", "gdi32", "dwmapi",
-                            "advapi32"]
+                            "advapi32", "imm32"]
 MACOS_FRAMEWORKS = ["Metal", "CoreFoundation", "CoreGraphics", "CoreText", "ApplicationServices"]
 
 

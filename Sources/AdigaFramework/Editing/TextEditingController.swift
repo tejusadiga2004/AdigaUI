@@ -13,6 +13,16 @@ public final class TextEditingController: ChangeNotifier {
         }
     }
 
+    /// The text an input method is composing. It is drawn at the caret until it is committed, and is not part of `value`.
+    /// Nil when nothing is composing.
+    public var composition: String? {
+        didSet {
+            if composition != oldValue {
+                notifyListeners()
+            }
+        }
+    }
+
     /// Creates a controller for `text`, with the caret at the end.
     public init(text: String = "") {
         value = TextEditingValue(text: text)

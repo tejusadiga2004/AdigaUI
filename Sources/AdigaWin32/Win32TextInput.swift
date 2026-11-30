@@ -34,6 +34,15 @@ struct TextInputRules: Sendable {
         scalar.value >= 0x20 && scalar.value != 0x7F
     }
 
+    /// Text from a committed input-method string (UTF-16 units). Control characters are dropped. Nil when nothing is left.
+    static func text(fromUTF16 units: [UInt16]) -> String? {
+        var result = ""
+        for scalar in String(decoding: units, as: UTF16.self).unicodeScalars where isTypeable(scalar) {
+            result.unicodeScalars.append(scalar)
+        }
+        return result.isEmpty ? nil : result
+    }
+
     private static func isHighSurrogate(_ unit: UInt16) -> Bool {
         (0xD800...0xDBFF).contains(unit)
     }

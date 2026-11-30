@@ -25,6 +25,9 @@ public final class PipelineOwner {
 
     /// Which node has keyboard focus for this app. `Focus` widgets attach their nodes to it.
     public var focusManager: FocusManager?
+    /// The caret rectangle of the focused text field, in window coordinates, from its last paint. Nil when no field has
+    /// focus. The runtime passes it to the host for the input method's candidate window.
+    public var textInputRect: Rect?
 
     /// The semantics tree of the last frame, or nil with no root. Screen readers read it.
     public private(set) var semanticsRoot: SemanticsNode?

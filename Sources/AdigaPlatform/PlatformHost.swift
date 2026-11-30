@@ -76,6 +76,8 @@ public struct KeyEvent: Hashable, Sendable {
 public enum PlatformEvent: Hashable, Sendable {
     case pointer(PointerEvent)
     case key(KeyEvent)
+    /// The text an input method is composing, shown inline until it is committed. Nil when composition ends.
+    case composition(String?)
     case resized(width: Int, height: Int, scale: Double)
     /// The appearance (light or dark), the backing scale or the locale changed. Carries the new values.
     case systemInfoChanged(SystemInfo)
@@ -115,4 +117,11 @@ public protocol PlatformHost: AnyObject {
     var inputEvents: AsyncStream<PlatformEvent> { get }
     var runLoop: RunLoop { get }
     var systemInfo: SystemInfo { get }
+    /// Tells the host where the text caret is, in logical points within the window, so an input method can place its
+    /// candidate window beside it. Hosts that do not use it keep the default, which does nothing.
+    func setTextInputRect(_ rect: Rect)
+}
+
+extension PlatformHost {
+    public func setTextInputRect(_ rect: Rect) {}
 }
