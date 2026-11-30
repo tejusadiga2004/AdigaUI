@@ -257,7 +257,7 @@ let package = Package(
         .testTarget(
             name: "AdigaFrameworkTests",
             dependencies: [
-                "AdigaFramework", "AdigaTesting", "AdigaPlatform", "AdigaRenderer", "AdigaSoftware", "AdigaSkia",
+                "Adiga", "AdigaFramework", "AdigaTesting", "AdigaPlatform", "AdigaRenderer", "AdigaSoftware", "AdigaSkia",
                 .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ],
             exclude: ["Goldens"]
