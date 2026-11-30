@@ -101,6 +101,9 @@ plus the uncommitted changes listed in HANDOFF.md. Re-check before relying on th
 | M1 counter app | `Examples/Counter/main.swift` |
 | Platform protocols | `Sources/AdigaPlatform/`, `Sources/AdigaRenderer/Surface.swift` |
 | Golden helpers | `Sources/AdigaTesting/` |
+| Release packaging, installers | `scripts/repo.py` (`stage_prebuilt_framework`), `installer/install.ps1`, `installer/install.sh` |
+| Generated app manifest | `Tools/AdigaDevTools/ProjectTemplate.swift` |
+| CLI source selection | `Tools/AdigaCLI/main.swift`, `ProjectTemplate.installedFramework` |
 
 ## 6. Working agreements with the developer
 
@@ -111,3 +114,32 @@ plus the uncommitted changes listed in HANDOFF.md. Re-check before relying on th
 - Redact secrets and personal data. Do not paste them into requests to outside services.
 - Organisation rule: legal text carries "Draft only. Review required by Legal, Compliance, or relevant Omnissa control
   owner."
+
+## 7. Two products: the developer repo and the customer bundle
+
+- **Developer repo (this repository).** Source code for the framework, the `adiga` CLI and the installer scripts.
+  `scripts/repo.py` builds everything: `build` (programs into `build/`), `test`, `release` (the zip and checksum in
+  `dist/`), `clean`, `install-swift`. CI runs it through `ci.yml` (manual trigger only, `macos-15` and `windows-2022`).
+- **Customer bundle (the zip from `repo.py release`).** No source code. Contents: `bin/adiga` (the CLI, built from the
+  source tree), `runtime/` (Skia DLLs and `icudtl.dat` on Windows), `framework/` (`adiga.json`, `lib/` with static
+  libraries and Skia import libraries, `modules/` with Swift module interfaces and C module maps), `docs/`, licence files,
+  `VERSION.txt`, and `install.ps1` or `install.sh`.
+- **Customer flow.** The customer unzips the bundle and runs the installer. It copies the bundle to `~/.adiga` (Windows
+  and macOS), sets `ADIGA_HOME` and `PATH`, and checks for Swift. The customer then runs `adiga create MyApp`. The CLI
+  finds the installed framework next to its own executable (`../framework/adiga.json`), never from the current folder.
+  The generated `Package.swift` reads `ADIGA_HOME` and links the bundle's libraries directly, with no package dependency.
+- **Customers need the Swift 6.4.2 toolchain.** The installer only checks for it. `adiga run` and `adiga watch` call
+  `swift build`.
+- **Interface, not implementation.** The bundle exposes the module interfaces and `adiga_skia.h`, so the public API is
+  visible. The implementation is compiled code.
+- **Platform state of the bundle.** Windows is built and tested (the framework builds and links, and a generated app builds
+  and starts). The macOS bundle path (`lib{name}.a`, `libtool`, CSkiaBinary architecture folders) is written but not yet
+  run.
+- **Packaging rules** (`scripts/repo.py`). Module archives come from `<Module>.lib` when SwiftPM wrote one, otherwise from
+  the object files in `<Module>.objlib`. `icudtl.dat` is part of the runtime files. `_FoundationCShims` is not shipped
+  because the Windows SDK provides that module. Do not add it, or every build fails with "redefinition of module".
+- **Windows Skia.** SkParagraph needs the export patch in `ThirdParty/skia/patches/skparagraph-windows-export.patch`
+  (applied to the local Skia checkout, not this repo). Without it `skparagraph.dll` has no import library. The shim defines
+  `NOMINMAX` before any Windows header, because `min` and `max` are Windows macros.
+- **Installed copies go stale.** A release does not update `~/.adiga` or `C:\.adiga`. Reinstall from a new bundle, and
+  regenerate projects if their manifests changed.
