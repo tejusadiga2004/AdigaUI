@@ -1,6 +1,6 @@
 # Adiga widget reference
 
-Every public widget in `AdigaFramework`, grouped by purpose. Each entry lists the constructor parameters as they appear in the source, and a short example. Parameters with a default can be left out. `key` is optional on every widget and is only needed to keep a widget's state when its position in the tree changes.
+Every public widget in `AdigaFramework`, `AdigaMaterial` and `AdigaCupertino`, grouped by purpose. Each entry lists the constructor parameters as they appear in the source, and a short example. Parameters with a default can be left out. `key` is optional on every widget and is only needed to keep a widget's state when its position in the tree changes.
 
 Widgets fall into three kinds:
 
@@ -642,6 +642,243 @@ Semantics(
 ```swift
 Semantics(label: "Add todo", role: .button, onTap: add, child: addButton)
 ```
+
+---
+
+## Material widgets (`AdigaMaterial`)
+
+A separate package, `Packages/AdigaMaterial`, with the module `AdigaMaterial`. Add it with `import AdigaMaterial`. The widgets follow Material 3 colours and type from `MaterialTheme`, or the light baseline when no theme is above them. Put a `MaterialTheme` above the app to change them.
+
+Limits (see [writing-an-app.md](writing-an-app.md) section 13): the dropdown and tooltip push content down instead of floating over it, and the slider supports drag but not tap. Switches, checkboxes, radios and sliders use the button accessibility role.
+
+### `MaterialTheme`
+
+Provides the colour scheme and type scale to a subtree. Read them with `context.materialColors` and `context.materialTypography`.
+
+```swift
+MaterialTheme(key: Key? = nil, colorScheme: ColorScheme = .light, typography: Typography = .standard, child: (any Widget)? = nil)
+```
+
+- `colorScheme`: the colour roles, such as `primary`, `surface` and `error`. `ColorScheme.light`, `.dark` and `ColorScheme.baseline(isDark:)` are provided.
+- `typography`: the type scale, from `displayLarge` to `labelSmall`. `Typography.standard` is the default.
+
+### `MaterialButton`
+
+A text button in one of three styles.
+
+```swift
+MaterialButton(_ label: String, style: MaterialButtonStyle = .filled, key: Key? = nil, onPressed: (@MainActor () -> Void)? = nil)
+```
+
+- `style`: `.filled` for the main action, `.outlined` for a secondary one, `.text` for a low-emphasis one.
+- `onPressed`: nil disables the button.
+
+```swift
+MaterialButton("Save", style: .filled) { save() }
+```
+
+### `MaterialSwitch`
+
+```swift
+MaterialSwitch(value: Bool, label: String? = nil, key: Key? = nil, onChanged: (@MainActor (Bool) -> Void)? = nil)
+```
+
+### `MaterialCheckbox`
+
+```swift
+MaterialCheckbox(checked: Bool, label: String? = nil, key: Key? = nil, onChanged: (@MainActor (Bool) -> Void)? = nil)
+```
+
+### `MaterialRadio`
+
+One choice in a group. Keep one `selected` per group, and set it in `onSelected`.
+
+```swift
+MaterialRadio(selected: Bool, label: String? = nil, key: Key? = nil, onSelected: (@MainActor () -> Void)? = nil)
+```
+
+### `MaterialSlider`
+
+A horizontal slider from 0 to 1. Supports drag only.
+
+```swift
+MaterialSlider(key: Key? = nil, value: Double, width: Double = 240, label: String = "Slider", onChanged: (@MainActor (Double) -> Void)? = nil)
+```
+
+- `value`: clamped to 0...1.
+- `label`: read by screen readers, such as "Volume".
+
+### `MaterialTabs`
+
+A tab bar with a body for each tab. Only the selected body is shown.
+
+```swift
+MaterialTabs(key: Key? = nil, labels: [String], selected: Int, bodies: [any Widget], onSelected: (@MainActor (Int) -> Void)? = nil)
+```
+
+- `bodies`: same count and order as `labels`.
+
+### `MaterialTooltip`
+
+Shows `message` above `child` while the pointer is over it.
+
+```swift
+MaterialTooltip(key: Key? = nil, message: String, child: any Widget)
+```
+
+### `MaterialDropdown`
+
+A closed field that opens a list of options. The list pushes content down.
+
+```swift
+MaterialDropdown(key: Key? = nil, options: [String], selected: Int?, placeholder: String = "Choose", onChanged: (@MainActor (Int) -> Void)? = nil)
+```
+
+- `selected`: the index of the chosen option, or nil.
+- `onChanged`: receives the index of the picked option.
+
+### `MaterialDialog` and `showMaterialDialog`
+
+A modal dialog with a title, a message and buttons. Put it in the tree yourself, or call `showMaterialDialog`, which inserts it through the overlay and returns its `OverlayEntry`.
+
+```swift
+MaterialDialog(
+    key: Key? = nil,
+    title: String,
+    message: String,
+    actions: [MaterialDialogAction] = [],
+    barrierDismissible: Bool = true,
+    onDismiss: (@MainActor () -> Void)? = nil)
+
+showMaterialDialog(title: String, message: String, actions: [MaterialDialogAction] = [], barrierDismissible: Bool = true) -> OverlayEntry
+```
+
+- `MaterialDialogAction(_ label: String, onPressed: (@MainActor () -> Void)? = nil)`: the last action is the usual confirm button.
+
+### `MaterialContextMenu` and `MaterialContextArea`
+
+A menu of items at a position. `MaterialContextArea` opens it on a right click over `child`.
+
+```swift
+MaterialContextMenu(key: Key? = nil, position: Offset, items: [MaterialMenuItem], onDismiss: (@MainActor () -> Void)? = nil)
+MaterialContextArea(key: Key? = nil, controller: OverlayController, items: [MaterialMenuItem], child: any Widget)
+```
+
+- `MaterialMenuItem(_ label: String, onPressed: (@MainActor () -> Void)? = nil)`.
+- `showMaterialContextMenu(at: Offset, items: [MaterialMenuItem]) -> OverlayEntry` opens the menu through the overlay.
+
+### `MaterialAppBar`
+
+The bar at the top of a scaffold.
+
+```swift
+MaterialAppBar(_ title: String, key: Key? = nil, leading: (any Widget)? = nil, actions: [any Widget] = [])
+```
+
+- `leading`: for example a back button, or nil.
+- `actions`: widgets at the trailing edge.
+
+### `MaterialScaffold`
+
+The page layout: an optional app bar above a body.
+
+```swift
+MaterialScaffold(key: Key? = nil, appBar: (any Widget)? = nil, body: any Widget)
+```
+
+```swift
+MaterialScaffold(
+    appBar: MaterialAppBar("Todos"),
+    body: Text("Hello"))
+```
+
+### `MaterialCard`
+
+A raised surface around `child`, with 16 points of padding.
+
+```swift
+MaterialCard(key: Key? = nil, child: any Widget)
+```
+
+### `MaterialDivider`
+
+A one-point line in the outline colour.
+
+```swift
+MaterialDivider(key: Key? = nil)
+```
+
+### `MaterialListTile`
+
+A row with a title, an optional subtitle and an optional tap action.
+
+```swift
+MaterialListTile(_ title: String, subtitle: String? = nil, key: Key? = nil, onTap: (@MainActor () -> Void)? = nil)
+```
+
+---
+
+## Cupertino widgets (`AdigaCupertino`)
+
+A separate package, `Packages/AdigaCupertino`, with the module `AdigaCupertino`. Add it with `import AdigaCupertino`. The widgets use the Apple system colours from `CupertinoTheme`, in the light appearance only. Dark appearance is not provided yet.
+
+### `CupertinoTheme`
+
+Provides the accent, background, label colours and body text style to a subtree. Read it with `context.cupertinoTheme`.
+
+```swift
+CupertinoTheme(
+    key: Key? = nil,
+    primary: Color = CupertinoColors.systemBlue,
+    background: Color = CupertinoColors.systemGroupedBackground,
+    label: Color = CupertinoColors.labelColor,
+    body: TextStyle = TextStyle(fontSize: 17, color: CupertinoColors.labelColor),
+    child: (any Widget)? = nil)
+```
+
+`CupertinoColors` holds the fixed colours: `systemBlue`, `systemGroupedBackground`, `labelColor`, `systemGreen`, `switchOffTrack`, `white`, `systemRed`, `alertBackground`, `separator`.
+
+### `CupertinoButton`
+
+A text button. While pressed it fades to 40 percent. With `onPressed` nil it is drawn at 30 percent and ignores the pointer.
+
+```swift
+CupertinoButton(_ label: String, style: CupertinoButtonStyle = .plain, key: Key? = nil, onPressed: (@MainActor () -> Void)? = nil)
+```
+
+- `style`: `.plain` (blue text) or `.filled` (white text on a blue rounded rectangle).
+
+### `CupertinoSwitch`
+
+```swift
+CupertinoSwitch(key: Key? = nil, value: Bool, onChanged: (@MainActor (Bool) -> Void)? = nil)
+```
+
+### `CupertinoNavigationBar`
+
+The bar at the top of a page, with the title centred.
+
+```swift
+CupertinoNavigationBar(_ title: String, key: Key? = nil, leading: (any Widget)? = nil, trailing: (any Widget)? = nil)
+```
+
+### `CupertinoDialog` and `showCupertinoDialog`
+
+An alert with a title, a message and buttons. `showCupertinoDialog` inserts it through the overlay and returns its `OverlayEntry`.
+
+```swift
+CupertinoDialog(
+    key: Key? = nil,
+    title: String,
+    message: String,
+    actions: [CupertinoDialogAction] = [],
+    barrierDismissible: Bool = true,
+    onDismiss: (@MainActor () -> Void)? = nil)
+
+showCupertinoDialog(title: String, message: String, actions: [CupertinoDialogAction] = [], barrierDismissible: Bool = true) -> OverlayEntry
+```
+
+- `CupertinoDialogAction(_ label: String, isDestructive: Bool = false, onPressed: (@MainActor () -> Void)? = nil)`: a destructive action is drawn in red.
 
 ---
 
