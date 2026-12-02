@@ -318,6 +318,10 @@ private struct Writer {
             color(c)
         case .grayscale:
             u8(1)
+        case .matrix(let m):
+            u8(2)
+            for v in m.prefix(20) { double(v) }
+            for _ in m.count..<20 { double(0) }
         }
     }
 
@@ -635,6 +639,10 @@ private struct Reader {
         switch try u8() {
         case 0: return .modulate(try color())
         case 1: return .grayscale
+        case 2:
+            var values: [Double] = []
+            for _ in 0..<20 { values.append(try double()) }
+            return .matrix(values)
         case let t: throw PictureCodecError.badTag(t)
         }
     }

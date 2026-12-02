@@ -85,6 +85,53 @@ public enum ColorFilter: Hashable, Sendable {
     case modulate(Color)
     /// Rec. 709 luminance in RGB, alpha unchanged.
     case grayscale
+    /// A 4x5 matrix in row-major order (Skia's `SkColorMatrix` layout): 20 values. Each output channel is
+    /// `row · (r, g, b, a) + offset`, with channels and offsets in 0...1. The result is clamped.
+    case matrix([Double])
+
+    /// The matrix for `amount` of saturation: 1 is unchanged, 0 is grayscale, above 1 over-saturates.
+    public static func saturation(_ amount: Double) -> ColorFilter {
+        let s = amount
+        let r = 0.2126 * (1 - s), g = 0.7152 * (1 - s), b = 0.0722 * (1 - s)
+        return .matrix([
+            r + s, g, b, 0, 0,
+            r, g + s, b, 0, 0,
+            r, g, b + s, 0, 0,
+            0, 0, 0, 1, 0,
+        ])
+    }
+
+    /// Adds `amount` to each colour channel: 0 is unchanged, 1 is white, -1 is black.
+    public static func brightness(_ amount: Double) -> ColorFilter {
+        .matrix([
+            1, 0, 0, 0, amount,
+            0, 1, 0, 0, amount,
+            0, 0, 1, 0, amount,
+            0, 0, 0, 1, 0,
+        ])
+    }
+
+    /// Scales each colour channel about mid-grey: 1 is unchanged, 0 is flat grey, above 1 adds contrast.
+    public static func contrast(_ amount: Double) -> ColorFilter {
+        let offset = 0.5 * (1 - amount)
+        return .matrix([
+            amount, 0, 0, 0, offset,
+            0, amount, 0, 0, offset,
+            0, 0, amount, 0, offset,
+            0, 0, 0, 1, 0,
+        ])
+    }
+
+    /// Turns the hue by `radians` about the grey axis.
+    public static func hueRotation(_ radians: Double) -> ColorFilter {
+        let c = cos(radians), s = sin(radians)
+        return .matrix([
+            0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928, 0, 0,
+            0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.140, 0.072 - c * 0.072 - s * 0.283, 0, 0,
+            0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072, 0, 0,
+            0, 0, 0, 1, 0,
+        ])
+    }
 
     public func apply(to c: Color) -> Color {
         switch self {
@@ -98,6 +145,16 @@ public enum ColorFilter: Hashable, Sendable {
             let luma = (0.2126 * Double(c.red) + 0.7152 * Double(c.green) + 0.0722 * Double(c.blue)).rounded()
             let v = UInt8(Swift.min(255, Swift.max(0, luma)))
             return Color(alpha: c.alpha, red: v, green: v, blue: v)
+        case .matrix(let m):
+            guard m.count == 20 else { return c }
+            let input = [Double(c.red) / 255, Double(c.green) / 255, Double(c.blue) / 255, Double(c.alpha) / 255]
+            func channel(_ row: Int) -> UInt8 {
+                let base = row * 5
+                let v = m[base] * input[0] + m[base + 1] * input[1] + m[base + 2] * input[2]
+                    + m[base + 3] * input[3] + m[base + 4]
+                return UInt8((Swift.min(1, Swift.max(0, v)) * 255).rounded())
+            }
+            return Color(alpha: channel(3), red: channel(0), green: channel(1), blue: channel(2))
         }
     }
 }

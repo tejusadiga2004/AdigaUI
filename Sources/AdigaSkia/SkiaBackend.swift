@@ -289,6 +289,8 @@ public struct SkiaBackend: RenderBackend {
                 0.2126, 0.7152, 0.0722, 0, 0,
                 0, 0, 0, 1, 0,
             ]
+        case .some(.matrix(let m)):
+            return m.count == 20 ? m.map { Float($0) } : nil
         }
     }
 

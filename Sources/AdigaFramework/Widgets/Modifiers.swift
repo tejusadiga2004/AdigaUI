@@ -328,6 +328,18 @@ extension Widget {
     }
 }
 
+/// One or both layout axes, for modifiers that act per axis.
+public struct AxisSet: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    /// The horizontal axis (width).
+    public static let horizontal = AxisSet(rawValue: 1)
+    /// The vertical axis (height).
+    public static let vertical = AxisSet(rawValue: 2)
+    /// Both axes.
+    public static let all: AxisSet = [.horizontal, .vertical]
+}
+
 /// Which sides of a box a modifier applies to, as SwiftUI's `Edge.Set`.
 public struct EdgeSet: OptionSet, Sendable {
     public let rawValue: Int
@@ -389,5 +401,117 @@ struct StyledText: ComponentWidget {
         var style = context.defaultTextStyle ?? TextStyle()
         change(&style)
         return DefaultTextStyle(style: style, child: child)
+    }
+}
+
+// MARK: SwiftUI modifiers that need no platform support
+
+extension Widget {
+    // MARK: Lifecycle
+
+    /// Runs `action` once, right after the widget is first built.
+    public func onAppear(_ action: @escaping @MainActor () -> Void) -> any Widget {
+        LifecycleObserver(onAppear: action, child: self)
+    }
+
+    /// Runs `action` when the widget leaves the tree.
+    public func onDisappear(_ action: @escaping @MainActor () -> Void) -> any Widget {
+        LifecycleObserver(onDisappear: action, child: self)
+    }
+
+    /// Runs `action(old, new)` after a build in which `value` changed. With `initial`, it also runs after the first
+    /// build, with the same value for both arguments.
+    public func onChange<Value: Equatable>(
+        of value: Value, initial: Bool = false, _ action: @escaping @MainActor (Value, Value) -> Void
+    ) -> any Widget {
+        ChangeObserver(value: value, initial: initial, action: action, child: self)
+    }
+
+    /// Starts `work` when the widget appears and cancels it when the widget leaves the tree.
+    public func task(
+        priority: TaskPriority? = nil, _ work: @escaping @MainActor @Sendable () async -> Void
+    ) -> any Widget {
+        TaskObserver(priority: priority, work: work, child: self)
+    }
+
+    // MARK: Layout
+
+    /// Gives the widget its ideal size on the chosen axes instead of the space offered.
+    public func fixedSize(horizontal: Bool = true, vertical: Bool = true) -> any Widget {
+        FixedSize(horizontal: horizontal, vertical: vertical, child: self)
+    }
+
+    /// Centres the widget at (`x`, `y`) in the space the parent gives. The widget's parent should offer bounded
+    /// space, as a `Stack` or a sized box does.
+    public func position(x: Double, y: Double) -> any Widget {
+        PositionedAt(x: x, y: y, child: self)
+    }
+
+    /// Sizes the widget as a share of the space its parent offers (SwiftUI's `containerRelativeFrame`). With `count`
+    /// columns and `spacing` between them, the widget spans `span` columns on each axis in `axes`.
+    public func containerRelativeFrame(
+        _ axes: AxisSet = .all, count: Int = 1, span: Int = 1, spacing: Double = 0,
+        alignment: Alignment = .center
+    ) -> any Widget {
+        let child = self
+        return LayoutBuilder { _, constraints in
+            func share(_ extent: Double) -> Double? {
+                guard extent.isFinite, count > 0 else { return nil }
+                let columns = Double(count)
+                let column = (extent - spacing * (columns - 1)) / columns
+                return column * Double(span) + spacing * Double(Swift.max(0, span - 1))
+            }
+            return SizedBox(
+                width: axes.contains(.horizontal) ? share(constraints.maxWidth) : nil,
+                height: axes.contains(.vertical) ? share(constraints.maxHeight) : nil,
+                child: Align(alignment: alignment, child: child))
+        }
+    }
+
+    // MARK: Colour filters and blur
+
+    /// Draws the widget through `filter`.
+    public func colorFilter(_ filter: ColorFilter) -> any Widget {
+        Filtered(colorFilter: filter, child: self)
+    }
+
+    /// Multiplies the widget's colours by `color`.
+    public func colorMultiply(_ color: Color) -> any Widget {
+        Filtered(colorFilter: .modulate(color), child: self)
+    }
+
+    /// Fades the widget's colours toward grey: 0 is unchanged and 1 is fully grey.
+    public func grayscale(_ amount: Double) -> any Widget {
+        Filtered(colorFilter: .saturation(1 - Swift.min(1, Swift.max(0, amount))), child: self)
+    }
+
+    /// Scales colour saturation: 1 is unchanged, 0 is grey, above 1 adds colour.
+    public func saturation(_ amount: Double) -> any Widget {
+        Filtered(colorFilter: .saturation(amount), child: self)
+    }
+
+    /// Lightens (positive) or darkens (negative) the widget's colours: 0 is unchanged, 1 is white.
+    public func brightness(_ amount: Double) -> any Widget {
+        Filtered(colorFilter: .brightness(amount), child: self)
+    }
+
+    /// Scales the widget's contrast: 1 is unchanged, 0 is flat grey.
+    public func contrast(_ amount: Double) -> any Widget {
+        Filtered(colorFilter: .contrast(amount), child: self)
+    }
+
+    /// Turns the widget's hues by `radians`.
+    public func hueRotation(_ radians: Double) -> any Widget {
+        Filtered(colorFilter: .hueRotation(radians), child: self)
+    }
+
+    /// Blurs the widget by `radius` points. The software backend does not blur.
+    public func blur(radius: Double) -> any Widget {
+        Filtered(imageFilter: radius > 0 ? .blur(sigmaX: radius, sigmaY: radius) : nil, child: self)
+    }
+
+    /// Sets the foreground colour of text and icons below. Only colours are supported.
+    public func foregroundStyle(_ color: Color) -> any Widget {
+        foregroundColor(color)
     }
 }

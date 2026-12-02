@@ -234,6 +234,19 @@ See [widgets.md](widgets.md) for each widget's parameters.
 
 ## 13. Modifiers
 
+Added after phase 8, with no platform code: `onAppear`, `onDisappear`, `onChange`, `task`, `fixedSize`, `position`, `containerRelativeFrame`, `colorMultiply`, `grayscale`, `saturation`, `brightness`, `contrast`, `hueRotation`, `blur` and `foregroundStyle`. Tests are in `SwiftUIModifierTests.swift`.
+
+Not done, and why:
+
+- `layoutPriority`, `alignmentGuide`, overflow handling: need new flex and alignment layout features.
+- `blendMode`, `mask`, `rotation3DEffect`: need new backend and picture-codec support.
+- `underline`, `strikethrough`, `kerning`, `tracking`, `lineSpacing`, `truncationMode`, `minimumScaleFactor`, `monospacedDigit`: need `TextStyle` and the text layout in both backends. `textCase` and `multilineTextAlignment` need a `Text`-level change.
+- `gesture` composition, `onContinuousHover`, `onSubmit`, `focusable`, `defaultFocus`, `scrollDisabled`, `scrollPosition`, `redacted`, `environment`, `onReceive`, `tag`, `preference`: not started.
+- `contentShape`: `GestureDetector` is already opaque over its bounds, so only non-rectangular shapes would differ.
+- `onAppear` and `onChange` actions run in a main-actor task after the build, so a test must yield before it checks.
+- `blur` is not drawn by the software backend. The `ColorFilter.matrix` case in `SkiaBackend.swift` has not been compiled or run: the test harness does not build the Skia module.
+
+
 From `widgets.md`, the modifiers table, and the source:
 
 - `clipShape(.circle)` is not included (see `ClipOval` above).

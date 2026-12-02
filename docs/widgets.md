@@ -19,10 +19,10 @@ Callbacks are `@MainActor` closures. Colors use `Color`, lengths are `Double` in
 | Group | Widgets |
 |---|---|
 | Text and editing | `Text`, `DefaultTextStyle`, `TextField`, `Image` |
-| Layout: boxes | `Padding`, `SizedBox`, `ConstrainedBox`, `LimitedBox`, `Container`, `ColoredBox`, `Align`, `Center`, `AspectRatio`, `FittedBox`, `LayoutBuilder` |
+| Layout: boxes | `Padding`, `SizedBox`, `ConstrainedBox`, `LimitedBox`, `FixedSize`, `PositionedAt`, `Container`, `ColoredBox`, `Align`, `Center`, `AspectRatio`, `FittedBox`, `LayoutBuilder` |
 | Layout: flex and stacks | `Row`, `Column`, `Flex`, `Expanded`, `Flexible`, `Spacer`, `Stack`, `Positioned`, `Wrap` |
 | Animation | `TweenAnimationBuilder`, `AnimatedOpacity`, `AnimatedPadding`, `AnimatedContainer`, `AnimationController`, `TickerScope` |
-| Effects and clipping | `Opacity`, `Transform`, `DecoratedBox`, `ClipRect`, `ClipRRect`, `ClipOval`, `ClipPath`, `BackdropFilter`, `CustomPaint` |
+| Effects and clipping | `Filtered`, `Opacity`, `Transform`, `DecoratedBox`, `ClipRect`, `ClipRRect`, `ClipOval`, `ClipPath`, `BackdropFilter`, `CustomPaint` |
 | Gestures and pointers | `GestureDetector`, `Listener`, `MouseRegion`, `IgnorePointer`, `Scrollbar` |
 | Focus | `Focus`, `FocusAttach`, `ActivatingFocus` |
 | Scrolling and lists | `ScrollView`, `CustomScrollView`, `ListView`, `GridView`, `LazyListView`, `ScrollController`, `Viewport`, `SliverList`, `SliverGrid`, `SliverToBoxAdapter`, `SliverPadding` |
@@ -218,6 +218,15 @@ Shorthand for `Align` with centred alignment.
 
 ```swift
 Center(key: Key? = nil, widthFactor: Double? = nil, heightFactor: Double? = nil, child: (any Widget)? = nil)
+```
+
+### `FixedSize` and `PositionedAt`
+
+`FixedSize` lets the child take its ideal size on one or both axes. `PositionedAt` centres the child at a point in the space the parent gives. They back the `fixedSize` and `position` modifiers.
+
+```swift
+FixedSize(key: Key? = nil, horizontal: Bool = true, vertical: Bool = true, child: (any Widget)? = nil)
+PositionedAt(key: Key? = nil, x: Double, y: Double, child: (any Widget)? = nil)
 ```
 
 ### `LimitedBox`
@@ -424,6 +433,16 @@ let width = Tween(begin: 100.0, end: 200.0).transform(Curve.easeInOut.transform(
 ## Effects and clipping
 
 These change how a child is drawn without changing its layout.
+
+### `Filtered`
+
+Draws the child through a colour filter and an image filter (Flutter's `ColorFiltered` and `ImageFiltered`). Layout and hit testing are the child's.
+
+```swift
+Filtered(key: Key? = nil, colorFilter: ColorFilter? = nil, imageFilter: ImageFilter? = nil, child: (any Widget)? = nil)
+```
+
+`ColorFilter` has `.modulate(Color)`, `.grayscale`, `.matrix([Double])` (4x5, row-major, 20 values, channels in 0...1) and the builders `.saturation(_:)`, `.brightness(_:)`, `.contrast(_:)` and `.hueRotation(_:)`.
 
 ### `Opacity`
 
@@ -1133,6 +1152,18 @@ Each modifier is one wrapper widget. The wrapper is listed in brackets.
 | `hidden()` | `IgnorePointer` around `Opacity` | Fully transparent; keeps layout; takes no taps |
 | `allowsHitTesting(_:)` | `IgnorePointer` | `false` draws the child but passes pointers through it |
 | `disabled(_:)` | `IgnorePointer` | Stops pointer input; does not grey out the child |
+| `onAppear(_:)` | `ComponentWidget` | Runs once on the main actor after the first build, so it may change `@State` |
+| `onDisappear(_:)` | `ComponentWidget` | Runs when the widget leaves the tree |
+| `onChange(of:initial:_:)` | `ComponentWidget` | Runs `(old, new)` after a build where the value changed; not on the first build unless `initial` |
+| `task(priority:_:)` | `ComponentWidget` | Starts an async job on mount and cancels it on unmount |
+| `fixedSize(horizontal:vertical:)` | `FixedSize` | Child takes its ideal size on the chosen axes |
+| `position(x:y:)` | `PositionedAt` | Centres the child at a point; needs bounded space from the parent |
+| `containerRelativeFrame(_:count:span:spacing:alignment:)` | `LayoutBuilder` + `SizedBox` | Share of the offered width or height; `AxisSet` picks the axes |
+| `colorMultiply(_:)` | `Filtered` | Multiplies colours by a colour |
+| `grayscale(_:)`, `saturation(_:)`, `brightness(_:)`, `contrast(_:)`, `hueRotation(_:)` | `Filtered` | Colour-matrix filters (`ColorFilter.matrix`); hue is in radians |
+| `colorFilter(_:)` | `Filtered` | Any `ColorFilter` |
+| `blur(radius:)` | `Filtered` | Skia blurs; the software backend (tests, goldens) does not |
+| `foregroundStyle(_:)` | as `foregroundColor` | Colours only; same as `foregroundColor` |
 | `shadow(color:radius:x:y:)` | `DecoratedBox` | Shadow of the child's rectangle; the blur may be ignored by some backends |
 | `clipShape(.circle)` | `ClipOval` | Oval inscribed in the child's box; taps outside it are not hit |
 | `accessibilityHint(_:)` | `Semantics` | A hint spoken after the label |
