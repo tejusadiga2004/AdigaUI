@@ -1,7 +1,7 @@
 import Adiga
 
 /// The three Material 3 button styles (E20-S2-T2).
-public enum MaterialButtonStyle: Hashable, Sendable {
+public enum ButtonStyle: Hashable, Sendable {
     /// A filled button for the main action.
     case filled
     /// A button with an outline, for a secondary action.
@@ -16,13 +16,13 @@ public enum MaterialButtonStyle: Hashable, Sendable {
 /// with no animation. With `onPressed` nil the button is disabled: it is drawn faded and ignores the pointer.
 ///
 /// The button has the `.button` accessibility role. VoiceOver reads the label; it does not announce a disabled state.
-public struct MaterialButton: ComponentWidget {
+public struct Button: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The text shown on the button and read by screen readers.
     public var label: String
     /// The style: filled, outlined or text.
-    public var style: MaterialButtonStyle
+    public var style: ButtonStyle
     /// Runs when the button is tapped. Nil disables the button.
     public var onPressed: (@MainActor () -> Void)?
 
@@ -32,7 +32,7 @@ public struct MaterialButton: ComponentWidget {
     /// Creates a button.
     public init(
         _ label: String,
-        style: MaterialButtonStyle = .filled,
+        style: ButtonStyle = .filled,
         key: Key? = nil,
         onPressed: (@MainActor () -> Void)? = nil
     ) {
@@ -95,7 +95,7 @@ public struct MaterialButton: ComponentWidget {
     }
 
     /// The container, border and content colours for a style.
-    static func palette(for style: MaterialButtonStyle, colors: ColorScheme) -> (container: Color, content: Color, border: Color?) {
+    static func palette(for style: ButtonStyle, colors: ColorScheme) -> (container: Color, content: Color, border: Color?) {
         switch style {
         case .filled:
             return (colors.primary, colors.onPrimary, nil)
@@ -112,16 +112,16 @@ public struct MaterialButton: ComponentWidget {
     }
 }
 
-extension MaterialButton {
+extension Button {
     /// Returns the button with its style set: `.filled`, `.outlined` or `.text`.
-    public func buttonStyle(_ style: MaterialButtonStyle) -> MaterialButton {
+    public func buttonStyle(_ style: ButtonStyle) -> Button {
         var copy = self
         copy.style = style
         return copy
     }
 
     /// Returns the button with its tap action set. Without one the button is disabled.
-    public func onTap(_ action: @escaping @MainActor () -> Void) -> MaterialButton {
+    public func onTap(_ action: @escaping @MainActor () -> Void) -> Button {
         var copy = self
         copy.onPressed = action
         return copy

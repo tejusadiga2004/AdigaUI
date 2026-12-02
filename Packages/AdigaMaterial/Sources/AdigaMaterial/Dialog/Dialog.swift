@@ -1,7 +1,7 @@
 import Adiga
 
 /// One button at the foot of a dialog. Pressing it runs `onPressed`, then closes the dialog.
-public struct MaterialDialogAction: Sendable {
+public struct DialogAction: Sendable {
     /// The button text.
     public var label: String
     /// Runs when the button is pressed, before the dialog closes. Nil only closes the dialog.
@@ -16,10 +16,10 @@ public struct MaterialDialogAction: Sendable {
 
 /// A Material 3 dialog (E20-S2-T7): a title, a message and text buttons, on a dimmed scrim.
 ///
-/// The dialog fills the space it is given. Show it above a screen with `OverlayController.showMaterialDialog`, which
+/// The dialog fills the space it is given. Show it above a screen with `OverlayController.showDialog`, which
 /// needs an `Overlay` above the screen. Pressing an action, or tapping the scrim when `barrierDismissible` is true,
 /// runs `onDismiss`; the app removes the dialog from there. The dialog is 320 points wide, with a 28-point corner.
-public struct MaterialDialog: ComponentWidget {
+public struct Dialog: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The heading of the dialog.
@@ -29,7 +29,7 @@ public struct MaterialDialog: ComponentWidget {
     /// A widget under the heading in place of `message`, or nil to show `message`.
     public var content: (any Widget)?
     /// The buttons at the foot, in order from left to right; the last one is the usual confirm action.
-    public var actions: [MaterialDialogAction]
+    public var actions: [DialogAction]
     /// Whether tapping the scrim closes the dialog.
     public var barrierDismissible: Bool
     /// Runs when the dialog should close.
@@ -40,7 +40,7 @@ public struct MaterialDialog: ComponentWidget {
         key: Key? = nil,
         title: String,
         message: String,
-        actions: [MaterialDialogAction] = [],
+        actions: [DialogAction] = [],
         barrierDismissible: Bool = true,
         onDismiss: (@MainActor () -> Void)? = nil
     ) {
@@ -57,7 +57,7 @@ public struct MaterialDialog: ComponentWidget {
     public init(
         key: Key? = nil,
         title: String,
-        actions: [MaterialDialogAction] = [],
+        actions: [DialogAction] = [],
         barrierDismissible: Bool = true,
         onDismiss: (@MainActor () -> Void)? = nil,
         @WidgetBuilder content: () -> [any Widget]
@@ -79,7 +79,7 @@ public struct MaterialDialog: ComponentWidget {
         let dismiss = onDismiss
         var buttons: [any Widget] = [Spacer()]
         for action in actions {
-            buttons.append(MaterialButton(action.label, style: .text, onPressed: {
+            buttons.append(Button(action.label, style: .text, onPressed: {
                 action.onPressed?()
                 dismiss?()
             }))
@@ -115,19 +115,19 @@ private final class DialogEntryBox {
 }
 
 extension OverlayController {
-    /// Shows a `MaterialDialog` above the overlay's child and returns its entry. The dialog closes when an action is
+    /// Shows a `Dialog` above the overlay's child and returns its entry. The dialog closes when an action is
     /// pressed or, if `barrierDismissible` is true, when the scrim is tapped. Call `remove()` on the entry to close it
     /// from code.
     @discardableResult
-    public func showMaterialDialog(
+    public func showDialog(
         title: String,
         message: String,
-        actions: [MaterialDialogAction] = [],
+        actions: [DialogAction] = [],
         barrierDismissible: Bool = true
     ) -> OverlayEntry {
         let box = DialogEntryBox()
         let entry = insert { _ in
-            MaterialDialog(
+            Dialog(
                 title: title, message: message, actions: actions, barrierDismissible: barrierDismissible,
                 onDismiss: { box.entry?.remove() })
         }
@@ -135,18 +135,18 @@ extension OverlayController {
         return entry
     }
 
-    /// Shows a `MaterialDialog` whose body comes from a block, and returns its entry. See `showMaterialDialog(title:message:...)`.
+    /// Shows a `Dialog` whose body comes from a block, and returns its entry. See `showDialog(title:message:...)`.
     @discardableResult
-    public func showMaterialDialog(
+    public func showDialog(
         title: String,
-        actions: [MaterialDialogAction] = [],
+        actions: [DialogAction] = [],
         barrierDismissible: Bool = true,
         @WidgetBuilder content: () -> [any Widget]
     ) -> OverlayEntry {
         let body = singleChild(content())
         let box = DialogEntryBox()
         let entry = insert { _ in
-            var dialog = MaterialDialog(
+            var dialog = Dialog(
                 title: title, message: "", actions: actions, barrierDismissible: barrierDismissible,
                 onDismiss: { box.entry?.remove() })
             dialog.content = body

@@ -3,7 +3,7 @@ import Adiga
 /// A Material 3 top app bar: a title, with optional leading and trailing widgets (E20-S2-T7).
 ///
 /// It is 64 points tall on the surface colour. The title shows one line and ends in an ellipsis when it is too long.
-public struct MaterialAppBar: ComponentWidget {
+public struct AppBar: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The title, in the title-large style.
@@ -53,7 +53,7 @@ public struct MaterialAppBar: ComponentWidget {
 ///
 /// The background is the surface colour. The body is laid out in the space left under the app bar, so it needs the
 /// window's height, which the app provides.
-public struct MaterialScaffold: ComponentWidget {
+public struct Scaffold: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The app bar at the top, or nil for none.

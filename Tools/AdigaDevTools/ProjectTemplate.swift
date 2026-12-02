@@ -291,12 +291,12 @@ public enum ProjectTemplate {
 
             func build(context: any BuildContext) -> any Widget {
                 // A Material app bar at the top, with the counter and the tap button in the body.
-                MaterialScaffold(
-                    appBar: MaterialAppBar("\(name)"),
+                Scaffold(
+                    appBar: AppBar("\(name)"),
                     body: Stack {
                         Text("Count: \\(count)").font(size: 32, weight: .bold)
                             .centered()
-                        MaterialButton("Tap")
+                        Button("Tap")
                             .buttonStyle(.filled)
                             .onTap { [self] in count += 1 }
                             .positioned(right: 16, bottom: 16)

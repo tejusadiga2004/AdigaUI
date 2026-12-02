@@ -4,7 +4,7 @@ import Adiga
 ///
 /// Each tab is a label with a 3-point indicator under it, in the primary colour, when it is selected. The app keeps
 /// the selected index and changes it in `onSelected`; the body for that index is shown below the bar at its own size. The tabs are controlled: `selected` is clamped to the range of the labels.
-public struct MaterialTabs: ComponentWidget {
+public struct Tabs: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The label of each tab, in order.
@@ -59,7 +59,7 @@ public struct MaterialTabs: ComponentWidget {
             tabs.append(Semantics(label: on ? "\(label), selected" : label, role: .button, onTap: tapAction, child: tappable).expanded())
         }
 
-        var children: [any Widget] = [Row(children: tabs), MaterialDivider()]
+        var children: [any Widget] = [Row(children: tabs), Divider()]
         if index < bodies.count {
             // Not expanded: the body sits under the tab bar. A flexible body was laid out with no visible height.
             children.append(bodies[index])

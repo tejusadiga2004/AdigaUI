@@ -7,7 +7,7 @@ import Adiga
 /// horizontal drag gesture, and a tap on the track sets the value to where it landed.
 ///
 /// Screen readers get the slider role with the value as a percentage.
-public struct MaterialSlider: ComponentWidget {
+public struct Slider: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The value, from 0 to 1.

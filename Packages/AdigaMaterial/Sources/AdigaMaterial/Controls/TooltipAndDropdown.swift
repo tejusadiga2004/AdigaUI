@@ -45,7 +45,7 @@ final class TooltipDriver {
 /// `overlay` (an `OverlayController` whose `Overlay` sits above the tooltip) and the bubble floats over the content,
 /// under the child, without moving anything and without taking pointer events. With no `overlay` the bubble is part of
 /// the layout and pushes `child` down while it shows. A tooltip near a window edge is not moved to fit.
-public struct MaterialTooltip: ComponentWidget {
+public struct Tooltip: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The text of the bubble.
@@ -126,7 +126,7 @@ public struct MaterialTooltip: ComponentWidget {
 /// content under the box, and a tap anywhere else closes it. With no `overlay` the list opens inline and pushes the
 /// content below it down. The control is controlled: `selected` is the index of the chosen option, or nil for none, and the app
 /// changes it in `onChanged`. The menu closes after a choice.
-public struct MaterialDropdown: ComponentWidget {
+public struct Dropdown: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The options, in order.

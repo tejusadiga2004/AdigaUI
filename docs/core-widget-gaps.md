@@ -225,8 +225,8 @@ Items marked **(review)** were found while reviewing `Container` and `ColoredBox
 See [widgets.md](widgets.md) for each widget's parameters.
 
 ### Material (`Packages/AdigaMaterial`)
-- `MaterialDropdown` and `MaterialTooltip` float over content only when given an `overlay`; without one they push content down. A floating tooltip or list is not moved to fit near a window edge.
-- `MaterialContextArea` needs an `Overlay` above it.
+- `Dropdown` and `Tooltip` float over content only when given an `overlay`; without one they push content down. A floating tooltip or list is not moved to fit near a window edge.
+- `ContextArea` needs an `Overlay` above it.
 
 ### Cupertino (`Packages/AdigaCupertino`)
 - Material has a dark colour scheme; there is no automatic switch to it from the system appearance (Cupertino follows `MediaQuery`).

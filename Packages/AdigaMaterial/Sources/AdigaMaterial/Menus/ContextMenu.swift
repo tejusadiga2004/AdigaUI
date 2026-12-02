@@ -1,7 +1,7 @@
 import Adiga
 
 /// One line of a context menu. Choosing it runs `onPressed`, then closes the menu.
-public struct MaterialMenuItem: Sendable {
+public struct MenuItem: Sendable {
     /// The text of the line.
     public var label: String
     /// Runs when the item is chosen.
@@ -16,20 +16,20 @@ public struct MaterialMenuItem: Sendable {
 
 /// The menu itself: a card of items at a point, over a transparent scrim that closes it when tapped (E20-S2-T10).
 ///
-/// `OverlayController.showMaterialContextMenu` places it at the window position of a right-click. The menu is 200 points
+/// `OverlayController.showContextMenu` places it at the window position of a right-click. The menu is 200 points
 /// wide. If it would run off the window's right or bottom edge it is not moved, so keep the menu's area in view.
-public struct MaterialContextMenu: ComponentWidget {
+public struct ContextMenu: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The window position of the top-left corner, from the right-click.
     public var position: Offset
     /// The lines of the menu, in order.
-    public var items: [MaterialMenuItem]
+    public var items: [MenuItem]
     /// Runs when the menu should close: after an item is chosen, or when the scrim is tapped.
     public var onDismiss: (@MainActor () -> Void)?
 
     /// Creates a context menu.
-    public init(key: Key? = nil, position: Offset, items: [MaterialMenuItem], onDismiss: (@MainActor () -> Void)? = nil) {
+    public init(key: Key? = nil, position: Offset, items: [MenuItem], onDismiss: (@MainActor () -> Void)? = nil) {
         self.key = key
         self.position = position
         self.items = items
@@ -76,10 +76,10 @@ extension OverlayController {
     /// Shows a context menu at `position` (a window position, such as a right-click's) above the overlay's child, and
     /// returns its entry. The menu closes when an item is chosen or the scrim is tapped.
     @discardableResult
-    public func showMaterialContextMenu(at position: Offset, items: [MaterialMenuItem]) -> OverlayEntry {
+    public func showContextMenu(at position: Offset, items: [MenuItem]) -> OverlayEntry {
         let box = ContextMenuEntryBox()
         let entry = insert { _ in
-            MaterialContextMenu(position: position, items: items, onDismiss: { box.entry?.remove() })
+            ContextMenu(position: position, items: items, onDismiss: { box.entry?.remove() })
         }
         box.entry = entry
         return entry
@@ -90,18 +90,18 @@ extension OverlayController {
 ///
 /// The area is the child's box. Only the innermost context area under the pointer opens its menu, as with the
 /// framework's secondary taps.
-public struct MaterialContextArea: ComponentWidget {
+public struct ContextArea: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The overlay the menu is shown in. An `Overlay` must sit above this area.
     public var controller: OverlayController
     /// The items to show.
-    public var items: [MaterialMenuItem]
+    public var items: [MenuItem]
     /// The widget the menu is opened over.
     public var child: any Widget
 
     /// Creates a context menu area.
-    public init(key: Key? = nil, controller: OverlayController, items: [MaterialMenuItem], child: any Widget) {
+    public init(key: Key? = nil, controller: OverlayController, items: [MenuItem], child: any Widget) {
         self.key = key
         self.controller = controller
         self.items = items
@@ -113,7 +113,7 @@ public struct MaterialContextArea: ComponentWidget {
         let items = items
         return Listener(
             onSecondaryTapAt: { position in
-                controller.showMaterialContextMenu(at: position, items: items)
+                controller.showContextMenu(at: position, items: items)
             },
             child: child
         )

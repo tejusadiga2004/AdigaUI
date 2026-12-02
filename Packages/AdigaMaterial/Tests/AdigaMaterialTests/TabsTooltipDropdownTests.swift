@@ -12,7 +12,7 @@ private final class Pick {
 @MainActor
 @Suite struct TabsTooltipDropdownTests {
     @Test func tabsShowOnlyTheSelectedBody() {
-        let tester = WidgetTester(MaterialTabs(
+        let tester = WidgetTester(Tabs(
             labels: ["A", "B"], selected: 0, bodies: [Text("Body A"), Text("Body B")]))
         #expect(tester.find(text: "Body A").count == 1)
         #expect(tester.find(text: "Body B").isEmpty)
@@ -20,7 +20,7 @@ private final class Pick {
 
     @Test func tappingATabReportsItsIndex() throws {
         let pick = Pick()
-        let tester = WidgetTester(MaterialTabs(
+        let tester = WidgetTester(Tabs(
             labels: ["A", "B"], selected: 0, bodies: [Text("Body A"), Text("Body B")],
             onSelected: { pick.index = $0 }))
         let second = try #require(tester.find(text: "B").first)
@@ -29,12 +29,12 @@ private final class Pick {
     }
 
     @Test func aSelectedIndexOutOfRangeIsClamped() {
-        let tester = WidgetTester(MaterialTabs(labels: ["Only"], selected: 5, bodies: [Text("Last body")]))
+        let tester = WidgetTester(Tabs(labels: ["Only"], selected: 5, bodies: [Text("Last body")]))
         #expect(tester.find(text: "Last body").count == 1)
     }
 
     @Test func tooltipShowsWhileTheCursorIsOverIt() {
-        let tester = WidgetTester(MaterialTooltip(message: "Save the file", waitDuration: .zero, child: Text("Save")))
+        let tester = WidgetTester(Tooltip(message: "Save the file", waitDuration: .zero, child: Text("Save")))
         #expect(tester.find(text: "Save the file").isEmpty)
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .hover, position: Offset(dx: 2, dy: 2)))
         tester.pump()
@@ -43,7 +43,7 @@ private final class Pick {
 
     @Test func dropdownOpensAndReportsThePickedOption() throws {
         let pick = Pick()
-        let tester = WidgetTester(MaterialDropdown(
+        let tester = WidgetTester(Dropdown(
             options: ["Red", "Blue"], selected: nil, placeholder: "Colour",
             onChanged: { pick.index = $0 }))
         #expect(tester.find(text: "Red").isEmpty)

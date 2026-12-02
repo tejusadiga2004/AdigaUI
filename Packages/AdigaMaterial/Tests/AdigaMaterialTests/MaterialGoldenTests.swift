@@ -45,13 +45,13 @@ struct MaterialGoldenTests {
     @Test(arguments: [false, true]) func buttons(dark: Bool) {
         assertGolden(
             themed(dark, Column(mainAxisSize: .min, children: [
-                MaterialButton("Filled", style: .filled, onPressed: {}),
+                Button("Filled", style: .filled, onPressed: {}),
                 SizedBox(height: 8),
-                MaterialButton("Outlined", style: .outlined, onPressed: {}),
+                Button("Outlined", style: .outlined, onPressed: {}),
                 SizedBox(height: 8),
-                MaterialButton("Text", style: .text, onPressed: {}),
+                Button("Text", style: .text, onPressed: {}),
                 SizedBox(height: 8),
-                MaterialButton("Disabled", style: .filled),
+                Button("Disabled", style: .filled),
             ])),
             dark ? "material_buttons_dark" : "material_buttons_light", height: 200)
     }
@@ -59,12 +59,12 @@ struct MaterialGoldenTests {
     @Test(arguments: [false, true]) func selectionControls(dark: Bool) {
         assertGolden(
             themed(dark, Column(mainAxisSize: .min, children: [
-                MaterialSwitch(value: true, label: "Switch on", onChanged: { _ in }),
-                MaterialSwitch(value: false, label: "Switch off", onChanged: { _ in }),
-                MaterialCheckbox(checked: true, label: "Checked", onChanged: { _ in }),
-                MaterialCheckbox(checked: false, label: "Unchecked", onChanged: { _ in }),
-                MaterialRadio(selected: true, label: "Selected", onSelected: {}),
-                MaterialRadio(selected: false, label: "Not selected", onSelected: {}),
+                Switch(value: true, label: "Switch on", onChanged: { _ in }),
+                Switch(value: false, label: "Switch off", onChanged: { _ in }),
+                Checkbox(checked: true, label: "Checked", onChanged: { _ in }),
+                Checkbox(checked: false, label: "Unchecked", onChanged: { _ in }),
+                Radio(selected: true, label: "Selected", onSelected: {}),
+                Radio(selected: false, label: "Not selected", onSelected: {}),
             ])),
             dark ? "material_selection_dark" : "material_selection_light", height: 260)
     }
@@ -72,16 +72,16 @@ struct MaterialGoldenTests {
     @Test func slider() {
         assertGolden(
             themed(false, Column(mainAxisSize: .min, children: [
-                MaterialSlider(value: 0, width: 200, label: "Low", onChanged: { _ in }),
-                MaterialSlider(value: 0.5, width: 200, label: "Half", onChanged: { _ in }),
-                MaterialSlider(value: 1, width: 200, label: "Full", onChanged: { _ in }),
+                Slider(value: 0, width: 200, label: "Low", onChanged: { _ in }),
+                Slider(value: 0.5, width: 200, label: "Half", onChanged: { _ in }),
+                Slider(value: 1, width: 200, label: "Full", onChanged: { _ in }),
             ])),
             "material_slider", height: 150)
     }
 
     @Test func tabs() {
         assertGolden(
-            themed(false, MaterialTabs(labels: ["One", "Two", "Three"], selected: 1, bodies: [
+            themed(false, Tabs(labels: ["One", "Two", "Three"], selected: 1, bodies: [
                 Text("Body one"), Text("Body two"), Text("Body three"),
             ])),
             "material_tabs", height: 120)
@@ -90,20 +90,20 @@ struct MaterialGoldenTests {
     @Test func surfaces() {
         assertGolden(
             themed(false, Column(mainAxisSize: .min, children: [
-                MaterialCard {
+                Card {
                     Text("Card content")
                 },
                 SizedBox(height: 8),
-                MaterialDivider(),
-                MaterialListTile("Title", subtitle: "Subtitle", onTap: {}),
-                MaterialListTile("Static tile"),
+                Divider(),
+                ListTile("Title", subtitle: "Subtitle", onTap: {}),
+                ListTile("Static tile"),
             ])),
             "material_surfaces", height: 240)
     }
 
     @Test func scaffoldWithAppBar() {
         assertGolden(
-            MaterialScaffold(appBar: MaterialAppBar("Title", leading: Text("<"), actions: [Text("+")])) {
+            Scaffold(appBar: AppBar("Title", leading: Text("<"), actions: [Text("+")])) {
                 Padding(padding: .all(16), child: Text("Body"))
             },
             "material_scaffold", height: 160)
@@ -111,7 +111,7 @@ struct MaterialGoldenTests {
 
     @Test func dropdownOpenInline() throws {
         let tester = WidgetTester(
-            themed(false, MaterialDropdown(options: ["Red", "Blue"], selected: 1, placeholder: "Colour")),
+            themed(false, Dropdown(options: ["Red", "Blue"], selected: 1, placeholder: "Colour")),
             width: 260, height: 170)
         let shown = try #require(tester.find(text: "Blue").first)
         #expect(tester.tap(shown))
@@ -125,7 +125,7 @@ struct MaterialGoldenTests {
         let controller = OverlayController()
         let tester = WidgetTester(
             Overlay(controller: controller, child: themed(false, Column(children: [
-                MaterialTooltip(message: "A tooltip", waitDuration: .zero, overlay: controller, child: Text("Hover target")),
+                Tooltip(message: "A tooltip", waitDuration: .zero, overlay: controller, child: Text("Hover target")),
             ]))),
             width: 260, height: 100)
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .hover, position: Offset(dx: 20, dy: 20)))
@@ -141,9 +141,9 @@ struct MaterialGoldenTests {
         let tester = WidgetTester(
             MaterialTheme(colorScheme: scheme, child: Overlay(controller: controller, child: ColoredBox(color: scheme.surface))),
             width: 360, height: 260)
-        controller.showMaterialDialog(
+        controller.showDialog(
             title: "Delete file?", message: "This cannot be undone.",
-            actions: [MaterialDialogAction("Cancel"), MaterialDialogAction("Delete")])
+            actions: [DialogAction("Cancel"), DialogAction("Delete")])
         guard let frame = tester.pump() else { return }
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Goldens").path
         let name = dark ? "material_dialog_dark" : "material_dialog_light"
@@ -155,8 +155,8 @@ struct MaterialGoldenTests {
         let controller = OverlayController()
         let tester = WidgetTester(
             Overlay(controller: controller, child: ColoredBox(color: ColorScheme.light.surface)), width: 260, height: 200)
-        controller.showMaterialContextMenu(at: Offset(dx: 20, dy: 20), items: [
-            MaterialMenuItem("Copy"), MaterialMenuItem("Paste"),
+        controller.showContextMenu(at: Offset(dx: 20, dy: 20), items: [
+            MenuItem("Copy"), MenuItem("Paste"),
         ])
         guard let frame = tester.pump() else { return }
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Goldens").path

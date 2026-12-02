@@ -30,7 +30,7 @@ struct Phase8MaterialTests {
 
     @Test func tappingTheTrackSetsTheValueWhereItLanded() {
         let log = Log()
-        let tester = WidgetTester(MaterialSlider(value: 0.2, width: 200, onChanged: { log.value = $0 }))
+        let tester = WidgetTester(Slider(value: 0.2, width: 200, onChanged: { log.value = $0 }))
         let point = Offset(dx: 150, dy: 20)
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .down, position: point))
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .up, position: point))
@@ -40,7 +40,7 @@ struct Phase8MaterialTests {
 
     @Test func aTapOutsideTheRangeIsClamped() {
         let log = Log()
-        let tester = WidgetTester(MaterialSlider(value: 0.5, width: 200, onChanged: { log.value = $0 }))
+        let tester = WidgetTester(Slider(value: 0.5, width: 200, onChanged: { log.value = $0 }))
         let point = Offset(dx: 199.5, dy: 20)
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .down, position: point))
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .up, position: point))
@@ -52,9 +52,9 @@ struct Phase8MaterialTests {
 
     @Test func controlsReportTheirRolesAndState() {
         let tester = WidgetTester(Column(children: [
-            MaterialSwitch(value: true, label: "Wi-Fi", onChanged: { _ in }),
-            MaterialCheckbox(checked: false, label: "Agree", onChanged: { _ in }),
-            MaterialSlider(value: 0.5, width: 200, label: "Volume", onChanged: { _ in }),
+            Switch(value: true, label: "Wi-Fi", onChanged: { _ in }),
+            Checkbox(checked: false, label: "Agree", onChanged: { _ in }),
+            Slider(value: 0.5, width: 200, label: "Volume", onChanged: { _ in }),
         ]))
         let nodes = tester.runtime.semanticsTree?.children ?? []
         #expect(nodes.count == 3)
@@ -70,7 +70,7 @@ struct Phase8MaterialTests {
     // MARK: Tooltip delay and overlay (P8-3, P8-2)
 
     @Test func theTooltipWaitsBeforeItShows() {
-        let tester = WidgetTester(MaterialTooltip(message: "Save the file", child: Text("Save")))
+        let tester = WidgetTester(Tooltip(message: "Save the file", child: Text("Save")))
         hover(tester, at: Offset(dx: 2, dy: 2), frames: 10)
         #expect(tester.find(text: "Save the file").isEmpty)
         for _ in 0..<40 { tester.pump() }
@@ -78,7 +78,7 @@ struct Phase8MaterialTests {
     }
 
     @Test func aZeroWaitShowsAtOnceAndLeavingHidesIt() {
-        let tester = WidgetTester(MaterialTooltip(message: "Hi", waitDuration: .zero, child: Text("Save")))
+        let tester = WidgetTester(Tooltip(message: "Hi", waitDuration: .zero, child: Text("Save")))
         hover(tester, at: Offset(dx: 2, dy: 2), frames: 2)
         #expect(tester.find(text: "Hi").count == 1)
         leave(tester, frames: 2)
@@ -86,7 +86,7 @@ struct Phase8MaterialTests {
     }
 
     @Test func leavingBeforeTheWaitEndsNeverShowsTheBubble() {
-        let tester = WidgetTester(MaterialTooltip(message: "Late", child: Text("Save")))
+        let tester = WidgetTester(Tooltip(message: "Late", child: Text("Save")))
         hover(tester, at: Offset(dx: 2, dy: 2), frames: 5)
         leave(tester, frames: 60)
         #expect(tester.find(text: "Late").isEmpty)
@@ -95,7 +95,7 @@ struct Phase8MaterialTests {
     @Test func aFloatingTooltipDoesNotMoveItsChild() throws {
         let controller = OverlayController()
         let tester = WidgetTester(Overlay(controller: controller, child: Column(children: [
-            MaterialTooltip(message: "Floats", waitDuration: .zero, overlay: controller, child: Text("Anchor")),
+            Tooltip(message: "Floats", waitDuration: .zero, overlay: controller, child: Text("Anchor")),
             Text("Below"),
         ])))
         let before = try #require(tester.find(text: "Below").first?.globalFrame)
@@ -114,7 +114,7 @@ struct Phase8MaterialTests {
         let log = Log()
         let controller = OverlayController()
         let tester = WidgetTester(Overlay(controller: controller, child: Column(children: [
-            MaterialDropdown(
+            Dropdown(
                 options: ["Red", "Blue"], selected: nil, placeholder: "Colour", overlay: controller,
                 onChanged: { log.index = $0 }),
             Text("Below"),
@@ -135,7 +135,7 @@ struct Phase8MaterialTests {
     @Test func tappingOutsideAFloatingDropdownClosesIt() throws {
         let controller = OverlayController()
         let tester = WidgetTester(Overlay(controller: controller, child: Column(children: [
-            MaterialDropdown(options: ["Red"], selected: nil, placeholder: "Colour", overlay: controller),
+            Dropdown(options: ["Red"], selected: nil, placeholder: "Colour", overlay: controller),
         ])))
         let header = try #require(tester.find(text: "Colour").first)
         #expect(tester.tap(header))
@@ -149,7 +149,7 @@ struct Phase8MaterialTests {
     // MARK: Block syntax (P8-1)
 
     @Test func aCardTakesItsContentFromABlock() {
-        let tester = WidgetTester(MaterialCard {
+        let tester = WidgetTester(Card {
             Text("One")
             Text("Two")
         })
@@ -158,7 +158,7 @@ struct Phase8MaterialTests {
     }
 
     @Test func aScaffoldTakesItsBodyFromABlock() {
-        let tester = WidgetTester(MaterialScaffold(appBar: MaterialAppBar("Title")) {
+        let tester = WidgetTester(Scaffold(appBar: AppBar("Title")) {
             Text("Body one")
             Text("Body two")
         })
@@ -170,7 +170,7 @@ struct Phase8MaterialTests {
     @Test func aDialogTakesItsBodyFromABlock() {
         let controller = OverlayController()
         let tester = WidgetTester(Overlay(controller: controller, child: Text("Screen")))
-        controller.showMaterialDialog(title: "Confirm", actions: [MaterialDialogAction("OK")]) {
+        controller.showDialog(title: "Confirm", actions: [DialogAction("OK")]) {
             Text("Custom line")
             Text("Another line")
         }

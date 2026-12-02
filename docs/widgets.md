@@ -14,6 +14,27 @@ Callbacks are `@MainActor` closures. Colors use `Color`, lengths are `Double` in
 
 ---
 
+## Catalog
+
+| Group | Widgets |
+|---|---|
+| Text and editing | `Text`, `DefaultTextStyle`, `TextField`, `Image` |
+| Layout: boxes | `Padding`, `SizedBox`, `ConstrainedBox`, `LimitedBox`, `Container`, `ColoredBox`, `Align`, `Center`, `AspectRatio`, `FittedBox`, `LayoutBuilder` |
+| Layout: flex and stacks | `Row`, `Column`, `Flex`, `Expanded`, `Flexible`, `Spacer`, `Stack`, `Positioned`, `Wrap` |
+| Animation | `TweenAnimationBuilder`, `AnimatedOpacity`, `AnimatedPadding`, `AnimatedContainer`, `AnimationController`, `TickerScope` |
+| Effects and clipping | `Opacity`, `Transform`, `DecoratedBox`, `ClipRect`, `ClipRRect`, `ClipOval`, `ClipPath`, `BackdropFilter`, `CustomPaint` |
+| Gestures and pointers | `GestureDetector`, `Listener`, `MouseRegion`, `IgnorePointer`, `Scrollbar` |
+| Focus | `Focus`, `FocusAttach`, `ActivatingFocus` |
+| Scrolling and lists | `ScrollView`, `CustomScrollView`, `ListView`, `GridView`, `LazyListView`, `ScrollController`, `Viewport`, `SliverList`, `SliverGrid`, `SliverToBoxAdapter`, `SliverPadding` |
+| Navigation and overlays | `Navigator`, `NavigationController`, `NavigatorScope`, `Overlay` |
+| State and builders | `ListenableBuilder`, `ObservationBuilder`, `Builder` |
+| Inherited data | `Theme`, `EnvironmentScope`, `MediaQuery`, `Directionality` |
+| Semantics | `Semantics` |
+| Material | `MaterialTheme`, `Button`, `Switch`, `Checkbox`, `Radio`, `Slider`, `Tabs`, `Tooltip`, `Dropdown`, `Dialog`, `ContextMenu`, `ContextArea`, `AppBar`, `Scaffold`, `Card`, `Divider`, `ListTile` |
+| Cupertino | `CupertinoTheme`, `CupertinoButton`, `CupertinoSwitch`, `CupertinoNavigationBar`, `CupertinoDialog` |
+
+---
+
 ## Text and editing
 
 ### `Text`
@@ -199,6 +220,14 @@ Shorthand for `Align` with centred alignment.
 Center(key: Key? = nil, widthFactor: Double? = nil, heightFactor: Double? = nil, child: (any Widget)? = nil)
 ```
 
+### `LimitedBox`
+
+Caps the child's size only on an axis where the parent leaves the size unbounded, for example inside a `ScrollView`. On a bounded axis it does nothing. `Container` uses it, so a child-less `Container` fills its parent without becoming infinite.
+
+```swift
+LimitedBox(key: Key? = nil, maxWidth: Double = .infinity, maxHeight: Double = .infinity, child: (any Widget)? = nil)
+```
+
 ### `AspectRatio`
 
 Sizes the child to a width-to-height ratio.
@@ -370,6 +399,14 @@ AnimatedContainer(
     padding: EdgeInsets = .zero, duration: Duration, curve: Curve = .linear, child: (any Widget)? = nil)
 ```
 
+### `TickerScope`
+
+Tells animations below it which scheduler drives them. `runApp` installs one that ticks once per frame. In a test, supply a manual scheduler to step time. Without a scope, animated widgets jump to their final value.
+
+```swift
+TickerScope(key: Key? = nil, scheduler: any TickerScheduler, child: (any Widget)? = nil)
+```
+
 ### `AnimationController`
 
 For animations you drive yourself. It is a `ChangeNotifier`, so `ListenableBuilder(listenable: controller)` rebuilds on each step. Create it where it lives as long as its widget, with `context.tickerScheduler`, and call `dispose()` when the widget goes away.
@@ -503,6 +540,14 @@ Listener(
     child: (any Widget)? = nil)
 ```
 
+### `IgnorePointer`
+
+While `ignoring` is true the child still lays out and paints, but pointer events pass through it to widgets behind.
+
+```swift
+IgnorePointer(key: Key? = nil, ignoring: Bool, child: (any Widget)? = nil)
+```
+
 ### `MouseRegion`
 
 Reports when the pointer enters or leaves its child, and can change the cursor while it is over the child.
@@ -542,6 +587,14 @@ Attaches a `FocusNode` to a child without the component wrapper of `Focus`. Use 
 
 ```swift
 FocusAttach(key: Key? = nil, node: FocusNode, child: (any Widget)? = nil)
+```
+
+### `ActivatingFocus`
+
+A focusable area that runs `onActivate` when Enter or Space is pressed while it has focus. A tap gives it focus, as with `Focus`. Keep `node` across rebuilds so focus stays on the same control. The Material and Cupertino buttons use it.
+
+```swift
+ActivatingFocus(key: Key? = nil, node: FocusNode, onActivate: @escaping @MainActor () -> Void, child: (any Widget)? = nil)
 ```
 
 ---
@@ -741,6 +794,14 @@ Theme(
 
 `TextTheme` has `headline`, `title`, `body`, `label` and `caption` styles. `TextTheme.standard(color:)` gives the defaults. Read the theme with `context.theme`.
 
+### `EnvironmentScope`
+
+Makes an `EnvironmentValues` set available to its subtree. Descendants read a value with `@Environment(\.keyPath)`, and a changed set rebuilds them. A nested scope replaces the whole set: it does not inherit keys it leaves unset, so pass the outer values through.
+
+```swift
+EnvironmentScope(key: Key? = nil, values: EnvironmentValues, child: (any Widget)? = nil)
+```
+
 ### `MediaQuery`
 
 Provides the window size, device pixel ratio, dark-mode flag, safe-area insets and text scale. Read it through `MediaQueryData`.
@@ -794,79 +855,79 @@ MaterialTheme(key: Key? = nil, colorScheme: ColorScheme = .light, typography: Ty
 - `colorScheme`: the colour roles, such as `primary`, `surface` and `error`. `ColorScheme.light`, `.dark` and `ColorScheme.baseline(isDark:)` are provided.
 - `typography`: the type scale, from `displayLarge` to `labelSmall`. `Typography.standard` is the default.
 
-### `MaterialButton`
+### `Button`
 
 A text button in one of three styles.
 
 ```swift
-MaterialButton(_ label: String, style: MaterialButtonStyle = .filled, key: Key? = nil, onPressed: (@MainActor () -> Void)? = nil)
+Button(_ label: String, style: ButtonStyle = .filled, key: Key? = nil, onPressed: (@MainActor () -> Void)? = nil)
 ```
 
 - `style`: `.filled` for the main action, `.outlined` for a secondary one, `.text` for a low-emphasis one.
 - `onPressed`: nil disables the button.
 
 ```swift
-MaterialButton("Save", style: .filled) { save() }
+Button("Save", style: .filled) { save() }
 ```
 
-### `MaterialSwitch`
+### `Switch`
 
 ```swift
-MaterialSwitch(value: Bool, label: String? = nil, key: Key? = nil, onChanged: (@MainActor (Bool) -> Void)? = nil)
+Switch(value: Bool, label: String? = nil, key: Key? = nil, onChanged: (@MainActor (Bool) -> Void)? = nil)
 ```
 
-### `MaterialCheckbox`
+### `Checkbox`
 
 ```swift
-MaterialCheckbox(checked: Bool, label: String? = nil, key: Key? = nil, onChanged: (@MainActor (Bool) -> Void)? = nil)
+Checkbox(checked: Bool, label: String? = nil, key: Key? = nil, onChanged: (@MainActor (Bool) -> Void)? = nil)
 ```
 
-### `MaterialRadio`
+### `Radio`
 
 One choice in a group. Keep one `selected` per group, and set it in `onSelected`.
 
 ```swift
-MaterialRadio(selected: Bool, label: String? = nil, key: Key? = nil, onSelected: (@MainActor () -> Void)? = nil)
+Radio(selected: Bool, label: String? = nil, key: Key? = nil, onSelected: (@MainActor () -> Void)? = nil)
 ```
 
-### `MaterialSlider`
+### `Slider`
 
 A horizontal slider from 0 to 1. Drag the thumb, or tap the track to set the value where it landed. Screen readers get the slider role with the value as a percentage.
 
 ```swift
-MaterialSlider(key: Key? = nil, value: Double, width: Double = 240, label: String = "Slider", onChanged: (@MainActor (Double) -> Void)? = nil)
+Slider(key: Key? = nil, value: Double, width: Double = 240, label: String = "Slider", onChanged: (@MainActor (Double) -> Void)? = nil)
 ```
 
 - `value`: clamped to 0...1.
 - `label`: read by screen readers, such as "Volume".
 
-### `MaterialTabs`
+### `Tabs`
 
 A tab bar with a body for each tab. Only the selected body is shown.
 
 ```swift
-MaterialTabs(key: Key? = nil, labels: [String], selected: Int, bodies: [any Widget], onSelected: (@MainActor (Int) -> Void)? = nil)
+Tabs(key: Key? = nil, labels: [String], selected: Int, bodies: [any Widget], onSelected: (@MainActor (Int) -> Void)? = nil)
 ```
 
 - `bodies`: same count and order as `labels`.
 
-### `MaterialTooltip`
+### `Tooltip`
 
 Shows `message` below `child` while the pointer is over it, after `waitDuration`.
 
 ```swift
-MaterialTooltip(key: Key? = nil, message: String, waitDuration: Duration = .milliseconds(500), overlay: OverlayController? = nil, child: any Widget)
+Tooltip(key: Key? = nil, message: String, waitDuration: Duration = .milliseconds(500), overlay: OverlayController? = nil, child: any Widget)
 ```
 
 - `waitDuration`: how long the pointer must stay before the bubble shows. Leaving earlier cancels it. `.zero` shows at once.
 - `overlay`: with an `OverlayController` whose `Overlay` is above the tooltip, the bubble floats over the content and takes no pointer events. With nil it is part of the layout and pushes `child` down.
 
-### `MaterialDropdown`
+### `Dropdown`
 
 A closed field that opens a list of options.
 
 ```swift
-MaterialDropdown(key: Key? = nil, options: [String], selected: Int?, placeholder: String = "Choose", overlay: OverlayController? = nil, onChanged: (@MainActor (Int) -> Void)? = nil)
+Dropdown(key: Key? = nil, options: [String], selected: Int?, placeholder: String = "Choose", overlay: OverlayController? = nil, onChanged: (@MainActor (Int) -> Void)? = nil)
 ```
 
 - `overlay`: with an `OverlayController` whose `Overlay` is above the dropdown, the list floats over the content under the field, and a tap outside it closes it. With nil the list opens in the layout and pushes content down.
@@ -874,99 +935,99 @@ MaterialDropdown(key: Key? = nil, options: [String], selected: Int?, placeholder
 - `selected`: the index of the chosen option, or nil.
 - `onChanged`: receives the index of the picked option.
 
-### `MaterialDialog` and `showMaterialDialog`
+### `Dialog` and `showDialog`
 
-A modal dialog with a title, a message and buttons. Put it in the tree yourself, or call `showMaterialDialog`, which inserts it through the overlay and returns its `OverlayEntry`.
+A modal dialog with a title, a message and buttons. Put it in the tree yourself, or call `showDialog`, which inserts it through the overlay and returns its `OverlayEntry`.
 
 ```swift
-MaterialDialog(
+Dialog(
     key: Key? = nil,
     title: String,
     message: String,
-    actions: [MaterialDialogAction] = [],
+    actions: [DialogAction] = [],
     barrierDismissible: Bool = true,
     onDismiss: (@MainActor () -> Void)? = nil)
 
-showMaterialDialog(title: String, message: String, actions: [MaterialDialogAction] = [], barrierDismissible: Bool = true) -> OverlayEntry
+showDialog(title: String, message: String, actions: [DialogAction] = [], barrierDismissible: Bool = true) -> OverlayEntry
 ```
 
 Both also have a block form that replaces `message` with several widgets stacked in a column:
 
 ```swift
-MaterialDialog(title: "Confirm", actions: [MaterialDialogAction("OK")]) {
+Dialog(title: "Confirm", actions: [DialogAction("OK")]) {
     Text("First line")
     Text("Second line")
 }
-showMaterialDialog(title: String, actions: [MaterialDialogAction] = [], barrierDismissible: Bool = true, @WidgetBuilder content: () -> [any Widget]) -> OverlayEntry
+showDialog(title: String, actions: [DialogAction] = [], barrierDismissible: Bool = true, @WidgetBuilder content: () -> [any Widget]) -> OverlayEntry
 ```
 
-- `MaterialDialogAction(_ label: String, onPressed: (@MainActor () -> Void)? = nil)`: the last action is the usual confirm button.
+- `DialogAction(_ label: String, onPressed: (@MainActor () -> Void)? = nil)`: the last action is the usual confirm button.
 
-### `MaterialContextMenu` and `MaterialContextArea`
+### `ContextMenu` and `ContextArea`
 
-A menu of items at a position. `MaterialContextArea` opens it on a right click over `child`.
+A menu of items at a position. `ContextArea` opens it on a right click over `child`.
 
 ```swift
-MaterialContextMenu(key: Key? = nil, position: Offset, items: [MaterialMenuItem], onDismiss: (@MainActor () -> Void)? = nil)
-MaterialContextArea(key: Key? = nil, controller: OverlayController, items: [MaterialMenuItem], child: any Widget)
+ContextMenu(key: Key? = nil, position: Offset, items: [MenuItem], onDismiss: (@MainActor () -> Void)? = nil)
+ContextArea(key: Key? = nil, controller: OverlayController, items: [MenuItem], child: any Widget)
 ```
 
-- `MaterialMenuItem(_ label: String, onPressed: (@MainActor () -> Void)? = nil)`.
-- `showMaterialContextMenu(at: Offset, items: [MaterialMenuItem]) -> OverlayEntry` opens the menu through the overlay.
+- `MenuItem(_ label: String, onPressed: (@MainActor () -> Void)? = nil)`.
+- `showContextMenu(at: Offset, items: [MenuItem]) -> OverlayEntry` opens the menu through the overlay.
 
-### `MaterialAppBar`
+### `AppBar`
 
 The bar at the top of a scaffold.
 
 ```swift
-MaterialAppBar(_ title: String, key: Key? = nil, leading: (any Widget)? = nil, actions: [any Widget] = [])
+AppBar(_ title: String, key: Key? = nil, leading: (any Widget)? = nil, actions: [any Widget] = [])
 ```
 
 - `leading`: for example a back button, or nil.
 - `actions`: widgets at the trailing edge.
 
-### `MaterialScaffold`
+### `Scaffold`
 
 The page layout: an optional app bar above a body.
 
 ```swift
-MaterialScaffold(key: Key? = nil, appBar: (any Widget)? = nil, body: any Widget)
-MaterialScaffold(key: Key? = nil, appBar: (any Widget)? = nil, @WidgetBuilder body: () -> [any Widget])
+Scaffold(key: Key? = nil, appBar: (any Widget)? = nil, body: any Widget)
+Scaffold(key: Key? = nil, appBar: (any Widget)? = nil, @WidgetBuilder body: () -> [any Widget])
 ```
 
 The block form stacks several widgets in a column.
 
 ```swift
-MaterialScaffold(
-    appBar: MaterialAppBar("Todos"),
+Scaffold(
+    appBar: AppBar("Todos"),
     body: Text("Hello"))
 ```
 
-### `MaterialCard`
+### `Card`
 
 A raised surface around `child`, with 16 points of padding.
 
 ```swift
-MaterialCard(key: Key? = nil, child: any Widget)
-MaterialCard(key: Key? = nil, @WidgetBuilder child: () -> [any Widget])
+Card(key: Key? = nil, child: any Widget)
+Card(key: Key? = nil, @WidgetBuilder child: () -> [any Widget])
 ```
 
 The block form stacks several widgets in a column.
 
-### `MaterialDivider`
+### `Divider`
 
 A one-point line in the outline colour.
 
 ```swift
-MaterialDivider(key: Key? = nil)
+Divider(key: Key? = nil)
 ```
 
-### `MaterialListTile`
+### `ListTile`
 
 A row with a title, an optional subtitle and an optional tap action.
 
 ```swift
-MaterialListTile(_ title: String, subtitle: String? = nil, key: Key? = nil, onTap: (@MainActor () -> Void)? = nil)
+ListTile(_ title: String, subtitle: String? = nil, key: Key? = nil, onTap: (@MainActor () -> Void)? = nil)
 ```
 
 ---
@@ -1135,6 +1196,8 @@ Modifiers return `any Widget`, so a chain cannot call a method that exists only 
 - **Children:** most layout widgets take `children: [any Widget]`, or a trailing `@WidgetBuilder` block. The builder supports `if`, `if`/`else` and `for`.
 
 ## Notes
+
+`RootWidget` sits at the top of every tree. `runApp` creates it, so apps do not construct one.
 
 - The parameter lists come from the source. Not every widget has its own test. The Todo app uses `Text`, `TextField`, `ListView.builder`, `Row`, `Column`, `Expanded`, `Padding`, `ColoredBox`, `SizedBox`, `GestureDetector`, `Semantics`, `Navigator` and `ListenableBuilder`. Check `Tests/` for coverage before relying on a widget you do not see in the examples.
 - Parameter lists above are copied from the source at the time of writing. If one changes, the source is the authority.

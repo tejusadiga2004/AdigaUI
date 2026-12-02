@@ -205,18 +205,18 @@ Not started, with the reason:
 
 | ID | Item | Size | Depends on |
 | --- | --- | --- | --- |
-| P8-1 | Block (`@WidgetBuilder`) syntax for container children: `MaterialCard`, `MaterialScaffold` body, `MaterialDialog`. | S | your decision, see below |
-| P8-2 | `MaterialDropdown` and `MaterialTooltip` floating over content, through `Overlay`. | M | E15 overlays |
+| P8-1 | Block (`@WidgetBuilder`) syntax for container children: `Card`, `Scaffold` body, `Dialog`. | S | your decision, see below |
+| P8-2 | `Dropdown` and `Tooltip` floating over content, through `Overlay`. | M | E15 overlays |
 | P8-3 | Tooltip delay (needs timers from P4-4). | S | P4-4 |
-| P8-4 | `MaterialSlider` tap to set the value. | S | none |
+| P8-4 | `Slider` tap to set the value. | S | none |
 | P8-5 | Cupertino dark appearance. | M | P6-2 (theme) |
 | P8-6 | Material and Cupertino goldens for each widget. | M | none |
 
 **Status: implemented in the Material and Cupertino packages, with two framework additions.**
-- P8-1: block forms for `MaterialCard`, `MaterialScaffold` (body) and `MaterialDialog` (and `showMaterialDialog`), as extra initialisers. The `message:` forms are unchanged. This took the `@WidgetBuilder` decision as proposed.
-- P8-2: `MaterialTooltip` and `MaterialDropdown` take an optional `overlay: OverlayController`. With one, the bubble or list is inserted into the overlay at the widget's window position (new `Element.globalFrame`), takes no layout space, and a dropdown's scrim closes it on an outside tap. With nil they keep the old inline behaviour. They do not find an `Overlay` on their own; no inherited overlay exists yet. Not moved to fit near a window edge.
+- P8-1: block forms for `Card`, `Scaffold` (body) and `Dialog` (and `showDialog`), as extra initialisers. The `message:` forms are unchanged. This took the `@WidgetBuilder` decision as proposed.
+- P8-2: `Tooltip` and `Dropdown` take an optional `overlay: OverlayController`. With one, the bubble or list is inserted into the overlay at the widget's window position (new `Element.globalFrame`), takes no layout space, and a dropdown's scrim closes it on an outside tap. With nil they keep the old inline behaviour. They do not find an `Overlay` on their own; no inherited overlay exists yet. Not moved to fit near a window edge.
 - P8-3: the tooltip waits `waitDuration` (500 ms default) before showing. It uses an `AnimationController` as the timer, so it needs the ticker from Phase 7. Leaving early cancels it.
-- P8-4: `MaterialSlider` sets the value on a tap. This needed `onTapAt` on `Listener`, `GestureDetector` and `RenderPointerListener`, which reports the tap in the widget's own coordinates.
+- P8-4: `Slider` sets the value on a tap. This needed `onTapAt` on `Listener`, `GestureDetector` and `RenderPointerListener`, which reports the tap in the widget's own coordinates.
 - Roles: Material switch, checkbox, radio and slider, and `CupertinoSwitch`, now use the Phase 6 roles (`toggle`, `checkbox`, `radio`, `slider`) with `toggled` and `value`, so the state is no longer in the label.
 - P8-5: `CupertinoTheme` has switch tracks, alert background, separator, destructive colour and `brightness`; `CupertinoTheme.dark()`, `CupertinoTheme.system(_:)` and `CupertinoColors.Dark`. With no theme above, `context.cupertinoTheme` follows `MediaQuery.platformBrightness`. Buttons, switch, navigation bar and alert all read the theme.
 - P8-6: golden images for buttons, selection controls, slider, tabs, surfaces, scaffold, open dropdown, tooltip, dialog and context menu (Material, light and dark where it matters), and for buttons, switches, navigation bar and alert (Cupertino, light and dark): 21 goldens (13 Material, 8 Cupertino) under each package's `Tests/.../Goldens`. They are rendered by the software backend, which draws no text, so they check shapes, colours and layout, not labels. A Skia golden pass on a Mac is still to do.

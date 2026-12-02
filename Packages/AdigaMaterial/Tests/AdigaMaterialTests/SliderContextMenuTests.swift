@@ -14,7 +14,7 @@ private final class Readings {
 @Suite struct SliderContextMenuTests {
     @Test func draggingTheThumbRightRaisesTheValue() {
         let readings = Readings()
-        let tester = WidgetTester(MaterialSlider(value: 0.5, width: 200, label: "Volume", onChanged: { readings.value = $0 }))
+        let tester = WidgetTester(Slider(value: 0.5, width: 200, label: "Volume", onChanged: { readings.value = $0 }))
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .down, position: Offset(dx: 50, dy: 20)))
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .move, position: Offset(dx: 90, dy: 20)))
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .up, position: Offset(dx: 90, dy: 20)))
@@ -24,7 +24,7 @@ private final class Readings {
     }
 
     @Test func aSliderWithoutAHandlerDoesNotChangeItsValue() {
-        let tester = WidgetTester(MaterialSlider(value: 0.5, width: 200, label: "Volume"))
+        let tester = WidgetTester(Slider(value: 0.5, width: 200, label: "Volume"))
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .down, position: Offset(dx: 50, dy: 20)))
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .move, position: Offset(dx: 90, dy: 20)))
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .up, position: Offset(dx: 90, dy: 20)))
@@ -35,9 +35,9 @@ private final class Readings {
     @Test func aRightClickOpensTheMenuAndAnItemRunsAndCloses() throws {
         let readings = Readings()
         let controller = OverlayController()
-        let tester = WidgetTester(Overlay(controller: controller, child: MaterialContextArea(
+        let tester = WidgetTester(Overlay(controller: controller, child: ContextArea(
             controller: controller,
-            items: [MaterialMenuItem("Copy", onPressed: { readings.picked += 1 })],
+            items: [MenuItem("Copy", onPressed: { readings.picked += 1 })],
             child: Text("Target"))))
         #expect(tester.find(text: "Copy").isEmpty)
 
@@ -56,9 +56,9 @@ private final class Readings {
 
     @Test func tappingOutsideTheMenuClosesIt() {
         let controller = OverlayController()
-        let tester = WidgetTester(Overlay(controller: controller, child: MaterialContextArea(
+        let tester = WidgetTester(Overlay(controller: controller, child: ContextArea(
             controller: controller,
-            items: [MaterialMenuItem("Copy")],
+            items: [MenuItem("Copy")],
             child: Text("Target"))))
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .up, position: Offset(dx: 5, dy: 5), button: .secondary))
         tester.pump()

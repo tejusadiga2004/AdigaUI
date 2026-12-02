@@ -1,7 +1,7 @@
 import Adiga
 
 /// A Material 3 divider: a 1-point line in the outline-variant colour (E20-S2-T6).
-public struct MaterialDivider: ComponentWidget {
+public struct Divider: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
 
@@ -18,7 +18,7 @@ public struct MaterialDivider: ComponentWidget {
 /// A Material 3 card: a surface with a rounded outline and 16 points of padding around its content (E20-S2-T6).
 ///
 /// The card is flat: Material 3 "elevated" shadows are not drawn, so it has no elevation parameter.
-public struct MaterialCard: ComponentWidget {
+public struct Card: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The content of the card.
@@ -46,7 +46,7 @@ public struct MaterialCard: ComponentWidget {
 ///
 /// The tile has the `.button` role when it can be tapped and `.text` otherwise. The title and subtitle show one line
 /// each; longer text ends in an ellipsis.
-public struct MaterialListTile: ComponentWidget {
+public struct ListTile: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// The main line of text.

@@ -4,7 +4,7 @@ import Adiga
 ///
 /// The switch is controlled: it shows `value`, and the app changes `value` in `onChanged`. Screen readers get the
 /// switch role and its on or off state.
-public struct MaterialSwitch: ComponentWidget {
+public struct Switch: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// Whether the switch is on.
@@ -56,7 +56,7 @@ public struct MaterialSwitch: ComponentWidget {
 }
 
 /// A Material 3 checkbox with an optional label (E20-S2-T3). Tapping it reports the new value.
-public struct MaterialCheckbox: ComponentWidget {
+public struct Checkbox: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// Whether the box is checked.
@@ -114,7 +114,7 @@ public struct MaterialCheckbox: ComponentWidget {
 /// A Material 3 radio button with an optional label (E20-S2-T3). Tapping an unselected radio reports its selection.
 ///
 /// Radios are controlled: put one per choice, and select the chosen one in `onSelected`.
-public struct MaterialRadio: ComponentWidget {
+public struct Radio: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
     /// Whether this choice is selected.
