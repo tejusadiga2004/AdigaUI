@@ -46,6 +46,9 @@ public struct Text: ComponentWidget {
     /// How the lines are placed across the width.
     public var alignment: TextAlignment
 
+    /// The spans of a rich text (`Text.rich`), or nil for plain text. When set, `text` is its plain text.
+    public var span: TextSpan?
+
     /// Creates a text widget.
     public init(
         _ text: String, key: Key? = nil, style: TextStyle? = nil,
@@ -56,6 +59,18 @@ public struct Text: ComponentWidget {
         self.style = style
         self.maxLines = maxLines
         self.alignment = alignment
+        self.span = nil
+    }
+
+    /// A text widget that draws `span` and its children, each in its own style (Flutter's Text.rich). Unset style
+    /// fields come from `style`, or from the `DefaultTextStyle` above when it is nil.
+    public static func rich(
+        _ span: TextSpan, key: Key? = nil, style: TextStyle? = nil,
+        maxLines: Int? = nil, alignment: TextAlignment = .start
+    ) -> Text {
+        var widget = Text(span.plainText, key: key, style: style, maxLines: maxLines, alignment: alignment)
+        widget.span = span
+        return widget
     }
 
     /// The same text showing at most `lines` lines (nil for no limit), with an ellipsis after the last one.
@@ -74,8 +89,9 @@ public struct Text: ComponentWidget {
 
     /// Resolves the style and hands the text to a leaf that owns the `RenderText`.
     public func build(context: any BuildContext) -> any Widget {
-        TextLeaf(text: text, style: style ?? context.defaultTextStyle ?? TextStyle(),
-                 maxLines: maxLines, alignment: alignment)
+        let resolved = style ?? context.defaultTextStyle ?? TextStyle()
+        let runs = span?.flattened(base: resolved) ?? []
+        return TextLeaf(text: text, style: resolved, maxLines: maxLines, alignment: alignment, runs: runs)
     }
 }
 
@@ -86,9 +102,10 @@ struct TextLeaf: LeafRenderObjectWidget {
     var style: TextStyle
     var maxLines: Int?
     var alignment: TextAlignment
+    var runs: [StyledRun] = []
 
     func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderText(text: text, style: style, maxLines: maxLines, alignment: alignment)
+        RenderText(text: text, style: style, maxLines: maxLines, alignment: alignment, runs: runs)
     }
 
     func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
@@ -97,5 +114,6 @@ struct TextLeaf: LeafRenderObjectWidget {
         box.style = style
         box.maxLines = maxLines
         box.alignment = alignment
+        box.runs = runs
     }
 }

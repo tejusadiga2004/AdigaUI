@@ -69,10 +69,10 @@ public struct CupertinoDialog: ComponentWidget {
         var buttons: [any Widget] = []
         for (position, action) in actions.enumerated() {
             if position > 0 {
-                buttons.append(SizedBox(width: 1, child: ColoredBox(color: CupertinoColors.separator)))
+                buttons.append(SizedBox(width: 1, child: ColoredBox(color: theme.separator)))
             }
             var style = theme.body
-            style.color = action.isDestructive ? CupertinoColors.systemRed : theme.primary
+            style.color = action.isDestructive ? theme.destructive : theme.primary
             var press: (@MainActor () -> Void)?
             if let handler = action.onPressed {
                 press = {
@@ -88,14 +88,14 @@ public struct CupertinoDialog: ComponentWidget {
         }
 
         let card = SizedBox(width: 270, child: DecoratedBox(
-            color: CupertinoColors.alertBackground, cornerRadius: 13,
+            color: theme.alertBackground, cornerRadius: 13,
             child: Column(mainAxisSize: .min, children: [
                 // No nested Column here: a Column fills the height it is given, which pushed the button row out.
                 Padding(padding: EdgeInsets(top: 19, left: 16, bottom: 0, right: 16),
                         child: Text(title, style: titleStyle).multilineTextAlignment(.center)),
                 Padding(padding: EdgeInsets(top: 6, left: 16, bottom: 19, right: 16),
                         child: Text(message, style: messageStyle).multilineTextAlignment(.center)),
-                SizedBox(height: 1, child: ColoredBox(color: CupertinoColors.separator)),
+                SizedBox(height: 1, child: ColoredBox(color: theme.separator)),
                 SizedBox(height: 44, child: Row(children: buttons)),
             ])
         ))

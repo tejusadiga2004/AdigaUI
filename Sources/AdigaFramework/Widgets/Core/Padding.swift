@@ -2,7 +2,7 @@ import AdigaFoundation
 
 /// Insets its child by `padding` (Flutter's Padding).
 ///
-/// Not yet: directional insets (`EdgeInsetsDirectional`).
+/// For insets by reading order, use `DirectionalPadding`.
 public struct Padding: SingleChildRenderObjectWidget {
     /// Identity among siblings.
     public var key: Key?

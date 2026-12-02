@@ -173,6 +173,18 @@ int adiga_skia_draw_shadow(adiga_skia_canvas* canvas, const float* points, const
 int adiga_skia_draw_image(adiga_skia_canvas* canvas, const uint8_t* rgba, size_t byte_count,
                           int32_t width, int32_t height, float left, float top, float right, float bottom);
 
+/// Draws an RGBA8 image stretched over the tile rectangle (tile_left, tile_top, tile_right, tile_bottom) and repeated
+/// across the area rectangle (area_left, area_top, area_right, area_bottom), in local space. `repeat_x` and `repeat_y`
+/// are 0 or 1: a repeating axis tiles, and a non-repeating axis draws the tile once (decal). `quality` is 0 for
+/// nearest-neighbour, 1 for bilinear with mipmaps, and 2 for cubic (Mitchell). Painting is clipped to the area, and the
+/// canvas clip and matrix apply. Returns -1 for the same invalid inputs as adiga_skia_draw_image, for an area or tile
+/// that is empty or not finite, for a repeat or quality value out of range, or when Skia cannot create the shader.
+int adiga_skia_draw_image_tiled(adiga_skia_canvas* canvas, const uint8_t* rgba, size_t byte_count,
+                                int32_t width, int32_t height,
+                                float tile_left, float tile_top, float tile_right, float tile_bottom,
+                                float area_left, float area_top, float area_right, float area_bottom,
+                                int32_t repeat_x, int32_t repeat_y, int32_t quality);
+
 /// Fills or strokes a path given as polylines (same layout and validation as adiga_skia_clip_polygons).
 /// `closed[i]` is 1 when contour i is closed, 0 when open (open contours are only meaningful for strokes).
 int adiga_skia_draw_polygons(adiga_skia_canvas* canvas, const float* points, const int32_t* counts,
@@ -244,6 +256,36 @@ int adiga_skia_measure_text(const char* utf8, int32_t length, const char* family
 int adiga_skia_draw_text(adiga_skia_canvas* canvas, const char* utf8, int32_t length, const char* family, float size,
                          int32_t weight, int32_t italic, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float width,
                          int32_t max_lines, int32_t align);
+
+/// One styled piece of a rich paragraph (P4-6). `utf8` points to `length` bytes of UTF-8 and `family` may be NULL for the
+/// platform font. The pieces are laid out as one paragraph, in order, so they wrap together.
+typedef struct adiga_skia_span {
+    const char* utf8;
+    int32_t length;
+    const char* family;
+    float size;
+    int32_t weight;
+    int32_t italic;
+    uint8_t r, g, b, a;
+} adiga_skia_span;
+
+/// Lays out the spans as one paragraph wrapped at `width`, like adiga_skia_measure_text. Returns -1 when an output pointer
+/// is NULL, `count` is not positive, a span is malformed, or the platform has no text.
+int adiga_skia_measure_spans(const adiga_skia_span* spans, int32_t count, float width, float* out_width,
+                             float* out_height, int32_t* out_lines, int32_t max_lines, int32_t align);
+
+/// Draws the spans as one paragraph with its top-left corner at the canvas origin, like adiga_skia_draw_text.
+int adiga_skia_draw_spans(adiga_skia_canvas* canvas, const adiga_skia_span* spans, int32_t count, float width,
+                          int32_t max_lines, int32_t align);
+
+/// Caret position in text wrapped at `width` (multi-line fields, P4-5): writes the caret's x from the left edge and the top
+/// of its line. Returns -1 when an output pointer is NULL, `width` is not positive and finite, or the text is malformed.
+int adiga_skia_text_wrapped_caret(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
+                                  int32_t italic, float width, int32_t utf16_offset, float* out_x, float* out_y);
+
+/// The UTF-16 offset of the character boundary nearest to (x, y) in text wrapped at `width`.
+int adiga_skia_text_wrapped_offset(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
+                                   int32_t italic, float width, float x, float y, int32_t* out_offset);
 
 /// Caret position for single-line text: writes the x of the caret before UTF-16 unit `utf16_offset`, from the left edge.
 int adiga_skia_text_caret_x(const char* utf8, int32_t length, const char* family, float size, int32_t weight,

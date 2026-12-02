@@ -42,6 +42,9 @@ public final class PipelineOwner {
     /// widths, which is enough for layout in a tree without a runtime.
     public var textLayout: any TextLayoutEngine = ApproximateTextLayout()
 
+    /// Timers for render objects that animate, or nil when no runtime drives the tree. `AppRuntime` sets it.
+    public var timers: FrameTimers?
+
     /// Creates an owner with no root and no focus manager. `AppRuntime` sets `focusManager` and `textLayout`.
     public init() {}
 
@@ -141,7 +144,8 @@ public final class PipelineOwner {
         return [
             SemanticsNode(
                 rect: rect, label: semantic.label, role: semantic.role, children: childNodes,
-                performTap: semantic.onTap, hint: semantic.hint)
+                performTap: semantic.onTap, hint: semantic.hint, value: semantic.value,
+                isToggled: semantic.isToggled)
         ]
     }
 

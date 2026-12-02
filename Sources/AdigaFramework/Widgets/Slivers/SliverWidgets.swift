@@ -9,27 +9,43 @@ public struct Viewport: MultiChildRenderObjectWidget {
     public var key: Key?
     /// The controller that scrolls this viewport. Optional: without one the viewport stays at offset zero.
     public var controller: ScrollController?
-    /// The slivers, top to bottom.
+    /// The axis the slivers scroll along.
+    public var scrollDirection: Axis
+    /// Whether the content starts at the far end of the viewport.
+    public var reverse: Bool
+    /// How far beyond each edge slivers are laid out and kept, in logical points.
+    public var cacheExtent: Double
+    /// The slivers, top to bottom (or left to right when horizontal).
     public var children: [any Widget]
 
     /// Creates a viewport.
-    public init(key: Key? = nil, controller: ScrollController? = nil, children: [any Widget] = []) {
+    public init(
+        key: Key? = nil, controller: ScrollController? = nil, scrollDirection: Axis = .vertical,
+        reverse: Bool = false, cacheExtent: Double = 0, children: [any Widget] = []
+    ) {
         self.key = key
         self.controller = controller
+        self.scrollDirection = scrollDirection
+        self.reverse = reverse
+        self.cacheExtent = cacheExtent
         self.children = children
     }
 
     /// Creates a `RenderViewport` at the controller's offset and attaches the controller to it.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        let viewport = RenderViewport(scrollOffset: controller?.offset ?? 0)
+        let viewport = RenderViewport(
+            scrollOffset: controller?.offset ?? 0, axis: scrollDirection, reverse: reverse, cacheExtent: cacheExtent)
         controller?.attach(viewport)
         return viewport
     }
 
-    /// Re-attaches the controller, which also gives the viewport the current offset.
+    /// Re-attaches the controller, which also gives the viewport the current offset, axis and extents.
     public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
-        guard let viewport = renderObject as? RenderViewport, let controller else { return }
-        controller.attach(viewport)
+        guard let viewport = renderObject as? RenderViewport else { return }
+        viewport.axis = scrollDirection
+        viewport.reverse = reverse
+        viewport.cacheExtent = cacheExtent
+        controller?.attach(viewport)
     }
 }
 
@@ -63,27 +79,54 @@ public struct SliverGrid: MultiChildRenderObjectWidget {
     public var crossAxisCount: Int
     /// Height of each row, in logical points.
     public var mainAxisExtent: Double
+    /// Space between columns, in logical points.
+    public var crossAxisSpacing: Double
+    /// Space between rows, in logical points.
+    public var mainAxisSpacing: Double
+    /// Width over height of each cell, or nil to use `mainAxisExtent`. Takes priority over `childHeights`.
+    public var childAspectRatio: Double?
+    /// The height of each child, by index, or nil to use `mainAxisExtent`.
+    public var childHeights: [Double]?
     /// The box children, filled row by row.
     public var children: [any Widget]
 
     /// Creates a sliver grid.
-    public init(key: Key? = nil, crossAxisCount: Int, mainAxisExtent: Double, children: [any Widget] = []) {
+    public init(
+        key: Key? = nil,
+        crossAxisCount: Int,
+        mainAxisExtent: Double,
+        crossAxisSpacing: Double = 0,
+        mainAxisSpacing: Double = 0,
+        childAspectRatio: Double? = nil,
+        childHeights: [Double]? = nil,
+        children: [any Widget] = []
+    ) {
         self.key = key
         self.crossAxisCount = crossAxisCount
         self.mainAxisExtent = mainAxisExtent
+        self.crossAxisSpacing = crossAxisSpacing
+        self.mainAxisSpacing = mainAxisSpacing
+        self.childAspectRatio = childAspectRatio
+        self.childHeights = childHeights
         self.children = children
     }
 
     /// Creates a `RenderSliverGrid` with these dimensions.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderSliverGrid(crossAxisCount: crossAxisCount, mainAxisExtent: mainAxisExtent)
+        RenderSliverGrid(
+            crossAxisCount: crossAxisCount, mainAxisExtent: mainAxisExtent, crossAxisSpacing: crossAxisSpacing,
+            mainAxisSpacing: mainAxisSpacing, childAspectRatio: childAspectRatio, childHeights: childHeights)
     }
 
-    /// Updates the column count and row height on an existing grid.
+    /// Updates the grid's dimensions, spacing and cell sizes on an existing grid.
     public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
         guard let grid = renderObject as? RenderSliverGrid else { return }
         grid.crossAxisCount = crossAxisCount
         grid.mainAxisExtent = mainAxisExtent
+        grid.crossAxisSpacing = crossAxisSpacing
+        grid.mainAxisSpacing = mainAxisSpacing
+        grid.childAspectRatio = childAspectRatio
+        grid.childHeights = childHeights
     }
 }
 

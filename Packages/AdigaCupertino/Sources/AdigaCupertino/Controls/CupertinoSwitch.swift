@@ -2,8 +2,8 @@ import Adiga
 
 /// A Cupertino switch (E20-S3-T1): a 51 by 31 point track, green when on, with a white thumb.
 ///
-/// The switch is controlled: it shows `value`, and tapping it reports the opposite value through `onChanged`. The
-/// accessibility label gives the state, since the framework has no toggled role yet.
+/// The switch is controlled: it shows `value`, and tapping it reports the opposite value through `onChanged`. Screen
+/// readers get the switch role and its on or off state.
 public struct CupertinoSwitch: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
@@ -21,8 +21,9 @@ public struct CupertinoSwitch: ComponentWidget {
 
     public func build(context: any BuildContext) -> any Widget {
         let on = value
+        let theme = context.cupertinoTheme
         let track = SizedBox(width: 51, height: 31, child: Stack(children: [
-            DecoratedBox(color: on ? CupertinoColors.systemGreen : CupertinoColors.switchOffTrack, cornerRadius: 15.5)
+            DecoratedBox(color: on ? theme.switchOnTrack : theme.switchOffTrack, cornerRadius: 15.5)
                 .positioned(left: 0, top: 0, right: 0, bottom: 0),
             DecoratedBox(color: CupertinoColors.white, cornerRadius: 13.5)
                 .positioned(left: on ? 22 : 2, top: 2, width: 27, height: 27),
@@ -33,6 +34,6 @@ public struct CupertinoSwitch: ComponentWidget {
             toggle = { handler(!on) }
         }
         let tappable = GestureDetector(onTap: toggle, child: track)
-        return Semantics(label: on ? "On" : "Off", role: .button, onTap: toggle, child: tappable)
+        return Semantics(label: "Switch", role: .toggle, onTap: toggle, toggled: on, child: tappable)
     }
 }

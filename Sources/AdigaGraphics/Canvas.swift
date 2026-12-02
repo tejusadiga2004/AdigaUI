@@ -18,6 +18,9 @@ public enum DrawCommand: Hashable, Sendable {
     case transform(Matrix4)
     /// Draws `image` stretched over the destination rectangle, given in the current local coordinates.
     case drawImage(RasterImage, Rect)
+    /// Draws `image` stretched over `tile`, repeated as `repeat` allows, and painted only inside `area`. Both rectangles
+    /// are in the current local coordinates. Filtering follows `quality`. Only the Skia backend repeats and filters.
+    case drawImageTiled(RasterImage, tile: Rect, area: Rect, repetition: ImageRepeat, quality: ImageFilterQuality)
     /// Fills the path with `shadow.color`, moved by `shadow.offset`, and blurred with a Gaussian sigma of
     /// `shadow.blurRadius / 2` (0 means no blur). The path itself is not drawn.
     case drawShadow(Path, Shadow)
@@ -102,6 +105,13 @@ public struct Canvas: Sendable {
         commands.append(.drawImage(image, rect))
     }
 
+    /// Draws `image` stretched over `tile` and repeated inside `area`, sampled with `quality`. See `DrawCommand`.
+    public mutating func drawImageTiled(
+        _ image: RasterImage, tile: Rect, area: Rect, repetition: ImageRepeat, quality: ImageFilterQuality
+    ) {
+        commands.append(.drawImageTiled(image, tile: tile, area: area, repetition: repetition, quality: quality))
+    }
+
     /// Records a shadow of `path`: filled with `shadow.color`, moved by `shadow.offset` and blurred with
     /// sigma `shadow.blurRadius / 2`. The path itself is not drawn. Backends may ignore the blur.
     public mutating func drawShadow(_ path: Path, _ shadow: Shadow) {
@@ -166,6 +176,8 @@ extension Picture {
                 }
             case .drawImage(_, let rect):
                 add(deviceBounds(rect, matrices[top], 0))
+            case .drawImageTiled(_, _, let area, _, _):
+                add(deviceBounds(area, matrices[top], 0))
             case .drawShadow(let path, let shadow):
                 if let b = path.bounds {
                     // The blur reaches 3 sigma past the moved shape on each side.

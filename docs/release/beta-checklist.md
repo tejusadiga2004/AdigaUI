@@ -61,7 +61,7 @@ Limits to state in the beta notes (from `docs/writing-an-app.md`, section 13):
 - No animation API. State changes are immediate.
 - No safe area. Layout uses the whole window.
 - Scroll wheel scale on a Logitech mouse is not calibrated (an assumed 10 points per line).
-- Hot reload restarts the app and loses state.
+- Hot reload restarts the app. It keeps `Codable` `@State`; other state is lost.
 - Tooltip and dropdown push content down rather than floating over it.
 - The slider supports drag but not tap.
 - Switches, checkboxes, radios and sliders use the button role, because the framework has no toggled or slider role.

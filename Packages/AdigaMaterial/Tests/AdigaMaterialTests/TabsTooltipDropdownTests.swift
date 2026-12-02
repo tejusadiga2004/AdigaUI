@@ -34,7 +34,7 @@ private final class Pick {
     }
 
     @Test func tooltipShowsWhileTheCursorIsOverIt() {
-        let tester = WidgetTester(MaterialTooltip(message: "Save the file", child: Text("Save")))
+        let tester = WidgetTester(MaterialTooltip(message: "Save the file", waitDuration: .zero, child: Text("Save")))
         #expect(tester.find(text: "Save the file").isEmpty)
         _ = tester.runtime.handlePointerEvent(PointerEvent(phase: .hover, position: Offset(dx: 2, dy: 2)))
         tester.pump()

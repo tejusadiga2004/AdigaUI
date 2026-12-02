@@ -73,6 +73,9 @@ public struct SoftwareBackend: RenderBackend {
                 draw(path, paint: paint, state: stack[top], into: &fb)
             case .drawImage(let image, let rect):
                 drawImage(image, in: rect, state: stack[top], into: &fb)
+            case .drawImageTiled(let image, let tile, _, _, _):
+                // Repeat and filtering are Skia-only. The software backend draws one nearest-neighbour tile.
+                drawImage(image, in: tile, state: stack[top], into: &fb)
             case .drawShadow(let path, let shadow):
                 drawShadow(path, shadow, state: stack[top], into: &fb)
             case .drawText:

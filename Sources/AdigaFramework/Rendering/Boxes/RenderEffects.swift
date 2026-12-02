@@ -138,12 +138,12 @@ public final class RenderTransform: RenderProxyBox {
     }
 }
 
-/// Fills its rectangle with `color` and strokes a border of `borderWidth` in `borderColor`, with rounded corners of
-/// `cornerRadius` (Flutter's BoxDecoration on a RenderDecoratedBox, M1 subset: solid color and border only).
-///
-/// Not yet: gradients, shadows and per-side borders.
+/// Fills its rectangle with a color or gradient, strokes a border, and casts an optional shadow (Flutter's
+/// BoxDecoration on a RenderDecoratedBox). Corners are rounded by `cornerRadius`, or by `cornerRadii` per corner. A
+/// border is one stroke by `borderWidth` and `borderColor`, or four edges with `sides`; with different edges the corners
+/// are square. `paintsForeground` draws the decoration over the child instead of under it.
 public final class RenderDecoratedBox: RenderProxyBox {
-    /// Fill color, or nil for none.
+    /// Fill color, or nil for none. Ignored while `gradient` is set.
     public var color: Color? {
         didSet {
             if oldValue != color {
@@ -152,7 +152,7 @@ public final class RenderDecoratedBox: RenderProxyBox {
         }
     }
 
-    /// Corner radius in logical points.
+    /// Corner radius in logical points, used for every corner unless `cornerRadii` is set.
     public var cornerRadius: Double {
         didSet {
             if oldValue != cornerRadius {
@@ -161,7 +161,16 @@ public final class RenderDecoratedBox: RenderProxyBox {
         }
     }
 
-    /// Border width in logical points. Zero draws no border.
+    /// The radius of each corner, or nil to use `cornerRadius` on every corner.
+    public var cornerRadii: CornerRadii? {
+        didSet {
+            if oldValue != cornerRadii {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// Border width in logical points. Zero draws no border. Used when `sides` is nil.
     public var borderWidth: Double {
         didSet {
             if oldValue != borderWidth {
@@ -170,10 +179,46 @@ public final class RenderDecoratedBox: RenderProxyBox {
         }
     }
 
-    /// Border color.
+    /// Border color. Used when `sides` is nil.
     public var borderColor: Color {
         didSet {
             if oldValue != borderColor {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// The four edges of the border, or nil to use `borderWidth` and `borderColor` as one stroke.
+    public var sides: BorderSides? {
+        didSet {
+            if oldValue != sides {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// A gradient that replaces the fill color, or nil for a solid fill.
+    public var gradient: LinearGradient? {
+        didSet {
+            if oldValue != gradient {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// A radial gradient that replaces the fill color, used when `gradient` is nil.
+    public var radialGradient: RadialGradient? {
+        didSet {
+            if oldValue != radialGradient {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// A sweep gradient that replaces the fill color, used when `gradient` and `radialGradient` are nil.
+    public var sweepGradient: SweepGradient? {
+        didSet {
+            if oldValue != sweepGradient {
                 markNeedsPaint()
             }
         }
@@ -188,6 +233,15 @@ public final class RenderDecoratedBox: RenderProxyBox {
         }
     }
 
+    /// True to paint the decoration over the child, as a foreground decoration. False paints it under the child.
+    public var paintsForeground: Bool {
+        didSet {
+            if oldValue != paintsForeground {
+                markNeedsPaint()
+            }
+        }
+    }
+
     /// Creates a decorated box with an optional child.
     public init(
         color: Color? = nil,
@@ -195,40 +249,103 @@ public final class RenderDecoratedBox: RenderProxyBox {
         borderWidth: Double = 0,
         borderColor: Color = .black,
         shadow: Shadow? = nil,
+        cornerRadii: CornerRadii? = nil,
+        sides: BorderSides? = nil,
+        gradient: LinearGradient? = nil,
+        radialGradient: RadialGradient? = nil,
+        sweepGradient: SweepGradient? = nil,
+        paintsForeground: Bool = false,
         child: RenderBox? = nil
     ) {
         self.color = color
         self.cornerRadius = cornerRadius
+        self.cornerRadii = cornerRadii
         self.borderWidth = borderWidth
         self.borderColor = borderColor
+        self.sides = sides
+        self.gradient = gradient
+        self.radialGradient = radialGradient
+        self.sweepGradient = sweepGradient
         self.shadow = shadow
+        self.paintsForeground = paintsForeground
         super.init()
         self.child = child
     }
 
     public override func paint(into canvas: inout Canvas, offset: Offset) {
+        if paintsForeground {
+            super.paint(into: &canvas, offset: offset)
+            paintDecoration(into: &canvas, offset: offset)
+        } else {
+            paintDecoration(into: &canvas, offset: offset)
+            super.paint(into: &canvas, offset: offset)
+        }
+    }
+
+    private func paintDecoration(into canvas: inout Canvas, offset: Offset) {
         let rect = Rect.fromOriginSize(offset, size)
+        let radii = cornerRadii ?? .all(cornerRadius)
         if let shadow {
             var path = Path()
-            path.addRRect(RRect(rect: rect, radius: cornerRadius))
+            path.addRRect(outline(rect, radii))
             canvas.drawShadow(path, shadow)
         }
-        if let color {
-            if cornerRadius > 0 {
-                canvas.drawRRect(RRect(rect: rect, radius: cornerRadius), Paint(color: color))
-            } else {
-                canvas.drawRect(rect, Paint(color: color))
-            }
+        if let gradient {
+            paintFill(rect, radii, Paint(color: .black, shader: gradient.shader(in: rect)), into: &canvas)
+        } else if let radialGradient {
+            paintFill(rect, radii, Paint(color: .black, shader: radialGradient.shader(in: rect)), into: &canvas)
+        } else if let sweepGradient {
+            paintFill(rect, radii, Paint(color: .black, shader: sweepGradient.shader(in: rect)), into: &canvas)
+        } else if let color {
+            paintFill(rect, radii, Paint(color: color), into: &canvas)
         }
-        if borderWidth > 0 {
-            // The stroke is centered on its path, so the path is inset by half the width to stay inside the box.
-            let inset = borderWidth / 2
-            let path = rect.inflated(by: -inset)
+        paintBorder(rect, radii, into: &canvas)
+    }
+
+    private func paintFill(_ rect: Rect, _ radii: CornerRadii, _ paint: Paint, into canvas: inout Canvas) {
+        if radii.isRounded {
+            canvas.drawRRect(outline(rect, radii), paint)
+        } else {
+            canvas.drawRect(rect, paint)
+        }
+    }
+
+    private func paintBorder(_ rect: Rect, _ radii: CornerRadii, into canvas: inout Canvas) {
+        guard let sides, !sides.isUniform else {
+            // One stroke: centered on its path, so the path is inset by half the width to stay inside the box.
+            let width = sides?.top.width ?? borderWidth
+            guard width > 0 else { return }
+            let color = sides?.top.color ?? borderColor
+            let inset = width / 2
             canvas.drawRRect(
-                RRect(rect: path, radius: Swift.max(0, cornerRadius - inset)),
-                Paint(color: borderColor, style: .stroke, strokeWidth: borderWidth))
+                outline(rect.inflated(by: -inset), radii.reduced(by: inset)),
+                Paint(color: color, style: .stroke, strokeWidth: width))
+            return
         }
-        super.paint(into: &canvas, offset: offset)
+        // Four edges of different widths or colors: each is a filled band along one side of the box.
+        if sides.top.width > 0 {
+            canvas.drawRect(Rect.fromLTWH(rect.left, rect.top, rect.width, sides.top.width), Paint(color: sides.top.color))
+        }
+        if sides.bottom.width > 0 {
+            canvas.drawRect(
+                Rect.fromLTWH(rect.left, rect.bottom - sides.bottom.width, rect.width, sides.bottom.width),
+                Paint(color: sides.bottom.color))
+        }
+        if sides.left.width > 0 {
+            canvas.drawRect(Rect.fromLTWH(rect.left, rect.top, sides.left.width, rect.height), Paint(color: sides.left.color))
+        }
+        if sides.right.width > 0 {
+            canvas.drawRect(
+                Rect.fromLTWH(rect.right - sides.right.width, rect.top, sides.right.width, rect.height),
+                Paint(color: sides.right.color))
+        }
+    }
+
+    private func outline(_ rect: Rect, _ radii: CornerRadii) -> RRect {
+        RRect(
+            rect: rect,
+            topLeft: .circular(radii.topLeft), topRight: .circular(radii.topRight),
+            bottomRight: .circular(radii.bottomRight), bottomLeft: .circular(radii.bottomLeft))
     }
 }
 

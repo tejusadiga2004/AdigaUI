@@ -67,10 +67,19 @@ TextField(controller: input, focusNode: focus, style: TextStyle(fontSize: 16))
 Draws a raster image.
 
 ```swift
-Image(key: Key? = nil, image: RasterImage, fit: BoxFit = .contain)
+Image(
+    key: Key? = nil,
+    image: RasterImage,
+    fit: BoxFit = .contain,
+    repeatMode: ImageRepeat = .noRepeat,
+    filterQuality: ImageFilterQuality = .nearest)
 ```
 
 - `fit`: how the image fills its box (`.contain`, and the other `BoxFit` values).
+- `repeatMode`: `.noRepeat`, `.repeatX`, `.repeatY` or `.repeatXY`. The image is tiled at the size `fit` gives it.
+- `filterQuality`: `.nearest` (sharp, the default), `.linear` (smooth) or `.high` (cubic).
+
+`repeatMode` and `filterQuality` take effect on the Skia backend, which the app assumes is present. The software backend draws one nearest-neighbour copy. Images are decoded with `SkiaImageCodec` in `AdigaSkia`, which reads PNG, JPEG, WebP, GIF, BMP and ICO.
 
 ---
 
@@ -90,6 +99,13 @@ Padding(padding: .all(16), child: Text("Hello"))
 
 `EdgeInsets` has `.all(_:)` and `.symmetric(horizontal:vertical:)`.
 
+For insets by reading order, use `DirectionalPadding` with `EdgeInsetsDirectional`. `start` is the left in left-to-right text and the right in right-to-left text. The direction comes from the nearest `Directionality`, which defaults to `.ltr`:
+
+```swift
+DirectionalPadding(padding: EdgeInsetsDirectional(top: 8, start: 16, bottom: 8, end: 0), child: Text("Hello"))
+Directionality(direction: .rtl, child: app)
+```
+
 ### `SizedBox`
 
 A fixed-size box, or a spacer when it has no child.
@@ -103,6 +119,10 @@ SizedBox(height: 12)                       // vertical gap
 SizedBox(width: 64, height: 36, child: button)
 ```
 
+- `SizedBox.expand(child:)` takes all the space its parent offers, in both directions.
+- `SizedBox.shrink(child:)` takes no space.
+- A nil dimension is left to the parent, so `SizedBox(height: 64)` does not stretch its child's width. Use `crossAxisAlignment: .stretch` in a `Column` for that.
+
 ### `ConstrainedBox`
 
 Limits the child's size to the given `BoxConstraints`.
@@ -113,16 +133,41 @@ ConstrainedBox(key: Key? = nil, constraints: BoxConstraints, child: (any Widget)
 
 ### `Container`
 
-A convenience box with optional padding, colour, width and height around a child.
+A convenience box that combines alignment, padding, a fill or decoration, size limits, margin and a transform around a child. It wraps, from the inside out: the child, `Align`, `Padding`, `DecoratedBox` or `ColoredBox`, `ConstrainedBox`, `Padding` for the margin, and `Transform`.
 
 ```swift
 Container(
     key: Key? = nil,
+    alignment: Alignment? = nil,
     padding: EdgeInsets? = nil,
     color: Color? = nil,
+    decoration: BoxDecoration? = nil,
+    foregroundDecoration: BoxDecoration? = nil,
     width: Double? = nil,
     height: Double? = nil,
+    constraints: BoxConstraints? = nil,
+    margin: EdgeInsets? = nil,
+    transform: Matrix4? = nil,
+    transformAlignment: Alignment = .center,
     child: (any Widget)? = nil)
+```
+
+- `alignment`: places the child inside the box.
+- `padding`: space between the fill and the child.
+- `color`: a solid fill. Use `decoration` for a border or rounded corners. Do not set both `color` and `decoration.color`.
+- `decoration`: a `BoxDecoration` with `color`, `cornerRadius`, `borderWidth`, `borderColor` and `shadow`. Gradients and per-side borders are not supported.
+- `width`, `height`, `constraints`: size limits. `width` and `height` pin that dimension inside `constraints`.
+- `margin`: space outside the box, which the fill does not cover.
+- `transform` and `transformAlignment`: a matrix applied when painting. Layout is unchanged.
+
+A child-less container with no bounded size expands to the largest size its parent allows, so `Container(color: Colors.blue)` fills the space it is given. A child-less container with both `width` and `height` takes that size.
+
+```swift
+Container(
+    width: 120,
+    height: 64,
+    decoration: BoxDecoration(color: Colors.blue, cornerRadius: 8),
+    child: Text("Save").centered())
 ```
 
 ### `ColoredBox`
@@ -162,13 +207,18 @@ Sizes the child to a width-to-height ratio.
 AspectRatio(key: Key? = nil, aspectRatio: Double, child: (any Widget)? = nil)
 ```
 
+The child gets the largest width that keeps the ratio inside the constraints, so a bounded height that is smaller wins. The ratio holds whenever the constraints allow it. If they cannot (for example a minimum width that needs a taller box than the maximum height allows), the size is clamped and the ratio is lost.
+
 ### `FittedBox`
 
 Scales the child to fit its box.
 
 ```swift
-FittedBox(key: Key? = nil, fit: BoxFit = .contain, child: (any Widget)? = nil)
+FittedBox(key: Key? = nil, fit: BoxFit = .contain, alignment: Alignment = .center, child: (any Widget)? = nil)
 ```
+
+- `fit`: `.contain`, `.cover`, `.fill`, `.none`, or `.scaleDown`. `.scaleDown` behaves like `.contain` but never enlarges the child.
+- `alignment`: where the scaled child sits in the box. Centred by default.
 
 ### `LayoutBuilder`
 
@@ -193,11 +243,14 @@ LayoutBuilder { context, constraints in
 Lay children out in a line. `Row` is horizontal, `Column` is vertical, and `Flex` takes the direction explicitly.
 
 ```swift
-Row(key: Key? = nil, children: [any Widget] = [])
-Row(key: Key? = nil) { /* @WidgetBuilder content */ }
-Column(key: Key? = nil, children: [any Widget] = [])
-Flex(key: Key? = nil, direction: Axis, children: [any Widget] = [])
+Row(key: Key? = nil, mainAxisAlignment: MainAxisAlignment = .start, crossAxisAlignment: CrossAxisAlignment = .start, children: [any Widget] = [])
+Column(key: Key? = nil, mainAxisSize: MainAxisSize = .max, mainAxisAlignment: MainAxisAlignment = .start, crossAxisAlignment: CrossAxisAlignment = .start, children: [any Widget] = [])
+Flex(key: Key? = nil, direction: Axis, mainAxisSize: MainAxisSize = .max, mainAxisAlignment: MainAxisAlignment = .start, crossAxisAlignment: CrossAxisAlignment = .start, children: [any Widget] = [])
 ```
+
+- `mainAxisAlignment` places the children along the line when there is space left over: `.start`, `.end`, `.center`, `.spaceBetween` (one child sits at the start), `.spaceAround` or `.spaceEvenly`.
+- `crossAxisAlignment` places each child across the line: `.start`, `.end`, `.center`, or `.stretch`. `.stretch` makes each child as tall (in a `Row`) or as wide (in a `Column`) as the line, when that size is bounded. A child-less `ColoredBox` fills it, so a column of colour bars takes the column's width.
+- `mainAxisSize: .min` makes the line only as long as its children, so there is no space to align into.
 
 Each form also takes the children as a trailing `@WidgetBuilder` block.
 
@@ -206,6 +259,11 @@ Column {
     Text("Title")
     SizedBox(height: 12)
     Text("Body")
+}
+
+Column(crossAxisAlignment: .stretch) {
+    ColoredBox(color: Colors.black).sized(height: 64)
+    Text("Caption")
 }
 ```
 
@@ -238,9 +296,12 @@ Spacer(key: Key? = nil, flex: Int = 1)
 Layers children on top of each other. Use `Positioned` to place a child at fixed offsets.
 
 ```swift
-Stack(key: Key? = nil, children: [any Widget] = [])
-Stack(key: Key? = nil) { /* @WidgetBuilder content */ }
+Stack(key: Key? = nil, alignment: Alignment = .topLeft, fit: StackFit = .loose, children: [any Widget] = [])
+Stack(key: Key? = nil, alignment: Alignment = .topLeft, fit: StackFit = .loose) { /* @WidgetBuilder content */ }
 ```
+
+- `alignment`: where children that are not `Positioned` sit inside the stack.
+- `fit`: how those children are constrained. `.loose` lets them be smaller than the stack, `.expand` forces them to the stack's biggest bounded size, and `.passthrough` gives them the stack's own constraints.
 
 ### `Positioned`
 
@@ -271,8 +332,55 @@ Wrap(
     direction: Axis = .horizontal,
     spacing: Double = 0,
     runSpacing: Double = 0,
+    alignment: WrapAlignment = .start,
+    runAlignment: WrapAlignment = .start,
+    crossAlignment: WrapCrossAlignment = .start,
     children: [any Widget] = [])
 ```
+
+- `alignment`: spreads the children along each run, measured against the longest run.
+- `runAlignment`: spreads the runs across the cross axis, when the box is taller or wider than the runs need.
+- `crossAlignment`: places each child across its run: `.start`, `.end` or `.center`.
+
+---
+
+## Animation
+
+Animations follow Flutter. A change in a value runs over a duration, one step per frame. A tree that no runtime drives (no `TickerScope`) jumps straight to the new value.
+
+### `TweenAnimationBuilder`
+
+Animates from the last `value` to the new one whenever it changes, and builds with the value in between. The first build shows `value` as is. `Value` must be `Lerpable` (`Double`, `Offset`, `Size`, `Rect`, `EdgeInsets`, `Color`, or your own).
+
+```swift
+TweenAnimationBuilder(
+    key: Key? = nil, value: Value, duration: Duration, curve: Curve = .linear,
+    builder: (any BuildContext, Value) -> any Widget)
+```
+
+### `AnimatedOpacity`, `AnimatedPadding`, `AnimatedContainer`
+
+`Opacity`, `Padding` and a sized, coloured box that move to new values over `duration`. A nil `width`, `height` or `color` on `AnimatedContainer` is not animated.
+
+```swift
+AnimatedOpacity(key: Key? = nil, opacity: Double, duration: Duration, curve: Curve = .linear, child: (any Widget)? = nil)
+AnimatedPadding(key: Key? = nil, padding: EdgeInsets, duration: Duration, curve: Curve = .linear, child: (any Widget)? = nil)
+AnimatedContainer(
+    key: Key? = nil, width: Double? = nil, height: Double? = nil, color: Color? = nil,
+    padding: EdgeInsets = .zero, duration: Duration, curve: Curve = .linear, child: (any Widget)? = nil)
+```
+
+### `AnimationController`
+
+For animations you drive yourself. It is a `ChangeNotifier`, so `ListenableBuilder(listenable: controller)` rebuilds on each step. Create it where it lives as long as its widget, with `context.tickerScheduler`, and call `dispose()` when the widget goes away.
+
+```swift
+let controller = AnimationController(scheduler: context.tickerScheduler, duration: .milliseconds(300))
+controller.forward()               // or reverse(), animate(to:curve:), repeat(reverse:), stop(), reset()
+let width = Tween(begin: 100.0, end: 200.0).transform(Curve.easeInOut.transform(controller.value))
+```
+
+`Curve` has `linear`, `easeIn`, `easeOut`, `easeInOut`, `fastOutSlowIn`, `bounceOut`, `cubic(a, b, c, d)`, `flipped` and `interval(begin, end)`.
 
 ---
 
@@ -296,7 +404,7 @@ Transform(key: Key? = nil, matrix: Matrix4, pivot: Alignment = .topLeft, child: 
 
 ### `DecoratedBox`
 
-Draws a background colour and a border, with rounded corners.
+Draws a background colour or gradient, a border, and an optional shadow.
 
 ```swift
 DecoratedBox(
@@ -306,8 +414,23 @@ DecoratedBox(
     borderWidth: Double = 0,
     borderColor: Color = .black,
     shadow: Shadow? = nil,
+    cornerRadii: CornerRadii? = nil,
+    sides: BorderSides? = nil,
+    gradient: LinearGradient? = nil,
+    radialGradient: RadialGradient? = nil,
+    sweepGradient: SweepGradient? = nil,
+    paintsForeground: Bool = false,
     child: (any Widget)? = nil)
 ```
+
+- `cornerRadii`: a radius for each corner (`CornerRadii(topLeft:topRight:bottomRight:bottomLeft:)`). It overrides `cornerRadius`.
+- `sides`: a width and colour for each edge (`BorderSides(top:right:bottom:left:)` with `BorderSide(width:color:)`). It overrides `borderWidth` and `borderColor`. When the edges differ, the corners are square.
+- `gradient`: a `LinearGradient(begin:end:colors:stops:)`, which replaces `color` as the fill. `begin` and `end` are alignments in the box.
+- `radialGradient`: a `RadialGradient(center:radius:colors:stops:)`. `radius` is a fraction of the shorter side.
+- `sweepGradient`: a `SweepGradient(center:startAngle:endAngle:colors:stops:)`, with angles in radians.
+
+When several gradients are set, the linear one wins, then the radial one, then the sweep one. Each replaces `color` as the fill.
+- `paintsForeground`: draws the decoration over the child instead of under it.
 
 ### `ClipRect`, `ClipRRect` and `ClipPath`
 
@@ -449,8 +572,10 @@ CustomScrollView(key: Key? = nil, controller: ScrollController, slivers: [any Wi
 
 A scrolling list of children. For long lists use `ListView.builder`, which builds only the rows on screen.
 
+`scrollDirection: .horizontal` stacks the rows left to right. A horizontal list scrolls with the horizontal wheel or trackpad, or with a wheel that reports only vertical movement. It has no scrollbar yet, and it does not respond to horizontal drags. `ListView.builder` is vertical only.
+
 ```swift
-ListView(key: Key? = nil, controller: ScrollController, children: [any Widget] = [])
+ListView(key: Key? = nil, controller: ScrollController, scrollDirection: Axis = .vertical, children: [any Widget] = [])
 
 ListView.builder(
     key: Key? = nil,
@@ -605,20 +730,27 @@ Builder(key: Key? = nil, builder: @escaping @MainActor (any BuildContext) -> any
 
 ### `Theme`
 
-Provides an accent colour to the widgets below it.
+Provides an accent colour, the surface colours and named text styles to the widgets below it. Only `accent` is required; the rest default to a light or dark set from `brightness`.
 
 ```swift
-Theme(key: Key? = nil, accent: Color, child: (any Widget)? = nil)
+Theme(
+    key: Key? = nil, accent: Color, brightness: Brightness = .light,
+    background: Color? = nil, surface: Color? = nil, onSurface: Color? = nil, error: Color? = nil, divider: Color? = nil,
+    textTheme: TextTheme? = nil, child: (any Widget)? = nil)
 ```
+
+`TextTheme` has `headline`, `title`, `body`, `label` and `caption` styles. `TextTheme.standard(color:)` gives the defaults. Read the theme with `context.theme`.
 
 ### `MediaQuery`
 
-Provides the window size, device pixel ratio and dark-mode flag. Read it through `MediaQueryData`.
+Provides the window size, device pixel ratio, dark-mode flag, safe-area insets and text scale. Read it through `MediaQueryData`.
 
 ```swift
 MediaQuery(key: Key? = nil, data: MediaQueryData, child: (any Widget)? = nil)
-MediaQueryData(size: Size, devicePixelRatio: Double, isDarkMode: Bool)
+MediaQueryData(size: Size, devicePixelRatio: Double, isDarkMode: Bool, safeAreaInsets: EdgeInsets = .zero, textScaleFactor: Double = 1)
 ```
+
+`platformBrightness` gives the appearance as a `Brightness`. No host reports real safe-area or text-scale values yet.
 
 ---
 
@@ -699,7 +831,7 @@ MaterialRadio(selected: Bool, label: String? = nil, key: Key? = nil, onSelected:
 
 ### `MaterialSlider`
 
-A horizontal slider from 0 to 1. Supports drag only.
+A horizontal slider from 0 to 1. Drag the thumb, or tap the track to set the value where it landed. Screen readers get the slider role with the value as a percentage.
 
 ```swift
 MaterialSlider(key: Key? = nil, value: Double, width: Double = 240, label: String = "Slider", onChanged: (@MainActor (Double) -> Void)? = nil)
@@ -720,19 +852,24 @@ MaterialTabs(key: Key? = nil, labels: [String], selected: Int, bodies: [any Widg
 
 ### `MaterialTooltip`
 
-Shows `message` above `child` while the pointer is over it.
+Shows `message` below `child` while the pointer is over it, after `waitDuration`.
 
 ```swift
-MaterialTooltip(key: Key? = nil, message: String, child: any Widget)
+MaterialTooltip(key: Key? = nil, message: String, waitDuration: Duration = .milliseconds(500), overlay: OverlayController? = nil, child: any Widget)
 ```
+
+- `waitDuration`: how long the pointer must stay before the bubble shows. Leaving earlier cancels it. `.zero` shows at once.
+- `overlay`: with an `OverlayController` whose `Overlay` is above the tooltip, the bubble floats over the content and takes no pointer events. With nil it is part of the layout and pushes `child` down.
 
 ### `MaterialDropdown`
 
-A closed field that opens a list of options. The list pushes content down.
+A closed field that opens a list of options.
 
 ```swift
-MaterialDropdown(key: Key? = nil, options: [String], selected: Int?, placeholder: String = "Choose", onChanged: (@MainActor (Int) -> Void)? = nil)
+MaterialDropdown(key: Key? = nil, options: [String], selected: Int?, placeholder: String = "Choose", overlay: OverlayController? = nil, onChanged: (@MainActor (Int) -> Void)? = nil)
 ```
+
+- `overlay`: with an `OverlayController` whose `Overlay` is above the dropdown, the list floats over the content under the field, and a tap outside it closes it. With nil the list opens in the layout and pushes content down.
 
 - `selected`: the index of the chosen option, or nil.
 - `onChanged`: receives the index of the picked option.
@@ -751,6 +888,16 @@ MaterialDialog(
     onDismiss: (@MainActor () -> Void)? = nil)
 
 showMaterialDialog(title: String, message: String, actions: [MaterialDialogAction] = [], barrierDismissible: Bool = true) -> OverlayEntry
+```
+
+Both also have a block form that replaces `message` with several widgets stacked in a column:
+
+```swift
+MaterialDialog(title: "Confirm", actions: [MaterialDialogAction("OK")]) {
+    Text("First line")
+    Text("Second line")
+}
+showMaterialDialog(title: String, actions: [MaterialDialogAction] = [], barrierDismissible: Bool = true, @WidgetBuilder content: () -> [any Widget]) -> OverlayEntry
 ```
 
 - `MaterialDialogAction(_ label: String, onPressed: (@MainActor () -> Void)? = nil)`: the last action is the usual confirm button.
@@ -784,7 +931,10 @@ The page layout: an optional app bar above a body.
 
 ```swift
 MaterialScaffold(key: Key? = nil, appBar: (any Widget)? = nil, body: any Widget)
+MaterialScaffold(key: Key? = nil, appBar: (any Widget)? = nil, @WidgetBuilder body: () -> [any Widget])
 ```
+
+The block form stacks several widgets in a column.
 
 ```swift
 MaterialScaffold(
@@ -798,7 +948,10 @@ A raised surface around `child`, with 16 points of padding.
 
 ```swift
 MaterialCard(key: Key? = nil, child: any Widget)
+MaterialCard(key: Key? = nil, @WidgetBuilder child: () -> [any Widget])
 ```
+
+The block form stacks several widgets in a column.
 
 ### `MaterialDivider`
 
@@ -820,11 +973,11 @@ MaterialListTile(_ title: String, subtitle: String? = nil, key: Key? = nil, onTa
 
 ## Cupertino widgets (`AdigaCupertino`)
 
-A separate package, `Packages/AdigaCupertino`, with the module `AdigaCupertino`. Add it with `import AdigaCupertino`. The widgets use the Apple system colours from `CupertinoTheme`, in the light appearance only. Dark appearance is not provided yet.
+A separate package, `Packages/AdigaCupertino`, with the module `AdigaCupertino`. Add it with `import AdigaCupertino`. The widgets use the Apple system colours from `CupertinoTheme`, in the light or the dark appearance. With no `CupertinoTheme` above them they follow the system appearance from `MediaQuery`.
 
 ### `CupertinoTheme`
 
-Provides the accent, background, label colours and body text style to a subtree. Read it with `context.cupertinoTheme`.
+Provides the accent, background, label colours, body text style, switch tracks, alert background, separator and destructive colour to a subtree. Read it with `context.cupertinoTheme`. `CupertinoTheme.dark()` gives the dark set, and `CupertinoTheme.system(_:child:)` the set for a `Brightness`.
 
 ```swift
 CupertinoTheme(
@@ -833,10 +986,16 @@ CupertinoTheme(
     background: Color = CupertinoColors.systemGroupedBackground,
     label: Color = CupertinoColors.labelColor,
     body: TextStyle = TextStyle(fontSize: 17, color: CupertinoColors.labelColor),
+    switchOnTrack: Color = CupertinoColors.systemGreen,
+    switchOffTrack: Color = CupertinoColors.switchOffTrack,
+    alertBackground: Color = CupertinoColors.alertBackground,
+    separator: Color = CupertinoColors.separator,
+    destructive: Color = CupertinoColors.systemRed,
+    brightness: Brightness = .light,
     child: (any Widget)? = nil)
 ```
 
-`CupertinoColors` holds the fixed colours: `systemBlue`, `systemGroupedBackground`, `labelColor`, `systemGreen`, `switchOffTrack`, `white`, `systemRed`, `alertBackground`, `separator`.
+`CupertinoColors` holds the light colours: `systemBlue`, `systemGroupedBackground`, `labelColor`, `systemGreen`, `switchOffTrack`, `white`, `systemRed`, `alertBackground`, `separator`. `CupertinoColors.Dark` holds the dark ones.
 
 ### `CupertinoButton`
 
@@ -956,7 +1115,7 @@ Each modifier is one wrapper widget. The wrapper is listed in brackets.
 
 Modifiers return `any Widget`, so a chain cannot call a method that exists only on the concrete widget type. **Font and colour caveat.** `foregroundColor`, `font`, `bold` and `italic` change the text style for every `Text` below them that has no `style` of its own. A `Text` with its own `style` ignores them. They do not affect images or other widgets, unlike SwiftUI, which applies `foregroundColor` more widely. They read the inherited style when the widget builds, so they still work when a parent changes the style.
 
-`clipShape` for a circle is not included: a circle needs the child's size, which is only known at layout time, and `ClipPath` takes a fixed path.
+`clipShape(.circle)` is available. It uses `ClipOval`, which takes the child's size at layout time.
 
 ## Writing your own widgets
 

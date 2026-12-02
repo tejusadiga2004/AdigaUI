@@ -3,8 +3,8 @@ import AdigaFoundation
 /// What a sliver is given by its viewport each layout: how far it is scrolled, how much of the viewport is left, and
 /// the cross-axis size (Flutter's `SliverConstraints`, vertical subset).
 ///
-/// v1 supports a top-to-bottom main axis only. Growth is always forward, so Flutter's axis direction, growth
-/// direction and reverse-scroll fields are omitted.
+/// The main axis is `axis`: top to bottom for `.vertical`, left to right for `.horizontal`. Growth is always forward, so
+/// Flutter's growth direction and reverse-scroll fields are omitted.
 public struct SliverConstraints: Hashable, Sendable {
     /// How far the sliver's content has scrolled past the top of the viewport, in logical points. Zero while the
     /// leading edge is still visible.
@@ -15,6 +15,8 @@ public struct SliverConstraints: Hashable, Sendable {
     public var remainingPaintExtent: Double
     /// Main-axis extent of the viewport, in logical points.
     public var viewportMainAxisExtent: Double
+    /// The axis the slivers scroll along. Vertical by default.
+    public var axis: Axis
     /// Cross-axis extent (the width, for a vertical list), in logical points.
     public var crossAxisExtent: Double
     /// Scroll offset at which the cache area starts, relative to `scrollOffset`, in logical points.
@@ -31,7 +33,8 @@ public struct SliverConstraints: Hashable, Sendable {
         viewportMainAxisExtent: Double,
         crossAxisExtent: Double,
         cacheOrigin: Double = 0,
-        remainingCacheExtent: Double
+        remainingCacheExtent: Double,
+        axis: Axis = .vertical
     ) {
         self.scrollOffset = scrollOffset
         self.overlap = overlap
@@ -40,6 +43,7 @@ public struct SliverConstraints: Hashable, Sendable {
         self.crossAxisExtent = crossAxisExtent
         self.cacheOrigin = cacheOrigin
         self.remainingCacheExtent = remainingCacheExtent
+        self.axis = axis
     }
 }
 
@@ -57,6 +61,9 @@ public struct SliverGeometry: Hashable, Sendable {
     public var cacheExtent: Double
     /// Whether the sliver paints outside its own extent, so the viewport must not clip it away.
     public var hasVisualOverflow: Bool
+    /// How far the viewport should move its scroll offset, in logical points, so that the content the sliver anchored
+    /// stays where it was. Zero when nothing needs correcting. The viewport lays out again after applying it.
+    public var scrollOffsetCorrection: Double
 
     /// Creates sliver geometry. `layoutExtent` defaults to `paintExtent`, which is the common case.
     public init(
@@ -65,7 +72,8 @@ public struct SliverGeometry: Hashable, Sendable {
         maxPaintExtent: Double = 0,
         layoutExtent: Double? = nil,
         cacheExtent: Double = 0,
-        hasVisualOverflow: Bool = false
+        hasVisualOverflow: Bool = false,
+        scrollOffsetCorrection: Double = 0
     ) {
         self.scrollExtent = scrollExtent
         self.paintExtent = paintExtent
@@ -73,6 +81,7 @@ public struct SliverGeometry: Hashable, Sendable {
         self.layoutExtent = layoutExtent ?? paintExtent
         self.cacheExtent = cacheExtent
         self.hasVisualOverflow = hasVisualOverflow
+        self.scrollOffsetCorrection = scrollOffsetCorrection
     }
 
     /// A sliver with no extent. A sliver that is scrolled past its end, or is not visible, reports this.

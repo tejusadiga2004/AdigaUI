@@ -1,15 +1,15 @@
 import AdigaFoundation
 import AdigaGraphics
 
-/// A sliver that stacks box children top to bottom (Flutter's RenderSliverList, vertical subset).
+/// A sliver that stacks box children along the scroll axis (Flutter's RenderSliverList).
 ///
-/// Each child is laid out at the full cross-axis width of the viewport and with its own height. The children are
-/// stacked in order, and each child's offset is stored in its `BoxParentData`. Only the children that overlap the
-/// visible range are painted or hit-tested.
+/// Vertically, each child is laid out at the full width of the viewport and with its own height, stacked top to bottom.
+/// Horizontally, each child is laid out at the full height and with its own width, stacked left to right. Each child's
+/// offset is stored in its `BoxParentData`. Only the children that overlap the visible range are painted or hit-tested.
 ///
 /// Children are created eagerly by the caller. Lazy creation comes with `SliverChildDelegate` (E14-S3-T1).
 ///
-/// Not yet: lazy children, keep-alive, and horizontal lists.
+/// Not yet: keep-alive.
 public final class RenderSliverList: RenderSliver {
     /// The children in order. Set them with `setChildren(_:)`.
     public private(set) var children: [RenderBox] = []
@@ -81,35 +81,69 @@ public final class RenderSliverList: RenderSliver {
 
     /// Lays out each child at the cross-axis width and stacks them. The scroll extent is the sum of the child
     /// heights; the paint extent is the part of it that lies in the remaining viewport space after the scroll offset.
+    /// The child that anchors the scroll position: the first one that was visible at the last layout, and where it was.
+    /// When rows are inserted above it, the anchor moves, and the scroll offset is corrected so it stays in place.
+    private weak var anchor: RenderBox?
+    private var anchorOffset: Double = 0
+
     public override func performSliverLayout(_ constraints: SliverConstraints) -> SliverGeometry {
-        let width = constraints.crossAxisExtent
+        let cross = constraints.crossAxisExtent
+        let horizontal = constraints.axis == .horizontal
+        // Choose the anchor from the positions of the last layout, before the children move.
+        let anchorIsNew = anchor == nil || !children.contains(where: { $0 === anchor })
+        let previousAnchorOffset = anchorIsNew ? 0 : anchorOffset
+
         var position = 0.0
         for child in children {
-            child.layout(
-                BoxConstraints(minWidth: width, maxWidth: width, minHeight: 0, maxHeight: .infinity),
-                parentUsesSize: true)
-            (child.parentData as? BoxParentData)?.offset = Offset(dx: 0, dy: position)
-            position += child.size.height
+            if horizontal {
+                child.layout(
+                    BoxConstraints(minWidth: 0, maxWidth: .infinity, minHeight: cross, maxHeight: cross),
+                    parentUsesSize: true)
+                (child.parentData as? BoxParentData)?.offset = Offset(dx: position, dy: 0)
+                position += child.size.width
+            } else {
+                child.layout(
+                    BoxConstraints(minWidth: cross, maxWidth: cross, minHeight: 0, maxHeight: .infinity),
+                    parentUsesSize: true)
+                (child.parentData as? BoxParentData)?.offset = Offset(dx: 0, dy: position)
+                position += child.size.height
+            }
         }
+
+        // An anchored row that moved asks the viewport to scroll by the same amount, so it stays where it was. A newly
+        // chosen anchor (the first layout, or its row was removed) has no earlier position to hold, so it asks for no
+        // correction. A correction never scrolls before the start of the content.
+        var correction = 0.0
+        if anchorIsNew {
+            anchor = children.first { mainOffset(of: $0) + mainExtent(of: $0) > constraints.scrollOffset }
+        } else if let anchor {
+            correction = Swift.max(mainOffset(of: anchor) - previousAnchorOffset, -constraints.scrollOffset)
+        }
+        anchorOffset = anchor.map { mainOffset(of: $0) } ?? 0
         let paintExtent = Swift.min(Swift.max(position - constraints.scrollOffset, 0), constraints.remainingPaintExtent)
-        return SliverGeometry(scrollExtent: position, paintExtent: paintExtent, maxPaintExtent: position)
+        return SliverGeometry(
+            scrollExtent: position, paintExtent: paintExtent, maxPaintExtent: position,
+            scrollOffsetCorrection: correction)
     }
 
-    /// Paints the children that overlap the visible range, at their stacked positions.
+    /// Paints the children that overlap the visible range, extended by the cache on each side, at their stacked
+    /// positions.
     public override func paint(into canvas: inout Canvas, offset: Offset) {
-        let visibleStart = sliverConstraints?.scrollOffset ?? 0
-        let visibleEnd = visibleStart + (sliverConstraints?.remainingPaintExtent ?? 0)
+        let cacheBefore = Swift.max(0, -(sliverConstraints?.cacheOrigin ?? 0))
+        let visibleStart = (sliverConstraints?.scrollOffset ?? 0) - cacheBefore
+        let visibleEnd = (sliverConstraints?.scrollOffset ?? 0) + (sliverConstraints?.remainingPaintExtent ?? 0)
+            + cacheBefore
         for child in children {
-            let top = mainOffset(of: child)
-            guard top + child.size.height > visibleStart, top < visibleEnd else { continue }
-            child.paintNode(into: &canvas, offset: offset + Offset(dx: 0, dy: top))
+            let start = mainOffset(of: child)
+            guard start + mainExtent(of: child) > visibleStart, start < visibleEnd else { continue }
+            child.paintNode(into: &canvas, offset: offset + alongAxis(start))
         }
     }
 
     /// Hit tests the children in reverse paint order, in each child's coordinates.
     public override func hitTestChildren(_ result: inout HitTestResult, position: Offset) -> Bool {
         for child in children.reversed() {
-            let local = position - Offset(dx: 0, dy: mainOffset(of: child))
+            let local = position - alongAxis(mainOffset(of: child))
             if child.hitTest(&result, position: local) {
                 return true
             }
@@ -117,8 +151,24 @@ public final class RenderSliverList: RenderSliver {
         return false
     }
 
-    /// The top edge of `child` in the sliver's coordinates, as stored by the last layout.
+    /// Whether the sliver scrolls horizontally, as of the last layout.
+    private var horizontal: Bool {
+        sliverConstraints?.axis == .horizontal
+    }
+
+    /// The leading edge of `child` along the scroll axis, in the sliver's coordinates, as stored by the last layout.
     private func mainOffset(of child: RenderBox) -> Double {
-        (child.parentData as? BoxParentData)?.offset.dy ?? 0
+        let offset = (child.parentData as? BoxParentData)?.offset ?? .zero
+        return horizontal ? offset.dx : offset.dy
+    }
+
+    /// The extent of `child` along the scroll axis.
+    private func mainExtent(of child: RenderBox) -> Double {
+        horizontal ? child.size.width : child.size.height
+    }
+
+    /// An offset `distance` along the scroll axis, from the origin.
+    private func alongAxis(_ distance: Double) -> Offset {
+        horizontal ? Offset(dx: distance, dy: 0) : Offset(dx: 0, dy: distance)
     }
 }

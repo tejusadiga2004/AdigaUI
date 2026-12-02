@@ -79,7 +79,7 @@ from any folder and needs no AdigaUI checkout.
    adiga run MyApp
    ```
 
-   `adiga watch MyApp` does the same and rebuilds and restarts the app whenever a Swift file under `Sources/` changes.
+   `adiga watch MyApp` does the same and rebuilds and restarts the app whenever a Swift file under `Sources/` changes, keeping `Codable` `@State` across the restart.
    `swift run MyApp` also works, because the project is a normal Swift package.
 
 3. Edit `Sources/MyApp/main.swift` to change the app. The starter app has an app bar, a centred counter and a Material

@@ -12,6 +12,9 @@ import AdigaFoundation
 internal final class DynamicPropertyStore {
     private var storage: [any DynamicBox] = []
     private var installed = false
+
+    /// The persistent boxes, in declaration order. Empty before mount and after unmount.
+    var boxes: [any DynamicBox] { storage }
     private var subscriptions: [ObjectIdentifier: ModelSubscription] = [:]
 
     /// Installs or updates storage for `widget`. Call on mount and on every update, before building.
@@ -28,6 +31,7 @@ internal final class DynamicPropertyStore {
                 box.owner = owner
             }
             installed = true
+            owner.owner?.restoration?.restore(storage, into: owner)
         }
         subscribe(to: observableModels(of: widget), owner: owner)
     }

@@ -10,7 +10,9 @@ import AdigaGraphics
 /// so the code that reads or subscribes to it runs inside `MainActor.assumeIsolated`. `@unchecked Sendable` lets the
 /// repaint listener capture the bar; it is only ever called on the main actor.
 ///
-/// Not yet: horizontal bars, dragging the thumb (needs the gesture arena, E13), and fade-out.
+/// The bar takes pointer hits over its whole track, so a drag that starts on it reaches the `GestureDetector` around it
+/// (see `ScrollView`). It fades out after the content stops moving (`ScrollbarFade`), using the owner's timers. Without
+/// timers it stays visible. Not yet: horizontal bars.
 public final class RenderScrollbar: RenderBox, @unchecked Sendable {
     /// Width of the bar, in logical points.
     public let thickness: Double
@@ -41,16 +43,33 @@ public final class RenderScrollbar: RenderBox, @unchecked Sendable {
 
     private var listenerID: ChangeNotifier.ListenerID?
 
+    /// The axis the bar runs along.
+    public var axis: Axis {
+        didSet {
+            if oldValue != axis {
+                markNeedsLayout()
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// How visible the bar is, from 0 to 1. It is 1 while the content moves and fades after it stops.
+    public private(set) var fadeOpacity: Double = 1
+    private var lastActivity: Duration?
+    private var fadeGeneration = 0
+
     /// Creates a scrollbar for `controller`, `thickness` points wide.
     public init(
         controller: ScrollController? = nil,
         thickness: Double = 8,
-        minThumbLength: Double = 24,
-        thumbColor: Color = Color(value: 0x8000_0000)
+        minThumbLength: Double = ScrollbarGeometry.minimumThumbLength,
+        thumbColor: Color = Color(value: 0x8000_0000),
+        axis: Axis = .vertical
     ) {
         self.thickness = thickness
         self.minThumbLength = minThumbLength
         self.thumbColor = thumbColor
+        self.axis = axis
         self.controller = controller
         super.init()
         MainActor.assumeIsolated {
@@ -58,10 +77,19 @@ public final class RenderScrollbar: RenderBox, @unchecked Sendable {
         }
     }
 
+    /// The whole bar is a hit target, so a drag anywhere on it, not only on the thumb, can move the content.
+    public override func hitTestSelf(_ position: Offset) -> Bool {
+        true
+    }
+
     /// Sizes the bar to `thickness` wide and the full available height. Repaints, since the content extent may have
     /// changed with the last layout of the viewport.
     public override func performLayout(constraints: BoxConstraints) -> Size {
         markNeedsPaint()
+        if axis == .horizontal {
+            let width = constraints.maxWidth.isFinite ? constraints.maxWidth : constraints.minWidth
+            return Size(width: width, height: thickness)
+        }
         let height = constraints.maxHeight.isFinite ? constraints.maxHeight : constraints.minHeight
         return Size(width: thickness, height: height)
     }
@@ -70,11 +98,19 @@ public final class RenderScrollbar: RenderBox, @unchecked Sendable {
     /// content fits.
     public override func paint(into canvas: inout Canvas, offset: Offset) {
         let track = size.height
+        guard fadeOpacity > 0 else { return }
+        let paint = Paint(color: thumbColor.withOpacity(thumbColor.opacity * fadeOpacity))
+        if axis == .horizontal {
+            guard let thumb = MainActor.assumeIsolated({ thumbOnTrack(trackLength: size.width) }) else { return }
+            let left = offset.dx + thumb.start
+            canvas.drawRect(
+                Rect(left: left, top: offset.dy, right: left + thumb.length, bottom: offset.dy + thickness), paint)
+            return
+        }
         guard let thumb = MainActor.assumeIsolated({ thumbOnTrack(trackLength: track) }) else { return }
         let top = offset.dy + thumb.start
         canvas.drawRect(
-            Rect(left: offset.dx, top: top, right: offset.dx + thickness, bottom: top + thumb.length),
-            Paint(color: thumbColor))
+            Rect(left: offset.dx, top: top, right: offset.dx + thickness, bottom: top + thumb.length), paint)
     }
 
     @MainActor
@@ -89,11 +125,41 @@ public final class RenderScrollbar: RenderBox, @unchecked Sendable {
             minThumbLength: minThumbLength)
     }
 
+    /// Shows the bar in full, and starts the fade once the content has been still for `ScrollbarFade.hold` seconds.
+    @MainActor
+    private func reveal() {
+        fadeOpacity = 1
+        markNeedsPaint()
+        guard let timers = owner?.timers else { return }
+        lastActivity = timers.now()
+        fadeGeneration += 1
+        let generation = fadeGeneration
+        timers.after(.milliseconds(Int(ScrollbarFade.hold * 1000))) { [weak self] in
+            MainActor.assumeIsolated { self?.checkFade(generation) }
+        }
+    }
+
+    /// Lowers the opacity for the time since the last activity, and keeps checking until the bar is gone.
+    @MainActor
+    private func checkFade(_ generation: Int) {
+        guard generation == fadeGeneration, let timers = owner?.timers, let lastActivity else { return }
+        let idle = seconds(timers.now() - lastActivity)
+        let opacity = ScrollbarFade.opacity(idleSeconds: idle)
+        if opacity != fadeOpacity {
+            fadeOpacity = opacity
+            markNeedsPaint()
+        }
+        guard opacity > 0 else { return }
+        timers.after(.milliseconds(50)) { [weak self] in
+            MainActor.assumeIsolated { self?.checkFade(generation) }
+        }
+    }
+
     @MainActor
     private func subscribe(to controller: ScrollController?) {
         guard let controller else { return }
         listenerID = controller.position.addListener { [weak self] in
-            self?.markNeedsPaint()
+            self?.reveal()
         }
     }
 

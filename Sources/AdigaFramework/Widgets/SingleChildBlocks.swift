@@ -70,10 +70,25 @@ extension ConstrainedBox {
 extension Container {
     /// Creates a container whose child comes from a result-builder block.
     public init(
-        key: Key? = nil, padding: EdgeInsets? = nil, color: Color? = nil, width: Double? = nil, height: Double? = nil,
+        key: Key? = nil,
+        alignment: Alignment? = nil,
+        padding: EdgeInsets? = nil,
+        color: Color? = nil,
+        decoration: BoxDecoration? = nil,
+        foregroundDecoration: BoxDecoration? = nil,
+        width: Double? = nil,
+        height: Double? = nil,
+        constraints: BoxConstraints? = nil,
+        margin: EdgeInsets? = nil,
+        transform: Matrix4? = nil,
+        transformAlignment: Alignment = .center,
         @WidgetBuilder child content: () -> [any Widget]
     ) {
-        self.init(key: key, padding: padding, color: color, width: width, height: height, child: singleChild(content()))
+        self.init(
+            key: key, alignment: alignment, padding: padding, color: color, decoration: decoration,
+            foregroundDecoration: foregroundDecoration, width: width,
+            height: height, constraints: constraints, margin: margin, transform: transform,
+            transformAlignment: transformAlignment, child: singleChild(content()))
     }
 }
 
@@ -271,11 +286,12 @@ extension Semantics {
     public init(
         key: Key? = nil, label: String? = nil, role: SemanticsRole = .none,
         onTap: (@MainActor () -> Void)? = nil, hint: String? = nil, isHidden: Bool = false,
+        value: String? = nil, toggled: Bool? = nil,
         @WidgetBuilder child content: () -> [any Widget]
     ) {
         self.init(
-            key: key, label: label, role: role, onTap: onTap, hint: hint, isHidden: isHidden,
-            child: singleChild(content()))
+            key: key, label: label, role: role, onTap: onTap, hint: hint, isHidden: isHidden, value: value,
+            toggled: toggled, child: singleChild(content()))
     }
 }
 

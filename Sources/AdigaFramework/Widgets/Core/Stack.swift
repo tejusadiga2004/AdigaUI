@@ -1,31 +1,53 @@
 import AdigaFoundation
 
-/// Lays its children over one another (Flutter's Stack, M1 subset). See `RenderStack`.
+/// Lays its children over one another (Flutter's Stack). See `RenderStack`.
 public struct Stack: MultiChildRenderObjectWidget {
     /// Identity among siblings.
     public var key: Key?
-    /// The children, in paint order. `Positioned` children are placed; others sit at the top left.
+    /// Where the children that are not positioned sit in the stack.
+    public var alignment: Alignment
+    /// How the children that are not positioned are constrained.
+    public var fit: StackFit
+    /// The children, in paint order. `Positioned` children are placed; others are aligned by `alignment`.
     public var children: [any Widget]
 
     /// Creates a stack.
-    public init(key: Key? = nil, children: [any Widget] = []) {
+    public init(
+        key: Key? = nil,
+        alignment: Alignment = .topLeft,
+        fit: StackFit = .loose,
+        children: [any Widget] = []
+    ) {
         self.key = key
+        self.alignment = alignment
+        self.fit = fit
         self.children = children
     }
 
     /// Creates a stack whose children come from a result-builder block.
-    public init(key: Key? = nil, @WidgetBuilder content: () -> [any Widget]) {
+    public init(
+        key: Key? = nil,
+        alignment: Alignment = .topLeft,
+        fit: StackFit = .loose,
+        @WidgetBuilder content: () -> [any Widget]
+    ) {
         self.key = key
+        self.alignment = alignment
+        self.fit = fit
         self.children = content()
     }
 
-    /// Creates a `RenderStack`.
+    /// Creates a `RenderStack` with these settings.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderStack()
+        RenderStack(alignment: alignment, fit: fit)
     }
 
-    /// Nothing to update: a stack has no configuration of its own.
-    public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {}
+    /// Pushes the settings into an existing `RenderStack`.
+    public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
+        guard let stack = renderObject as? RenderStack else { return }
+        stack.alignment = alignment
+        stack.fit = fit
+    }
 }
 
 /// Places its child in a `Stack` at the given edges or size (Flutter's Positioned). Parent data only.

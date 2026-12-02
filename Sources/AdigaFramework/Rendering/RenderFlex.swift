@@ -25,6 +25,58 @@ public enum FlexFit: Hashable, Sendable {
     case loose
 }
 
+/// Where the children sit along the main axis when there is space left over (Flutter's MainAxisAlignment).
+public enum MainAxisAlignment: Hashable, Sendable {
+    /// At the start of the axis. The default.
+    case start
+    /// At the end of the axis.
+    case end
+    /// In the middle of the axis.
+    case center
+    /// Evenly spaced, with the first and last child at the edges. A single child sits at the start.
+    case spaceBetween
+    /// Evenly spaced, with half a gap at each edge.
+    case spaceAround
+    /// Evenly spaced, with a full gap at each edge.
+    case spaceEvenly
+}
+
+extension MainAxisAlignment {
+    /// The space before the first item, and between neighbouring items, when `leftover` space is shared by `count`
+    /// items. Used by `RenderFlex` and `RenderWrap`.
+    public func distribute(leftover: Double, count: Int) -> (leading: Double, between: Double) {
+        let spare = Swift.max(0, leftover)
+        switch self {
+        case .start:
+            return (0, 0)
+        case .end:
+            return (spare, 0)
+        case .center:
+            return (spare / 2, 0)
+        case .spaceBetween:
+            return (0, count > 1 ? spare / Double(count - 1) : 0)
+        case .spaceAround:
+            let gap = count == 0 ? 0 : spare / Double(count)
+            return (gap / 2, gap)
+        case .spaceEvenly:
+            let gap = count == 0 ? 0 : spare / Double(count + 1)
+            return (gap, gap)
+        }
+    }
+}
+
+/// Where each child sits across the cross axis, and how big it is made there (Flutter's CrossAxisAlignment).
+public enum CrossAxisAlignment: Hashable, Sendable {
+    /// At the start of the cross axis. The default.
+    case start
+    /// At the end of the cross axis.
+    case end
+    /// In the middle of the cross axis.
+    case center
+    /// Made as tall (or wide) as the flex box, so a child-less box fills the cross axis.
+    case stretch
+}
+
 /// Parent data for `RenderFlex` children: the flex factor and fit.
 public final class FlexParentData: BoxParentData {
     /// Share of the free main-axis space. Zero means the child is not flexible.
@@ -34,9 +86,10 @@ public final class FlexParentData: BoxParentData {
 }
 
 /// Lays children out along one axis (a row or a column). Children with a flex factor share the space
-/// that the other children leave. The cross axis is start-aligned and sized to the largest child.
+/// that the other children leave. The children are placed by `mainAxisAlignment` along the main axis and by
+/// `crossAxisAlignment` across it. The cross size is the largest child, or the full cross size with `.stretch`.
 ///
-/// Not yet: main and cross alignment, overflow reporting, and intrinsic sizes.
+/// Not yet: overflow reporting and intrinsic sizes.
 /// A flex child on an unbounded main axis is laid out as an inflexible child.
 public final class RenderFlex: RenderBox {
     /// The main axis.
@@ -57,13 +110,38 @@ public final class RenderFlex: RenderBox {
         }
     }
 
+    /// Where the children sit along the main axis when there is space left over.
+    public var mainAxisAlignment: MainAxisAlignment {
+        didSet {
+            if oldValue != mainAxisAlignment {
+                markNeedsLayout()
+            }
+        }
+    }
+
+    /// Where each child sits across the cross axis, and whether it is stretched there.
+    public var crossAxisAlignment: CrossAxisAlignment {
+        didSet {
+            if oldValue != crossAxisAlignment {
+                markNeedsLayout()
+            }
+        }
+    }
+
     /// The children in paint order. Set them with `setChildren(_:)`.
     public private(set) var children: [RenderBox] = []
 
     /// Creates an empty flex box.
-    public init(direction: Axis = .vertical, mainAxisSize: MainAxisSize = .max) {
+    public init(
+        direction: Axis = .vertical,
+        mainAxisSize: MainAxisSize = .max,
+        mainAxisAlignment: MainAxisAlignment = .start,
+        crossAxisAlignment: CrossAxisAlignment = .start
+    ) {
         self.direction = direction
         self.mainAxisSize = mainAxisSize
+        self.mainAxisAlignment = mainAxisAlignment
+        self.crossAxisAlignment = crossAxisAlignment
         super.init()
     }
 
@@ -181,19 +259,26 @@ public final class RenderFlex: RenderBox {
         }
     }
 
-    /// Lays out inflexible children first, with the space they leave, then splits the rest by flex factor.
+    /// Lays out inflexible children first, with the space they leave, then splits the rest by flex factor. Then places
+    /// the children along both axes.
     public override func performLayout(constraints: BoxConstraints) -> Size {
         let horizontal = direction == .horizontal
         let maxMain = horizontal ? constraints.maxWidth : constraints.maxHeight
         let maxCross = horizontal ? constraints.maxHeight : constraints.maxWidth
         let boundedMain = maxMain.isFinite
+        let boundedCross = maxCross.isFinite
+        let stretch = crossAxisAlignment == .stretch
 
         func mainExtent(_ size: Size) -> Double { horizontal ? size.width : size.height }
         func crossExtent(_ size: Size) -> Double { horizontal ? size.height : size.width }
-        func childConstraints(mainMin: Double, mainMax: Double) -> BoxConstraints {
-            horizontal
-                ? BoxConstraints(minWidth: mainMin, maxWidth: mainMax, minHeight: 0, maxHeight: maxCross)
-                : BoxConstraints(minWidth: 0, maxWidth: maxCross, minHeight: mainMin, maxHeight: mainMax)
+        // The cross axis is tight when stretching into a bounded size, so the children fill it.
+        let stretchedCross: Double? = stretch && boundedCross ? maxCross : nil
+        func childConstraints(mainMin: Double, mainMax: Double, crossFixed: Double? = nil) -> BoxConstraints {
+            let crossMin = crossFixed ?? 0
+            let crossMax = crossFixed ?? maxCross
+            return horizontal
+                ? BoxConstraints(minWidth: mainMin, maxWidth: mainMax, minHeight: crossMin, maxHeight: crossMax)
+                : BoxConstraints(minWidth: crossMin, maxWidth: crossMax, minHeight: mainMin, maxHeight: mainMax)
         }
 
         var inflexibleMain = 0.0
@@ -209,7 +294,7 @@ public final class RenderFlex: RenderBox {
                 continue
             }
             let remaining = Swift.max(0, maxMain - inflexibleMain)
-            child.layout(childConstraints(mainMin: 0, mainMax: remaining), parentUsesSize: true)
+            child.layout(childConstraints(mainMin: 0, mainMax: remaining, crossFixed: stretchedCross), parentUsesSize: true)
             inflexibleMain += mainExtent(child.size)
             maxChildCross = Swift.max(maxChildCross, crossExtent(child.size))
         }
@@ -219,21 +304,48 @@ public final class RenderFlex: RenderBox {
             let share = freeSpace * Double(flexOf(child)) / Double(totalFlex)
             let fit = (child.parentData as? FlexParentData)?.fit ?? .tight
             let mainMin = fit == .tight ? share : 0
-            child.layout(childConstraints(mainMin: mainMin, mainMax: share), parentUsesSize: true)
+            child.layout(
+                childConstraints(mainMin: mainMin, mainMax: share, crossFixed: stretchedCross), parentUsesSize: true)
             maxChildCross = Swift.max(maxChildCross, crossExtent(child.size))
         }
 
-        var position = 0.0
-        for child in children {
-            setBoxOffset(horizontal ? Offset(dx: position, dy: 0) : Offset(dx: 0, dy: position), for: child)
-            position += mainExtent(child.size)
+        // The cross size: the bounded maximum when stretching into it, otherwise the largest child.
+        let crossSize = stretch && boundedCross ? maxCross : maxChildCross
+        // Stretching into an unbounded cross axis: the size is only known now, so lay the children out again.
+        if stretch && !boundedCross {
+            for child in children {
+                let main = mainExtent(child.size)
+                child.layout(
+                    childConstraints(mainMin: main, mainMax: main, crossFixed: crossSize), parentUsesSize: true)
+            }
         }
 
-        let mainSize = boundedMain && mainAxisSize == .max ? maxMain : position
+        // The main size, and the space left over for the main-axis alignment.
+        let usedMain = children.reduce(0.0) { $0 + mainExtent($1.size) }
+        let mainSize = boundedMain && mainAxisSize == .max ? maxMain : usedMain
+        let leftover = Swift.max(0, mainSize - usedMain)
+        let count = Double(children.count)
+        let (leading, between) = mainAxisAlignment.distribute(leftover: leftover, count: children.count)
+
+        var position = leading
+        for child in children {
+            let crossSpare = crossSize - crossExtent(child.size)
+            let crossOffset: Double
+            switch crossAxisAlignment {
+            case .start, .stretch: crossOffset = 0
+            case .end: crossOffset = crossSpare
+            case .center: crossOffset = crossSpare / 2
+            }
+            setBoxOffset(
+                horizontal ? Offset(dx: position, dy: crossOffset) : Offset(dx: crossOffset, dy: position),
+                for: child)
+            position += mainExtent(child.size) + between
+        }
+
         let size =
             horizontal
-            ? Size(width: mainSize, height: maxChildCross)
-            : Size(width: maxChildCross, height: mainSize)
+            ? Size(width: mainSize, height: crossSize)
+            : Size(width: crossSize, height: mainSize)
         return constraints.constrain(size)
     }
 

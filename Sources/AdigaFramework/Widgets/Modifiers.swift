@@ -226,6 +226,19 @@ extension Widget {
         Semantics(label: label, role: role, onTap: onTap, child: self)
     }
 
+    /// Describes the child as a checkbox, radio or switch (`role`) that is on or off, with an optional `label` and
+    /// `onTap`.
+    public func accessibilityToggle(
+        _ isOn: Bool, role: SemanticsRole = .toggle, label: String? = nil, onTap: (@MainActor () -> Void)? = nil
+    ) -> any Widget {
+        Semantics(label: label, role: role, onTap: onTap, toggled: isOn, child: self)
+    }
+
+    /// Describes the child as a slider with the spoken `value`, such as "50%".
+    public func accessibilitySlider(value: String, label: String? = nil) -> any Widget {
+        Semantics(label: label, role: .slider, value: value, child: self)
+    }
+
     /// Announces `label` to assistive technology for the child, without changing its role or tap behaviour.
     public func accessibilityLabel(_ label: String) -> any Widget {
         Semantics(label: label, child: self)

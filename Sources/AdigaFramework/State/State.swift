@@ -1,3 +1,5 @@
+import Foundation
+
 /// Element-owned storage for a value declared on a `ComponentWidget` (Design §4.7, E5-S2).
 ///
 /// ```swift
@@ -25,6 +27,13 @@ public struct State<Value>: DynamicProperty {
     /// Creates the wrapper with the value used on first mount.
     public init(wrappedValue: Value) {
         stateBox = StateBox(wrappedValue)
+    }
+
+    /// Creates the wrapper with the value used on first mount. A `Codable` value is also saved and restored when the
+    /// app restarts under `adiga watch` (see `StateRestoration`).
+    public init(wrappedValue: Value) where Value: Codable {
+        stateBox = StateBox(wrappedValue)
+        stateBox.enableSnapshots()
     }
 
     /// `$value` gives a `Binding` that reads and writes this storage.
@@ -76,6 +85,30 @@ internal final class StateBox<Value>: DynamicBox {
     }
 
     private var resolved: StateBox<Value> { forwardedTo ?? self }
+
+    private var snapshots: (encode: (StateBox<Value>) -> Data?, decode: (StateBox<Value>, Data) -> Bool)?
+
+    /// Lets this box be saved and restored. Called by the `Codable` initializer.
+    func enableSnapshots() where Value: Codable {
+        snapshots = (
+            encode: { try? JSONEncoder().encode($0.stored) },
+            decode: { box, data in
+                guard let value = try? JSONDecoder().decode(Value.self, from: data) else { return false }
+                box.stored = value
+                return true
+            }
+        )
+    }
+
+    func encodeSnapshot() -> Data? {
+        let target = resolved
+        return target.snapshots?.encode(target)
+    }
+
+    func restoreSnapshot(_ data: Data) -> Bool {
+        let target = resolved
+        return target.snapshots?.decode(target, data) ?? false
+    }
 
     var root: any DynamicBox { resolved }
 

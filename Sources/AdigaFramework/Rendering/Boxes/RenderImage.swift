@@ -4,8 +4,9 @@ import AdigaGraphics
 /// Paints a decoded image. The box takes the image's pixel size in logical points, clamped to its constraints.
 /// The image is then fitted into the box by `fit` and centered, and clipped to the box (Flutter's RenderImage).
 ///
-/// Sampling is nearest-neighbour, and image edges are not anti-aliased.
-/// Not yet: image decoding (PNG and JPEG), high-quality filtering, and repeat modes.
+/// Sampling is nearest-neighbour by default, and image edges are not anti-aliased. `filterQuality` and `repeat` change
+/// that on the Skia backend only: the software backend draws one nearest-neighbour copy. The default values keep the
+/// original drawing path, so existing output does not change.
 public final class RenderImage: RenderBox {
     /// The image to paint.
     public var image: RasterImage {
@@ -28,10 +29,35 @@ public final class RenderImage: RenderBox {
         }
     }
 
+    /// How the image is repeated across the box. Tiles are the size `fit` gives the image.
+    public var repeatMode: ImageRepeat {
+        didSet {
+            if oldValue != repeatMode {
+                markNeedsPaint()
+            }
+        }
+    }
+
+    /// How smoothly the image is sampled.
+    public var filterQuality: ImageFilterQuality {
+        didSet {
+            if oldValue != filterQuality {
+                markNeedsPaint()
+            }
+        }
+    }
+
     /// Creates an image box that paints `image` scaled by `fit`.
-    public init(image: RasterImage, fit: BoxFit = .contain) {
+    public init(
+        image: RasterImage,
+        fit: BoxFit = .contain,
+        repeatMode: ImageRepeat = .noRepeat,
+        filterQuality: ImageFilterQuality = .nearest
+    ) {
         self.image = image
         self.fit = fit
+        self.repeatMode = repeatMode
+        self.filterQuality = filterQuality
         super.init()
     }
 
@@ -62,6 +88,9 @@ public final class RenderImage: RenderBox {
         case .none:
             scaleX = 1
             scaleY = 1
+        case .scaleDown:
+            scaleX = Swift.min(1, Swift.min(fitX, fitY))
+            scaleY = scaleX
         }
         let scaledWidth = width * scaleX
         let scaledHeight = height * scaleY
@@ -74,7 +103,25 @@ public final class RenderImage: RenderBox {
         guard image.width > 0, image.height > 0 else { return }
         canvas.save()
         canvas.clipRect(Rect.fromOriginSize(offset, size))
-        canvas.drawImage(image, in: destinationRect().translated(by: offset))
+        let tile = destinationRect().translated(by: offset)
+        if repeatMode == .noRepeat && filterQuality == .nearest {
+            canvas.drawImage(image, in: tile)
+        } else {
+            let box = Rect.fromOriginSize(offset, size)
+            // Repeating along one axis keeps the tile's position on the other axis, so one row or column is painted.
+            let area: Rect
+            switch repeatMode {
+            case .noRepeat:
+                area = tile
+            case .repeatX:
+                area = Rect.fromLTWH(box.left, tile.top, box.width, tile.height)
+            case .repeatY:
+                area = Rect.fromLTWH(tile.left, box.top, tile.width, box.height)
+            case .repeatXY:
+                area = box
+            }
+            canvas.drawImageTiled(image, tile: tile, area: area, repetition: repeatMode, quality: filterQuality)
+        }
         canvas.restore()
     }
 }

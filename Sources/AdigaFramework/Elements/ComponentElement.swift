@@ -11,6 +11,9 @@ open class ComponentElement: Element {
     /// Persistent `@State` storage and model subscriptions for this element's widget.
     private let dynamicProperties = DynamicPropertyStore()
 
+    /// The `@State` boxes of this element's widget, in declaration order, for saving state.
+    var stateBoxes: [any DynamicBox] { dynamicProperties.boxes }
+
     public override func visitChildren(_ visitor: (Element) -> Void) {
         if let child {
             visitor(child)

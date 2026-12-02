@@ -101,11 +101,20 @@ public struct SystemInfo: Hashable, Sendable {
     public var devicePixelRatio: Double
     public var isDarkMode: Bool
     public var locale: String
+    /// The space the system takes at each edge of the window, in logical points. Hosts that do not know it leave zero.
+    public var safeAreaInsets: EdgeInsets
+    /// The user's text size preference as a multiple of normal. Hosts that do not know it leave 1.
+    public var textScaleFactor: Double
 
-    public init(devicePixelRatio: Double, isDarkMode: Bool, locale: String) {
+    public init(
+        devicePixelRatio: Double, isDarkMode: Bool, locale: String, safeAreaInsets: EdgeInsets = .zero,
+        textScaleFactor: Double = 1
+    ) {
         self.devicePixelRatio = devicePixelRatio
         self.isDarkMode = isDarkMode
         self.locale = locale
+        self.safeAreaInsets = safeAreaInsets
+        self.textScaleFactor = textScaleFactor
     }
 }
 

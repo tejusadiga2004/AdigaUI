@@ -6,13 +6,18 @@ import AdigaPlatform
 /// combinations are left to shortcuts.
 enum TextEditingKeys {
     /// Applies `event` to `controller`. Returns true when the key edited, moved within the text, or was a clipboard
-    /// or select-all command.
+    /// or select-all command. In `multiline` text, Enter inserts a line break, and Up and Down move between lines (through
+    /// `controller.verticalMove`). While an input method is composing, the keys are left to it: nothing is edited and the
+    /// key is not used.
     @MainActor
     static func apply(
         _ event: KeyEvent, to controller: TextEditingController, shiftHeld: Bool, commandOrControlHeld: Bool,
-        clipboard: (any Clipboard)? = nil
+        clipboard: (any Clipboard)? = nil, multiline: Bool = false
     ) -> Bool {
         guard event.isDown else { return false }
+        if let composing = controller.composition, !composing.isEmpty {
+            return false
+        }
         var value = controller.value
         if commandOrControlHeld {
             switch event.key.lowercased() {
@@ -36,6 +41,12 @@ enum TextEditingKeys {
             return true
         }
         switch event.key {
+        case "Enter", "Return":
+            guard multiline else { return false }
+            value.insert("\n")
+        case "ArrowUp", "ArrowDown":
+            guard let move = controller.verticalMove else { return false }
+            return move(event.key == "ArrowUp" ? -1 : 1)
         case "Backspace":
             value.deleteBackward()
         case "Delete":

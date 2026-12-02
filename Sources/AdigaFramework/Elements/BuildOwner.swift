@@ -21,6 +21,8 @@ public final class BuildOwner {
     }
 
     private let scheduler: FrameScheduler
+    /// Saved `@State` values to give back as components mount, or nil to start fresh. Set before the first frame.
+    public var restoration: StateRestoration?
     /// Dirty elements grouped by depth. The shallowest group is found without scanning every element.
     private var dirtyByDepth: [Int: DirtyQueue] = [:]
     private var rebuilding: Element?

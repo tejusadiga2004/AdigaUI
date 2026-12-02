@@ -85,12 +85,23 @@ public final class AppProcess {
         #endif
     }
 
+    /// Where `adiga watch` keeps the saved `@State` of `product`, so a rebuilt app can restore it.
+    public static func stateFilePath(product: String, in directory: String) -> String {
+        "\(directory)/.build/adiga-state/\(product).json"
+    }
+
     /// Starts the executable at `path`, with `directory` as its working folder. Its output goes to this terminal.
-    public func launch(executablePath path: String, in directory: String) throws {
+    /// `environment` is added to this process's environment for the child.
+    public func launch(
+        executablePath path: String, in directory: String, environment: [String: String] = [:]
+    ) throws {
         stop()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.currentDirectoryURL = URL(fileURLWithPath: directory)
+        if !environment.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
+        }
         try process.run()
         child = process
     }

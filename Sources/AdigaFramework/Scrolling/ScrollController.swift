@@ -57,10 +57,15 @@ public final class ScrollController {
         viewport?.maxScrollExtent ?? 0
     }
 
-    /// Attaches `viewport` and gives it the current offset. Replaces any earlier viewport.
+    /// Attaches `viewport` and gives it the current offset. Replaces any earlier viewport. A correction the viewport
+    /// makes during layout (to keep an anchored row in place) moves the position too.
     public func attach(_ viewport: RenderViewport) {
         self.viewport = viewport
         viewport.scrollOffset = position.pixels
+        let position = self.position
+        viewport.onScrollOffsetCorrected = { offset in
+            position.setPixels(offset)
+        }
     }
 
     /// Detaches the viewport. The position keeps its offset.
@@ -68,9 +73,10 @@ public final class ScrollController {
         viewport = nil
     }
 
-    /// Height of the attached viewport, in logical points. Zero when nothing is attached.
+    /// Extent of the attached viewport along its scroll axis, in logical points. Zero when nothing is attached.
     public var viewportExtent: Double {
-        viewport?.size.height ?? 0
+        guard let viewport else { return 0 }
+        return viewport.axis == .horizontal ? viewport.size.width : viewport.size.height
     }
 
     /// Total height of the content: the viewport height plus the scrollable range. Zero when nothing is attached.

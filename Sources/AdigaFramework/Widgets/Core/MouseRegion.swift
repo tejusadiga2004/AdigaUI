@@ -4,7 +4,7 @@ import AdigaPlatform
 /// Reports when the mouse pointer moves onto and off its child, with no button held (Flutter's MouseRegion, hover only).
 ///
 /// `onEnter` runs once when the pointer moves onto the child, and `onExit` runs once when it moves off, or leaves the
-/// window. Hover needs the pointer to move; a pointer that stays still inside does not repeat `onEnter`.
+/// window. After each frame the hover is checked again at the last pointer position, so content that moves under a still pointer also gets enter and exit.
 /// The cursor only changes on hosts that can set it (macOS today).
 public struct MouseRegion: ComponentWidget {
     /// Identity among siblings.

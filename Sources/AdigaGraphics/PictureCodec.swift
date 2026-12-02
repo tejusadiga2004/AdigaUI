@@ -80,6 +80,25 @@ private extension Writer {
         case .center: u8(1)
         case .end: u8(2)
         }
+        varint(UInt64(run.runs.count))
+        for piece in run.runs {
+            string(piece.text)
+            textStyle(piece.style)
+        }
+    }
+
+    /// The fields of a text style, in the order the reader expects.
+    mutating func textStyle(_ style: TextStyle) {
+        if let family = style.fontFamily {
+            u8(1)
+            string(family)
+        } else {
+            u8(0)
+        }
+        double(style.fontSize)
+        varint(UInt64(style.weight.value))
+        u8(style.italic ? 1 : 0)
+        color(style.color)
     }
 }
 
@@ -110,10 +129,26 @@ private extension Reader {
         case 2: alignment = .end
         default: throw PictureCodecError.malformed("unknown text alignment")
         }
+        let runCount = Int(try varint())
+        var runs: [StyledRun] = []
+        for _ in 0..<runCount {
+            let runText = try string()
+            runs.append(StyledRun(text: runText, style: try textStyle()))
+        }
         let style = TextStyle(
             fontFamily: family, fontSize: size, weight: weight, italic: italic, color: textColor)
         return TextRun(text: text, style: style, width: width, height: height,
-                       maxLines: maxLines, alignment: alignment)
+                       maxLines: maxLines, alignment: alignment, runs: runs)
+    }
+
+    /// The fields of a text style, in the order `textRun` writes them.
+    mutating func textStyle() throws -> TextStyle {
+        let family: String? = try u8() == 1 ? try string() : nil
+        let size = try double()
+        let weight = FontWeight(Int(try varint()))
+        let italic = try u8() == 1
+        let textColor = try color()
+        return TextStyle(fontFamily: family, fontSize: size, weight: weight, italic: italic, color: textColor)
     }
 }
 
@@ -360,6 +395,15 @@ private struct Writer {
         case .drawText(let run):
             u8(14)
             textRun(run)
+        case .drawImageTiled(let image, let tile, let area, let repeatMode, let quality):
+            u8(15)
+            varint(UInt64(image.width))
+            varint(UInt64(image.height))
+            bytes.append(contentsOf: image.rgba)
+            rect(tile)
+            rect(area)
+            u8(imageRepeatCode(repeatMode))
+            u8(imageQualityCode(quality))
         }
     }
 }
@@ -656,7 +700,68 @@ private struct Reader {
             return .drawShadow(shadowPath, Shadow(color: shadowColor, offset: shadowOffset, blurRadius: blur))
         case 14:
             return .drawText(try textRun())
+        case 15:
+            let width = try varint()
+            let height = try varint()
+            let limit = UInt64(Int.max)
+            guard width <= limit, height <= limit else {
+                throw PictureCodecError.malformed("image dimensions overflow")
+            }
+            let (pixelCount, overflow) = width.multipliedReportingOverflow(by: height)
+            guard !overflow, pixelCount <= UInt64.max / 4 else {
+                throw PictureCodecError.malformed("image dimensions overflow")
+            }
+            let byteCount = pixelCount * 4
+            guard byteCount <= UInt64(bytes.count - index) else { throw PictureCodecError.truncated }
+            let end = index + Int(byteCount)
+            let rgba = Array(bytes[index..<end])
+            index = end
+            let tile = try rect()
+            let area = try rect()
+            let repeatMode = try imageRepeat(try u8())
+            let quality = try imageQuality(try u8())
+            return .drawImageTiled(
+                RasterImage(width: Int(width), height: Int(height), rgba: rgba),
+                tile: tile, area: area, repetition: repeatMode, quality: quality)
         case let t: throw PictureCodecError.badTag(t)
         }
+    }
+}
+
+/// The wire code of an `ImageRepeat`. Codes are fixed by the format; add new ones at the end.
+private func imageRepeatCode(_ mode: ImageRepeat) -> UInt8 {
+    switch mode {
+    case .noRepeat: 0
+    case .repeatX: 1
+    case .repeatY: 2
+    case .repeatXY: 3
+    }
+}
+
+private func imageRepeat(_ code: UInt8) throws -> ImageRepeat {
+    switch code {
+    case 0: .noRepeat
+    case 1: .repeatX
+    case 2: .repeatY
+    case 3: .repeatXY
+    default: throw PictureCodecError.malformed("unknown image repeat \(code)")
+    }
+}
+
+/// The wire code of an `ImageFilterQuality`.
+private func imageQualityCode(_ quality: ImageFilterQuality) -> UInt8 {
+    switch quality {
+    case .nearest: 0
+    case .linear: 1
+    case .high: 2
+    }
+}
+
+private func imageQuality(_ code: UInt8) throws -> ImageFilterQuality {
+    switch code {
+    case 0: .nearest
+    case 1: .linear
+    case 2: .high
+    default: throw PictureCodecError.malformed("unknown image filter quality \(code)")
     }
 }

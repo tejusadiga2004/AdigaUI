@@ -25,6 +25,7 @@ public struct RasterImage: ImageHandle, Hashable, Sendable {
     public var byteCount: Int { rgba.count }
 }
 
+/// Why an encoded image could not be decoded.
 public enum ImageDecodeError: Error, Equatable, Sendable {
     case unsupportedFormat(String)
     case truncated
@@ -97,4 +98,34 @@ public final class ImageCache: Sendable {
             }
         }
     }
+}
+
+/// How an image is repeated across its area (Flutter's ImageRepeat). Only the Skia backend tiles; the software backend
+/// draws one tile.
+public enum ImageRepeat: Hashable, Sendable {
+    /// One copy, no tiling.
+    case noRepeat
+    /// Tiled across the area horizontally, with one row of tiles.
+    case repeatX
+    /// Tiled across the area vertically, with one column of tiles.
+    case repeatY
+    /// Tiled across the area in both directions.
+    case repeatXY
+}
+
+/// How smoothly a stretched image is sampled. Only the Skia backend filters; the software backend is nearest-neighbour.
+public enum ImageFilterQuality: Hashable, Sendable {
+    /// Nearest-neighbour: sharp, blocky when enlarged. The default, and what the software backend draws.
+    case nearest
+    /// Bilinear filtering with mipmaps: smooth when reduced or enlarged a little.
+    case linear
+    /// Cubic (Mitchell) filtering: the smoothest result, at more cost.
+    case high
+}
+
+extension ImageRepeat {
+    /// True when the image tiles horizontally.
+    public var repeatsX: Bool { self == .repeatX || self == .repeatXY }
+    /// True when the image tiles vertically.
+    public var repeatsY: Bool { self == .repeatY || self == .repeatXY }
 }

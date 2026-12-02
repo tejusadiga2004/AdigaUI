@@ -23,14 +23,48 @@ public final class StackParentData: BoxParentData {
     }
 }
 
+/// How the children that are not positioned are constrained in a `Stack` (Flutter's StackFit).
+public enum StackFit: Hashable, Sendable {
+    /// They are laid out loosely, so each may be smaller than the stack. The stack is as big as the biggest of them.
+    case loose
+    /// They are forced to fill the stack's biggest bounded size.
+    case expand
+    /// They receive the stack's own constraints unchanged.
+    case passthrough
+}
+
 /// Lays its children over one another (Flutter's RenderStack, M1 subset).
 ///
-/// Children that are not positioned are laid out loosely and sit at the top left. They size the stack when there are
-/// any. Without them, the stack takes the biggest bounded size, or the smallest allowed size. Positioned children
-/// are placed from their edges and sized by their edges or their width and height.
-///
-/// Not yet: alignment of non-positioned children, and `StackFit`.
+/// Children that are not positioned are constrained by `fit` and placed by `alignment` (default top left). They size the
+/// stack when there are any, except with `.expand`, which sizes it to its biggest bounded size. Without them, the stack
+/// takes the biggest bounded size, or the smallest allowed size. Positioned children are placed from their edges and
+/// sized by their edges or their width and height.
 public final class RenderStack: RenderBox {
+    /// Where each child that is not positioned sits in the stack.
+    public var alignment: Alignment {
+        didSet {
+            if oldValue != alignment {
+                markNeedsLayout()
+            }
+        }
+    }
+
+    /// How each child that is not positioned is constrained.
+    public var fit: StackFit {
+        didSet {
+            if oldValue != fit {
+                markNeedsLayout()
+            }
+        }
+    }
+
+    /// Creates a stack.
+    public init(alignment: Alignment = .topLeft, fit: StackFit = .loose) {
+        self.alignment = alignment
+        self.fit = fit
+        super.init()
+    }
+
     private var boxes: [RenderBox] {
         renderChildren.compactMap { $0 as? RenderBox }
     }
@@ -43,24 +77,48 @@ public final class RenderStack: RenderBox {
 
     public override func performLayout(constraints: BoxConstraints) -> Size {
         let children = boxes
+        let unpositioned = children.filter { !isPositioned($0) }
+        // The biggest size the stack may take, used by `.expand`.
+        let biggest = BoxConstraints(
+            minWidth: constraints.hasBoundedWidth ? constraints.maxWidth : constraints.minWidth,
+            maxWidth: constraints.hasBoundedWidth ? constraints.maxWidth : constraints.minWidth,
+            minHeight: constraints.hasBoundedHeight ? constraints.maxHeight : constraints.minHeight,
+            maxHeight: constraints.hasBoundedHeight ? constraints.maxHeight : constraints.minHeight)
+        let childConstraints: BoxConstraints
+        switch fit {
+        case .loose: childConstraints = constraints.loosened
+        case .expand: childConstraints = biggest
+        case .passthrough: childConstraints = constraints
+        }
+
         var sizedWidth = 0.0
         var sizedHeight = 0.0
-        var hasUnpositioned = false
-        for child in children where !isPositioned(child) {
-            child.layout(constraints.loosened, parentUsesSize: true)
-            setBoxOffset(.zero, for: child)
-            hasUnpositioned = true
+        for child in unpositioned {
+            child.layout(childConstraints, parentUsesSize: true)
             sizedWidth = Swift.max(sizedWidth, child.size.width)
             sizedHeight = Swift.max(sizedHeight, child.size.height)
         }
 
-        let width =
-            hasUnpositioned ? sizedWidth : (constraints.hasBoundedWidth ? constraints.maxWidth : constraints.minWidth)
-        let height =
-            hasUnpositioned
-            ? sizedHeight : (constraints.hasBoundedHeight ? constraints.maxHeight : constraints.minHeight)
+        let hasUnpositioned = !unpositioned.isEmpty
+        let expands = hasUnpositioned && fit == .expand
+        let width: Double
+        let height: Double
+        if expands {
+            width = constraints.hasBoundedWidth ? constraints.maxWidth : sizedWidth
+            height = constraints.hasBoundedHeight ? constraints.maxHeight : sizedHeight
+        } else if hasUnpositioned {
+            width = sizedWidth
+            height = sizedHeight
+        } else {
+            width = constraints.hasBoundedWidth ? constraints.maxWidth : constraints.minWidth
+            height = constraints.hasBoundedHeight ? constraints.maxHeight : constraints.minHeight
+        }
         let size = constraints.constrain(Size(width: width, height: height))
 
+        for child in unpositioned {
+            let slot = alignment.inscribe(child.size, in: Rect.fromOriginSize(.zero, size))
+            setBoxOffset(Offset(dx: slot.left, dy: slot.top), for: child)
+        }
         for child in children where isPositioned(child) {
             layoutPositioned(child, in: size)
         }

@@ -1,3 +1,5 @@
+import Foundation
+
 /// The storage box behind a widget's property wrapper (Design §4.7). Framework use only.
 ///
 /// A box holds the value. A box that was created by a widget update forwards to the persistent box
@@ -13,6 +15,18 @@ internal protocol DynamicBox: AnyObject {
     /// Makes this box read and write the value held by `persistent`. Called on each widget update.
     /// Forwarding to itself is a no-op.
     func forward(to persistent: any DynamicBox)
+
+    /// The value as JSON, when it can be saved (`Codable`), otherwise nil.
+    func encodeSnapshot() -> Data?
+
+    /// Replaces the value with one decoded from `data`, without marking the owner dirty. Returns false when the data does
+    /// not decode or the box cannot be restored.
+    func restoreSnapshot(_ data: Data) -> Bool
+}
+
+extension DynamicBox {
+    func encodeSnapshot() -> Data? { nil }
+    func restoreSnapshot(_ data: Data) -> Bool { false }
 }
 
 /// A property wrapper declared on a widget (Design §4.7). Framework use only.

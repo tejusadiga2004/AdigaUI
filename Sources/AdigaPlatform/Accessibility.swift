@@ -10,6 +10,14 @@ public struct AccessibilityNode: Hashable, Sendable {
         case staticText
         /// A control that is pressed.
         case button
+        /// A box that is checked or unchecked.
+        case checkBox
+        /// One choice in a group.
+        case radioButton
+        /// A switch that is on or off.
+        case switchControl
+        /// A control that picks a value in a range.
+        case slider
     }
 
     /// Identifies the element when a screen reader presses it, so the framework can find the action.
@@ -26,12 +34,18 @@ public struct AccessibilityNode: Hashable, Sendable {
     public let isPressable: Bool
     /// A hint a screen reader speaks after the label, or nil.
     public let hint: String?
+    /// The current value a screen reader speaks, or nil.
+    public let value: String?
+    /// Whether a check box, radio button or switch is on, or nil when the element has no on/off state.
+    public let isOn: Bool?
 
     /// Creates an accessibility node.
     public init(
         id: Int, role: Role, label: String?, frame: Rect, children: [AccessibilityNode], isPressable: Bool,
-        hint: String? = nil
+        hint: String? = nil, value: String? = nil, isOn: Bool? = nil
     ) {
+        self.value = value
+        self.isOn = isOn
         self.hint = hint
         self.id = id
         self.role = role

@@ -30,6 +30,11 @@ public struct MaterialCard: ComponentWidget {
         self.child = child
     }
 
+    /// Creates a card whose content comes from a block. Several widgets are stacked in a column.
+    public init(key: Key? = nil, @WidgetBuilder child content: () -> [any Widget]) {
+        self.init(key: key, child: singleChild(content()) ?? SizedBox())
+    }
+
     public func build(context: any BuildContext) -> any Widget {
         let colors = context.materialColors
         return DecoratedBox(color: colors.surface, cornerRadius: 12, borderWidth: 1, borderColor: colors.outlineVariant,

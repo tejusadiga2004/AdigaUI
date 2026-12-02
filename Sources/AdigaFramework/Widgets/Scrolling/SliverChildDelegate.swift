@@ -7,24 +7,48 @@ public protocol SliverChildDelegate {
     var childCount: Int { get }
     /// The widget for the child at `index`. Called only for children near the visible area.
     func child(at index: Int) -> any Widget
+    /// The key that identifies the child at `index`, or nil to identify it by its index. A keyed child keeps its state
+    /// when its position changes, so a row follows its item through insertions and reordering (Flutter's
+    /// findChildIndexCallback).
+    func key(at index: Int) -> Key?
 }
 
-/// A delegate that builds each child with a closure.
+extension SliverChildDelegate {
+    /// By default children are identified by their index.
+    public func key(at index: Int) -> Key? {
+        nil
+    }
+}
+
+/// A delegate that builds each child with a closure. `keyForIndex` names the item at each index, so a row keeps its state
+/// when its item moves (see `SliverChildDelegate.key(at:)`).
 public struct SliverChildBuilderDelegate: SliverChildDelegate {
     /// How many children the list has.
     public let childCount: Int
     /// Builds the child at an index.
     public let builder: @MainActor (Int) -> any Widget
+    /// The key of the item at an index, or nil to identify rows by index.
+    public let keyForIndex: (@MainActor (Int) -> Key?)?
 
     /// Creates a delegate with `childCount` children built by `builder`.
-    public init(childCount: Int, builder: @escaping @MainActor (Int) -> any Widget) {
+    public init(
+        childCount: Int,
+        keyForIndex: (@MainActor (Int) -> Key?)? = nil,
+        builder: @escaping @MainActor (Int) -> any Widget
+    ) {
         self.childCount = childCount
+        self.keyForIndex = keyForIndex
         self.builder = builder
     }
 
     /// Calls the builder for `index`.
     public func child(at index: Int) -> any Widget {
         builder(index)
+    }
+
+    /// The key of the item at `index`, from `keyForIndex`.
+    public func key(at index: Int) -> Key? {
+        keyForIndex?(index)
     }
 }
 
@@ -71,6 +95,8 @@ public struct LazyListView: ComponentWidget {
     public var delegate: any SliverChildDelegate
     /// Keeps the state of rows that leave the window, or nil to drop them.
     public var keepAlive: KeepAliveCache?
+    /// How far beyond the visible area rows are built, in logical points, or nil for one row on each side.
+    public var cacheExtent: Double?
 
     /// Creates a lazy list.
     public init(
@@ -78,13 +104,15 @@ public struct LazyListView: ComponentWidget {
         controller: ScrollController,
         itemExtent: Double,
         delegate: any SliverChildDelegate,
-        keepAlive: KeepAliveCache? = nil
+        keepAlive: KeepAliveCache? = nil,
+        cacheExtent: Double? = nil
     ) {
         self.key = key
         self.controller = controller
         self.itemExtent = itemExtent
         self.delegate = delegate
         self.keepAlive = keepAlive
+        self.cacheExtent = cacheExtent
     }
 
     /// Rebuilds the visible window whenever the scroll position changes.
@@ -93,6 +121,7 @@ public struct LazyListView: ComponentWidget {
         let itemExtent = itemExtent
         let delegate = delegate
         let keepAlive = keepAlive
+        let cacheItems = cacheExtent.map { Swift.max(0, Int(($0 / itemExtent).rounded(.up))) } ?? 1
         let owner = (context as? Element)?.owner
         return ListenableBuilder(listenable: controller.position) { _ in
             let count = delegate.childCount
@@ -100,7 +129,8 @@ public struct LazyListView: ComponentWidget {
                 scrollOffset: controller.offset,
                 viewportExtent: controller.viewportExtent,
                 itemExtent: itemExtent,
-                itemCount: count)
+                itemCount: count,
+                cacheItems: cacheItems)
             if let keepAlive, let owner {
                 keepAlive.update(
                     scrollOffset: controller.offset, viewportExtent: controller.viewportExtent,
@@ -112,7 +142,7 @@ public struct LazyListView: ComponentWidget {
             }
             let rows: [any Widget] = range.map { index in
                 SizedBox(
-                    key: keepAlive?.key(for: index) ?? .value(index), height: itemExtent,
+                    key: delegate.key(at: index) ?? keepAlive?.key(for: index) ?? .value(index), height: itemExtent,
                     child: delegate.child(at: index))
             }
             slivers.append(SliverList(children: rows))

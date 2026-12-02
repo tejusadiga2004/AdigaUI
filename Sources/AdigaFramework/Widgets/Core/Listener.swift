@@ -17,6 +17,8 @@ public struct Listener: SingleChildRenderObjectWidget {
     public var onScroll: (@MainActor (Offset) -> Void)?
     /// Called once when a tap that started on this widget wins.
     public var onTap: (@MainActor () -> Void)?
+    /// Called once when a tap wins, with where it landed in this widget's coordinates.
+    public var onTapAt: (@MainActor (Offset) -> Void)?
     /// Called when the right button is released on this widget. The innermost widget with this handler gets it, so a
     /// context menu opens once. Secondary presses never start a tap or a drag.
     public var onSecondaryTap: (@MainActor () -> Void)?
@@ -55,6 +57,7 @@ public struct Listener: SingleChildRenderObjectWidget {
         onPointerDown: (@MainActor () -> Void)? = nil,
         onScroll: (@MainActor (Offset) -> Void)? = nil,
         onTap: (@MainActor () -> Void)? = nil,
+        onTapAt: (@MainActor (Offset) -> Void)? = nil,
         onSecondaryTap: (@MainActor () -> Void)? = nil,
         onVerticalDragUpdate: (@MainActor (Double) -> Void)? = nil,
         onVerticalDragEnd: (@MainActor () -> Void)? = nil,
@@ -79,6 +82,7 @@ public struct Listener: SingleChildRenderObjectWidget {
         self.onPointerDown = onPointerDown
         self.onScroll = onScroll
         self.onTap = onTap
+        self.onTapAt = onTapAt
         self.onSecondaryTap = onSecondaryTap
         self.onVerticalDragUpdate = onVerticalDragUpdate
         self.onVerticalDragEnd = onVerticalDragEnd
@@ -103,6 +107,7 @@ public struct Listener: SingleChildRenderObjectWidget {
             onHoverExit: onHoverExit,
             hoverCursor: hoverCursor)
         listener.onSecondaryTap = onSecondaryTap
+        listener.onTapAt = onTapAt
         listener.onHorizontalDragUpdate = onHorizontalDragUpdate
         listener.onHorizontalDragEnd = onHorizontalDragEnd
         listener.onSecondaryTapAt = onSecondaryTapAt
@@ -115,6 +120,7 @@ public struct Listener: SingleChildRenderObjectWidget {
         listener.onPointerDown = onPointerDown
         listener.onScroll = onScroll
         listener.onTap = onTap
+        listener.onTapAt = onTapAt
         listener.onSecondaryTap = onSecondaryTap
         listener.onVerticalDragUpdate = onVerticalDragUpdate
         listener.onVerticalDragEnd = onVerticalDragEnd

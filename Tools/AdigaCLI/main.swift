@@ -212,6 +212,7 @@ let binary = AppProcess.executablePath(product: product, in: directory)
 let roots = ["\(directory)/Sources", "\(directory)/Examples"]
 
 let app = AppProcess()
+let stateFile = AppProcess.stateFilePath(product: product, in: directory)
 
 @MainActor
 func buildAndLaunch() {
@@ -221,7 +222,9 @@ func buildAndLaunch() {
         return
     }
     do {
-        try app.launch(executablePath: binary, in: directory)
+        // `watch` keeps the app's `@State` across restarts; `run` starts fresh.
+        let environment = command == "watch" ? ["ADIGA_STATE_FILE": stateFile] : [:]
+        try app.launch(executablePath: binary, in: directory, environment: environment)
         print("[adiga] running \(product)")
     } catch {
         print("[adiga] could not launch \(binary): \(error)")
@@ -234,6 +237,8 @@ if command == "run" {
     exit(0)
 }
 
+// A new watch session starts with no saved state; restarts inside it keep theirs.
+try? FileManager().removeItem(atPath: stateFile)
 var snapshot = SourceSnapshot.take(roots: roots)
 buildAndLaunch()
 while true {

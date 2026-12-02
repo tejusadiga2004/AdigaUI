@@ -2,8 +2,8 @@ import Adiga
 
 /// A Material 3 switch with an optional label (E20-S2-T3). Tapping the switch or its label reports the new value.
 ///
-/// The switch is controlled: it shows `value`, and the app changes `value` in `onChanged`. The accessibility label
-/// includes the state ("on" or "off"), since the framework has no toggled role yet.
+/// The switch is controlled: it shows `value`, and the app changes `value` in `onChanged`. Screen readers get the
+/// switch role and its on or off state.
 public struct MaterialSwitch: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
@@ -51,7 +51,7 @@ public struct MaterialSwitch: ComponentWidget {
         }
         let row = GestureDetector(onTap: toggle, child: Row(children: content))
         let name = label ?? "Switch"
-        return Semantics(label: "\(name), \(on ? "on" : "off")", role: .button, onTap: toggle, child: row)
+        return Semantics(label: name, role: .toggle, onTap: toggle, toggled: on, child: row)
     }
 }
 
@@ -107,7 +107,7 @@ public struct MaterialCheckbox: ComponentWidget {
         }
         let row = GestureDetector(onTap: toggle, child: Row(children: content))
         let name = label ?? "Checkbox"
-        return Semantics(label: "\(name), \(on ? "checked" : "unchecked")", role: .button, onTap: toggle, child: row)
+        return Semantics(label: name, role: .checkbox, onTap: toggle, toggled: on, child: row)
     }
 }
 
@@ -158,6 +158,6 @@ public struct MaterialRadio: ComponentWidget {
         let select: (@MainActor () -> Void)? = on ? nil : onSelected
         let row = GestureDetector(onTap: select, child: Row(children: content))
         let name = label ?? "Option"
-        return Semantics(label: "\(name), \(on ? "selected" : "not selected")", role: .button, onTap: select, child: row)
+        return Semantics(label: name, role: .radio, onTap: select, toggled: on, child: row)
     }
 }

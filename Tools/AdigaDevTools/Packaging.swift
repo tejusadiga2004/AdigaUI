@@ -2,8 +2,17 @@ import Foundation
 
 extension PrebuiltFramework {
     /// The runtime folder of an installed release: <prefix>/runtime, beside <prefix>/framework (see the installer).
+    /// Built from the text of `root`, not from `URL`: a Windows path such as `C:/…` is not absolute on macOS, so a
+    /// URL would prefix the current folder. The separator used in `root` is kept.
     public var runtimeFolder: String {
-        URL(fileURLWithPath: root).deletingLastPathComponent().appendingPathComponent("runtime").path
+        var trimmed = Substring(root)
+        while trimmed.count > 1, let last = trimmed.last, last == "/" || last == "\\" {
+            trimmed.removeLast()
+        }
+        guard let separator = trimmed.lastIndex(where: { $0 == "/" || $0 == "\\" }) else {
+            return "runtime"
+        }
+        return String(trimmed[..<separator]) + String(trimmed[separator]) + "runtime"
     }
 }
 

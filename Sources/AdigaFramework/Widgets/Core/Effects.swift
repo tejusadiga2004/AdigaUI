@@ -110,21 +110,34 @@ public struct Transform: SingleChildRenderObjectWidget {
     }
 }
 
-/// Fills its area with a color, draws a border with rounded corners, and casts an optional shadow (Flutter's
-/// DecoratedBox, M1 subset). Gradients and per-side borders are not yet supported. See `RenderDecoratedBox`.
+/// Fills its area with a color or gradient, draws a border with rounded corners, and casts an optional shadow (Flutter's
+/// DecoratedBox). Corners can differ (`cornerRadii`), and the border can differ per edge (`sides`). Set
+/// `paintsForeground` to paint over the child. The blur of a shadow depends on the backend. See `RenderDecoratedBox`.
 public struct DecoratedBox: SingleChildRenderObjectWidget {
     /// Identity among siblings.
     public var key: Key?
-    /// Fill color, or nil for none.
+    /// Fill color, or nil for none. Ignored while `gradient` is set.
     public var color: Color?
-    /// Corner radius in logical points.
+    /// Corner radius in logical points, used for every corner unless `cornerRadii` is set.
     public var cornerRadius: Double
-    /// Border width in logical points. Zero draws no border.
+    /// Border width in logical points. Zero draws no border. Used when `sides` is nil.
     public var borderWidth: Double
-    /// Border color.
+    /// Border color. Used when `sides` is nil.
     public var borderColor: Color
     /// Drop shadow cast by the box's rectangle, or nil for none.
     public var shadow: Shadow?
+    /// The radius of each corner, or nil to use `cornerRadius` on every corner.
+    public var cornerRadii: CornerRadii?
+    /// The four edges of the border, or nil to use `borderWidth` and `borderColor` as one stroke.
+    public var sides: BorderSides?
+    /// A gradient that replaces the fill color, or nil for a solid fill.
+    public var gradient: LinearGradient?
+    /// A radial gradient, used when `gradient` is nil.
+    public var radialGradient: RadialGradient?
+    /// A sweep gradient, used when `gradient` and `radialGradient` are nil.
+    public var sweepGradient: SweepGradient?
+    /// True to paint the decoration over the child.
+    public var paintsForeground: Bool
     /// The child.
     public var child: (any Widget)?
 
@@ -136,6 +149,12 @@ public struct DecoratedBox: SingleChildRenderObjectWidget {
         borderWidth: Double = 0,
         borderColor: Color = .black,
         shadow: Shadow? = nil,
+        cornerRadii: CornerRadii? = nil,
+        sides: BorderSides? = nil,
+        gradient: LinearGradient? = nil,
+        radialGradient: RadialGradient? = nil,
+        sweepGradient: SweepGradient? = nil,
+        paintsForeground: Bool = false,
         child: (any Widget)? = nil
     ) {
         self.key = key
@@ -144,6 +163,12 @@ public struct DecoratedBox: SingleChildRenderObjectWidget {
         self.borderWidth = borderWidth
         self.borderColor = borderColor
         self.shadow = shadow
+        self.cornerRadii = cornerRadii
+        self.sides = sides
+        self.gradient = gradient
+        self.radialGradient = radialGradient
+        self.sweepGradient = sweepGradient
+        self.paintsForeground = paintsForeground
         self.child = child
     }
 
@@ -151,7 +176,8 @@ public struct DecoratedBox: SingleChildRenderObjectWidget {
     public func createRenderObject(context: any BuildContext) -> RenderObject {
         RenderDecoratedBox(
             color: color, cornerRadius: cornerRadius, borderWidth: borderWidth, borderColor: borderColor,
-            shadow: shadow)
+            shadow: shadow, cornerRadii: cornerRadii, sides: sides, gradient: gradient,
+            radialGradient: radialGradient, sweepGradient: sweepGradient, paintsForeground: paintsForeground)
     }
 
     /// Pushes these properties into an existing `RenderDecoratedBox`.
@@ -162,6 +188,12 @@ public struct DecoratedBox: SingleChildRenderObjectWidget {
         box.borderWidth = borderWidth
         box.borderColor = borderColor
         box.shadow = shadow
+        box.cornerRadii = cornerRadii
+        box.sides = sides
+        box.gradient = gradient
+        box.radialGradient = radialGradient
+        box.sweepGradient = sweepGradient
+        box.paintsForeground = paintsForeground
     }
 }
 

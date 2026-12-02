@@ -4,10 +4,9 @@ import Adiga
 ///
 /// The slider is controlled: it shows `value`, and reports each new value through `onChanged` while the thumb is
 /// dragged. The value runs from 0 to 1. The slider is `width` points wide and 40 points tall. Dragging uses the
-/// horizontal drag gesture; a tap on the track does not move the thumb yet, because taps do not report where they land.
+/// horizontal drag gesture, and a tap on the track sets the value to where it landed.
 ///
-/// The accessibility label gives the value as a percentage. The framework has no slider role yet, so VoiceOver reads
-/// it as a button.
+/// Screen readers get the slider role with the value as a percentage.
 public struct MaterialSlider: ComponentWidget {
     /// Identity among siblings.
     public var key: Key?
@@ -65,12 +64,17 @@ public struct MaterialSlider: ComponentWidget {
             }
             finish = { [self] in dragValue = nil }
         }
+        var tapTo: (@MainActor (Offset) -> Void)?
+        if let handler, width > 0 {
+            tapTo = { position in handler(Swift.min(Swift.max(position.dx / width, 0), 1)) }
+        }
         let draggable = Listener(
+            onTapAt: tapTo,
             onHorizontalDragUpdate: move,
             onHorizontalDragEnd: finish,
             child: track
         )
         let percent = Int((shown * 100).rounded())
-        return Semantics(label: "\(label), \(percent) percent", role: .button, child: draggable)
+        return Semantics(label: label, role: .slider, value: "\(percent) percent", child: draggable)
     }
 }

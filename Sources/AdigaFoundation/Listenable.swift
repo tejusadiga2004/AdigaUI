@@ -33,7 +33,7 @@ open class ChangeNotifier {
         }
     }
 
-    public func dispose() {
+    open func dispose() {
         listeners.removeAll()
     }
 }

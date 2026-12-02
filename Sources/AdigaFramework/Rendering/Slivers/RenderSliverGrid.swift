@@ -7,7 +7,9 @@ import AdigaGraphics
 /// their cells, in order, row by row. The scroll extent is the number of rows times the row height. Only the cells
 /// that overlap the visible range are painted or hit-tested.
 ///
-/// Not yet: spacing between cells, aspect-ratio cells, and per-child main-axis extents.
+/// Spacing (`crossAxisSpacing` between columns, `mainAxisSpacing` between rows) is applied between cells, not at the
+/// edges. A cell is `mainAxisExtent` tall, unless `childAspectRatio` (width over height) gives it a height from its
+/// width, or `childHeights` gives each child its own height. A row is as tall as its tallest cell.
 public final class RenderSliverGrid: RenderSliver {
     /// The children in order. Set them with `setChildren(_:)`.
     public private(set) var children: [RenderBox] = []
@@ -31,11 +33,60 @@ public final class RenderSliverGrid: RenderSliver {
         }
     }
 
+    /// Space between columns, in logical points.
+    public var crossAxisSpacing: Double {
+        didSet {
+            if oldValue != crossAxisSpacing {
+                markNeedsLayout()
+            }
+        }
+    }
+
+    /// Space between rows, in logical points.
+    public var mainAxisSpacing: Double {
+        didSet {
+            if oldValue != mainAxisSpacing {
+                markNeedsLayout()
+            }
+        }
+    }
+
+    /// Width over height of each cell, or nil to use `mainAxisExtent`. Positive when set. Takes priority over
+    /// `childHeights`.
+    public var childAspectRatio: Double? {
+        didSet {
+            if oldValue != childAspectRatio {
+                markNeedsLayout()
+            }
+        }
+    }
+
+    /// The height of each child, by index, or nil to use `mainAxisExtent`. A child past the end uses `mainAxisExtent`.
+    public var childHeights: [Double]? {
+        didSet {
+            if oldValue != childHeights {
+                markNeedsLayout()
+            }
+        }
+    }
+
     /// Creates an empty grid with `crossAxisCount` columns and rows `mainAxisExtent` tall.
-    public init(crossAxisCount: Int, mainAxisExtent: Double) {
+    public init(
+        crossAxisCount: Int,
+        mainAxisExtent: Double,
+        crossAxisSpacing: Double = 0,
+        mainAxisSpacing: Double = 0,
+        childAspectRatio: Double? = nil,
+        childHeights: [Double]? = nil
+    ) {
         precondition(crossAxisCount >= 1, "RenderSliverGrid needs at least one column")
+        precondition(childAspectRatio == nil || childAspectRatio! > 0, "childAspectRatio must be positive")
         self.crossAxisCount = crossAxisCount
         self.mainAxisExtent = mainAxisExtent
+        self.crossAxisSpacing = crossAxisSpacing
+        self.mainAxisSpacing = mainAxisSpacing
+        self.childAspectRatio = childAspectRatio
+        self.childHeights = childHeights
         super.init()
     }
 
@@ -99,22 +150,48 @@ public final class RenderSliverGrid: RenderSliver {
         markNeedsPaint()
     }
 
-    /// Lays each child out in its cell and places it. The scroll extent is the row count times the row height.
+    /// Lays each child out in its cell, sizes each row to its tallest cell, and places the rows and columns with the
+    /// spacing. The scroll extent is the total of the row heights and the spacing between them.
     public override func performSliverLayout(_ constraints: SliverConstraints) -> SliverGeometry {
-        let cellWidth = constraints.crossAxisExtent / Double(crossAxisCount)
+        let columns = Double(crossAxisCount)
+        let cellWidth = Swift.max(0, (constraints.crossAxisExtent - crossAxisSpacing * (columns - 1)) / columns)
+        var rowHeights: [Double] = []
         for (index, child) in children.enumerated() {
-            child.layout(
-                BoxConstraints.tight(Size(width: cellWidth, height: mainAxisExtent)),
-                parentUsesSize: true)
+            let height = cellHeight(index: index, cellWidth: cellWidth)
+            child.layout(BoxConstraints.tight(Size(width: cellWidth, height: height)), parentUsesSize: true)
+            let row = index / crossAxisCount
+            if row >= rowHeights.count {
+                rowHeights.append(0)
+            }
+            rowHeights[row] = Swift.max(rowHeights[row], child.size.height)
+        }
+
+        var rowTops: [Double] = []
+        var top = 0.0
+        for height in rowHeights {
+            rowTops.append(top)
+            top += height + mainAxisSpacing
+        }
+        let total = rowHeights.isEmpty ? 0 : top - mainAxisSpacing
+        for (index, child) in children.enumerated() {
             let row = index / crossAxisCount
             let column = index % crossAxisCount
             (child.parentData as? BoxParentData)?.offset = Offset(
-                dx: Double(column) * cellWidth, dy: Double(row) * mainAxisExtent)
+                dx: Double(column) * (cellWidth + crossAxisSpacing), dy: rowTops[row])
         }
-        let rows = (children.count + crossAxisCount - 1) / crossAxisCount
-        let total = Double(rows) * mainAxisExtent
         let paintExtent = Swift.min(Swift.max(total - constraints.scrollOffset, 0), constraints.remainingPaintExtent)
         return SliverGeometry(scrollExtent: total, paintExtent: paintExtent, maxPaintExtent: total)
+    }
+
+    /// The height a child's cell should be: from the aspect ratio, else its own height, else `mainAxisExtent`.
+    private func cellHeight(index: Int, cellWidth: Double) -> Double {
+        if let childAspectRatio {
+            return cellWidth / childAspectRatio
+        }
+        if let childHeights, index < childHeights.count {
+            return childHeights[index]
+        }
+        return mainAxisExtent
     }
 
     /// Paints the cells that overlap the visible range.
@@ -123,7 +200,7 @@ public final class RenderSliverGrid: RenderSliver {
         let visibleEnd = visibleStart + (sliverConstraints?.remainingPaintExtent ?? 0)
         for child in children {
             let origin = cellOrigin(of: child)
-            guard origin.dy + mainAxisExtent > visibleStart, origin.dy < visibleEnd else { continue }
+            guard origin.dy + child.size.height > visibleStart, origin.dy < visibleEnd else { continue }
             child.paintNode(into: &canvas, offset: offset + origin)
         }
     }

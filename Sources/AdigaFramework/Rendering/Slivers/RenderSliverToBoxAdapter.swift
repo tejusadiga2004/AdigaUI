@@ -4,10 +4,11 @@ import AdigaGraphics
 /// A sliver that holds one box child, so an ordinary widget can sit in a list of slivers (Flutter's
 /// RenderSliverToBoxAdapter).
 ///
-/// The child gets the cross-axis width of the viewport and its own height. The sliver's scroll extent is that height,
-/// and the child is painted at the sliver's leading edge.
+/// The child gets the cross-axis size of the viewport and its own main-axis size: its height in a vertical viewport, its
+/// width in a horizontal one. The sliver's scroll extent is that size, and the child is painted at the sliver's leading
+/// edge.
 ///
-/// Not yet: a child that reports its size only after its parent asks for it (intrinsic sizes), and horizontal lists.
+/// Not yet: a child that reports its size only after its parent asks for it (intrinsic sizes).
 public final class RenderSliverToBoxAdapter: RenderSliver {
     /// The box child, or `nil` for an empty sliver.
     public private(set) var child: RenderBox?
@@ -57,16 +58,24 @@ public final class RenderSliverToBoxAdapter: RenderSliver {
         markNeedsLayout()
     }
 
-    /// Lays the child out at the cross-axis width and reports its height as the scroll extent.
+    /// Lays the child out at the cross-axis size and reports its main-axis size as the scroll extent: its height when
+    /// vertical, its width when horizontal.
     public override func performSliverLayout(_ constraints: SliverConstraints) -> SliverGeometry {
         guard let child else {
             return .zero
         }
-        let width = constraints.crossAxisExtent
-        child.layout(
-            BoxConstraints(minWidth: width, maxWidth: width, minHeight: 0, maxHeight: .infinity),
-            parentUsesSize: true)
-        let extent = child.size.height
+        let cross = constraints.crossAxisExtent
+        let horizontal = constraints.axis == .horizontal
+        if horizontal {
+            child.layout(
+                BoxConstraints(minWidth: 0, maxWidth: .infinity, minHeight: cross, maxHeight: cross),
+                parentUsesSize: true)
+        } else {
+            child.layout(
+                BoxConstraints(minWidth: cross, maxWidth: cross, minHeight: 0, maxHeight: .infinity),
+                parentUsesSize: true)
+        }
+        let extent = horizontal ? child.size.width : child.size.height
         let paintExtent = Swift.min(Swift.max(extent - constraints.scrollOffset, 0), constraints.remainingPaintExtent)
         return SliverGeometry(scrollExtent: extent, paintExtent: paintExtent, maxPaintExtent: extent)
     }

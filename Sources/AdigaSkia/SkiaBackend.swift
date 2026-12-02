@@ -141,6 +141,18 @@ public struct SkiaBackend: RenderBackend {
         case .drawText(let run):
             // Text is laid out and drawn by SkParagraph. A rejected call draws nothing for this run.
             SkiaText.draw(run, on: canvas)
+        case .drawImageTiled(let image, let tile, let area, let repeatMode, let quality):
+            guard image.width > 0, image.height > 0, tile.width > 0, tile.height > 0, area.width > 0, area.height > 0
+            else { return }
+            check(
+                image.rgba.withUnsafeBufferPointer { buffer in
+                    adiga_skia_draw_image_tiled(
+                        canvas, buffer.baseAddress, buffer.count,
+                        Int32(image.width), Int32(image.height),
+                        Float(tile.left), Float(tile.top), Float(tile.right), Float(tile.bottom),
+                        Float(area.left), Float(area.top), Float(area.right), Float(area.bottom),
+                        repeatMode.repeatsX ? 1 : 0, repeatMode.repeatsY ? 1 : 0, quality.skiaCode)
+                })
         case .drawImage(let image, let rect):
             // Nearest-neighbour, not anti-aliased, matching the software backend. The shim copies the pixels, so the
             // buffer pointer is only used inside this closure.
@@ -315,4 +327,15 @@ public struct SkiaBackend: RenderBackend {
     /// Skia is not linked on this platform, so nothing is drawn and `framebuffer` is unchanged.
     public func render(_ picture: Picture, into framebuffer: inout Framebuffer) {}
     #endif
+}
+
+extension ImageFilterQuality {
+    /// The code the shim takes: 0 nearest, 1 linear with mipmaps, 2 cubic.
+    var skiaCode: Int32 {
+        switch self {
+        case .nearest: 0
+        case .linear: 1
+        case .high: 2
+        }
+    }
 }

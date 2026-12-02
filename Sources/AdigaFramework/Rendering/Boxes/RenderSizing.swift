@@ -2,8 +2,9 @@ import AdigaFoundation
 import AdigaGraphics
 
 /// Gives its child the size of `aspectRatio` (width over height) within its constraints (Flutter's RenderAspectRatio).
-/// The width is the largest allowed width. A bounded height that is smaller takes priority.
-/// Not yet: the ratio is applied after the constraints clamp the size, so an extreme ratio can break it.
+/// The width is the largest width that keeps the ratio inside the constraints, so a bounded height that is smaller takes
+/// priority. The ratio is kept whenever the constraints allow it. When they cannot (for example a minimum width that
+/// needs a taller box than the maximum height allows), the size is clamped and the ratio is lost.
 public final class RenderAspectRatio: RenderProxyBox {
     /// Width over height. Must be positive.
     public var aspectRatio: Double {
@@ -23,22 +24,14 @@ public final class RenderAspectRatio: RenderProxyBox {
     }
 
     public override func performLayout(constraints: BoxConstraints) -> Size {
-        var width: Double
-        var height: Double
-        if constraints.hasBoundedWidth {
-            width = constraints.maxWidth
-            height = width / aspectRatio
-            if constraints.hasBoundedHeight, height > constraints.maxHeight {
-                height = constraints.maxHeight
-                width = height * aspectRatio
-            }
-        } else if constraints.hasBoundedHeight {
-            height = constraints.maxHeight
-            width = height * aspectRatio
-        } else {
-            width = constraints.minWidth
-            height = width / aspectRatio
-        }
+        // The widths that keep the ratio inside the constraints: at least the minimum width and the minimum height
+        // times the ratio, at most the maximum width and the maximum height times the ratio.
+        let low = Swift.max(constraints.minWidth, constraints.minHeight * aspectRatio)
+        let high = Swift.min(constraints.maxWidth, constraints.maxHeight * aspectRatio)
+        // Prefer the largest width. With no finite limit at all, take the smallest, as before. When the ratio cannot be
+        // kept, `high` is still the widest allowed width, and the clamp below keeps the size inside the constraints.
+        let width = high.isFinite ? high : low
+        let height = width / aspectRatio
         let size = constraints.constrain(Size(width: width, height: height))
         if let child {
             child.layout(.tight(size), parentUsesSize: true)
@@ -48,7 +41,7 @@ public final class RenderAspectRatio: RenderProxyBox {
     }
 }
 
-/// How `FittedBox` scales its child into its box (Flutter's BoxFit, the subset M1 supports).
+/// How `FittedBox` scales its child into its box (Flutter's BoxFit).
 public enum BoxFit: Hashable, Sendable {
     /// Scales uniformly so the child fits inside the box.
     case contain
@@ -58,12 +51,14 @@ public enum BoxFit: Hashable, Sendable {
     case fill
     /// Keeps the child at its own size.
     case none
+    /// Like `contain`, but never enlarges the child: it keeps its own size when that already fits.
+    case scaleDown
 }
 
-/// Scales its child to fit its box by `fit` and centers it (Flutter's RenderFittedBox).
+/// Scales its child to fit its box by `fit` and places it by `alignment` (Flutter's RenderFittedBox).
 ///
 /// The child is laid out with no maximum size, and the box takes the biggest bounded size. Hit tests use the same
-/// scale. Not yet: alignment other than center, and `scaleDown`.
+/// scale.
 public final class RenderFittedBox: RenderProxyBox {
     /// How the child scales.
     public var fit: BoxFit {
@@ -74,9 +69,19 @@ public final class RenderFittedBox: RenderProxyBox {
         }
     }
 
+    /// Where the scaled child sits in the box. Centered by default.
+    public var alignment: Alignment {
+        didSet {
+            if oldValue != alignment {
+                markNeedsLayout()
+            }
+        }
+    }
+
     /// Creates a fitted box with an optional child.
-    public init(fit: BoxFit, child: RenderBox? = nil) {
+    public init(fit: BoxFit, alignment: Alignment = .center, child: RenderBox? = nil) {
         self.fit = fit
+        self.alignment = alignment
         super.init()
         self.child = child
     }
@@ -93,8 +98,8 @@ public final class RenderFittedBox: RenderProxyBox {
         return constraints.constrain(Size(width: width, height: height))
     }
 
-    /// The uniform-or-not scale and the offset that place the child in the box.
-    private func placement() -> (scaleX: Double, scaleY: Double, dx: Double, dy: Double) {
+    /// The scale and the offset that place the child in the box. Internal so tests can check it.
+    func placement() -> (scaleX: Double, scaleY: Double, dx: Double, dy: Double) {
         guard let child, child.size.width > 0, child.size.height > 0 else {
             return (1, 1, 0, 0)
         }
@@ -115,10 +120,14 @@ public final class RenderFittedBox: RenderProxyBox {
         case .none:
             scaleX = 1
             scaleY = 1
+        case .scaleDown:
+            let contain = Swift.min(sx, sy)
+            scaleX = Swift.min(1, contain)
+            scaleY = scaleX
         }
-        let dx = (size.width - child.size.width * scaleX) / 2
-        let dy = (size.height - child.size.height * scaleY) / 2
-        return (scaleX, scaleY, dx, dy)
+        let scaled = Size(width: child.size.width * scaleX, height: child.size.height * scaleY)
+        let slot = alignment.inscribe(scaled, in: Rect.fromOriginSize(.zero, size))
+        return (scaleX, scaleY, slot.left, slot.top)
     }
 
     public override func paint(into canvas: inout Canvas, offset: Offset) {

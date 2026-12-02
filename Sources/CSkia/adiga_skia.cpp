@@ -15,6 +15,10 @@
 #include "include/core/SkData.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
+#include "include/core/SkMatrix.h"
+#include "include/core/SkSamplingOptions.h"
+#include "include/core/SkShader.h"
+#include "include/core/SkTileMode.h"
 #include "include/core/SkMaskFilter.h"
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
@@ -606,6 +610,50 @@ int adiga_skia_draw_image(adiga_skia_canvas* c, const uint8_t* rgba, size_t byte
     return 0;
 }
 
+int adiga_skia_draw_image_tiled(adiga_skia_canvas* c, const uint8_t* rgba, size_t byte_count,
+                                int32_t width, int32_t height,
+                                float tile_left, float tile_top, float tile_right, float tile_bottom,
+                                float area_left, float area_top, float area_right, float area_bottom,
+                                int32_t repeat_x, int32_t repeat_y, int32_t quality) {
+    if (c == nullptr || rgba == nullptr || width <= 0 || height <= 0) return -1;
+    uint64_t expected_bytes = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4;
+    if (static_cast<uint64_t>(byte_count) != expected_bytes) return -1;
+    const float values[] = {tile_left, tile_top, tile_right, tile_bottom, area_left, area_top, area_right, area_bottom};
+    for (float v : values) {
+        if (!std::isfinite(v)) return -1;
+    }
+    if (tile_right <= tile_left || tile_bottom <= tile_top) return -1;
+    if (area_right <= area_left || area_bottom <= area_top) return -1;
+    if ((repeat_x != 0 && repeat_x != 1) || (repeat_y != 0 && repeat_y != 1)) return -1;
+    if (quality < 0 || quality > 2) return -1;
+
+    sk_sp<SkData> data = SkData::MakeWithCopy(rgba, byte_count);
+    sk_sp<SkImage> image = SkImages::RasterFromData(
+        SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType), data,
+        static_cast<size_t>(width) * 4);
+    if (!image) return -1;
+
+    // Nearest is sharp; linear with mipmaps is smooth when reduced; Mitchell is the smoothest enlargement.
+    SkSamplingOptions sampling = quality == 0   ? SkSamplingOptions(SkFilterMode::kNearest)
+                                 : quality == 1 ? SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear)
+                                                : SkSamplingOptions(SkCubicResampler::Mitchell());
+    // A repeating axis tiles; a non-repeating axis is decal, so pixels outside the tile stay transparent.
+    SkTileMode tile_x = repeat_x ? SkTileMode::kRepeat : SkTileMode::kDecal;
+    SkTileMode tile_y = repeat_y ? SkTileMode::kRepeat : SkTileMode::kDecal;
+    // Maps the image's pixels onto one tile.
+    SkMatrix to_tile = SkMatrix::MakeRectToRect(SkRect::MakeWH(width, height),
+                                                SkRect::MakeLTRB(tile_left, tile_top, tile_right, tile_bottom),
+                                                SkMatrix::kFill_ScaleToFit);
+    sk_sp<SkShader> shader = image->makeShader(tile_x, tile_y, sampling, &to_tile);
+    if (!shader) return -1;
+
+    SkPaint p;
+    p.setAntiAlias(false);
+    p.setShader(std::move(shader));
+    c->canvas->drawRect(SkRect::MakeLTRB(area_left, area_top, area_right, area_bottom), p);
+    return 0;
+}
+
 }  // extern "C"
 
 #if defined(_WIN32)
@@ -1023,6 +1071,46 @@ std::unique_ptr<skia::textlayout::Paragraph> adigaBuildParagraph(const char* utf
     return builder->Build();
 }
 
+// Builds an unlaid-out paragraph from styled spans, one pushStyle per span. Returns nullptr when the input is malformed.
+std::unique_ptr<skia::textlayout::Paragraph> adigaBuildSpanParagraph(const adiga_skia_span* spans, int32_t count,
+                                                                     int32_t max_lines, int32_t align) {
+    if (spans == nullptr || count <= 0) return nullptr;
+    using namespace skia::textlayout;
+    ParagraphStyle paragraphStyle;
+    if (max_lines > 0) {
+        paragraphStyle.setMaxLines(static_cast<size_t>(max_lines));
+        paragraphStyle.setEllipsis(SkString("\xE2\x80\xA6"));
+    }
+    switch (align) {
+        case 1: paragraphStyle.setTextAlign(TextAlign::kCenter); break;
+        case 2: paragraphStyle.setTextAlign(TextAlign::kEnd); break;
+        default: paragraphStyle.setTextAlign(TextAlign::kStart); break;
+    }
+#if SK_MILESTONE >= 160
+    auto builder = ParagraphBuilder::make(paragraphStyle, adigaFontCollection(), SkUnicodes::ICU::Make());
+#else
+    auto builder = ParagraphBuilder::make(paragraphStyle, adigaFontCollection());
+#endif
+    for (int32_t i = 0; i < count; ++i) {
+        const adiga_skia_span& span = spans[i];
+        if (span.utf8 == nullptr && span.length > 0) return nullptr;
+        if (span.length < 0 || !(span.size > 0) || !std::isfinite(span.size) || span.weight < 100 ||
+            span.weight > 900) {
+            return nullptr;
+        }
+        TextStyle textStyle;
+        textStyle.setFontSize(span.size);
+        if (span.family != nullptr) textStyle.setFontFamilies({SkString(span.family)});
+        textStyle.setFontStyle(SkFontStyle(span.weight, SkFontStyle::kNormal_Width,
+                                           span.italic ? SkFontStyle::kItalic_Slant : SkFontStyle::kUpright_Slant));
+        textStyle.setColor(SkColorSetARGB(span.a, span.r, span.g, span.b));
+        builder->pushStyle(textStyle);
+        builder->addText(span.utf8 != nullptr ? span.utf8 : "", static_cast<size_t>(span.length));
+        builder->pop();
+    }
+    return builder->Build();
+}
+
 }  // namespace
 
 extern "C" {
@@ -1079,6 +1167,61 @@ int adiga_skia_text_offset_at_x(const char* utf8, int32_t length, const char* fa
 }
 
 }  // extern "C"
+
+int adiga_skia_measure_spans(const adiga_skia_span* spans, int32_t count, float width, float* out_width,
+                             float* out_height, int32_t* out_lines, int32_t max_lines, int32_t align) {
+    if (out_width == nullptr || out_height == nullptr || out_lines == nullptr) return -1;
+    if (!(width > 0) || !std::isfinite(width)) return -1;
+    auto paragraph = adigaBuildSpanParagraph(spans, count, max_lines, align);
+    if (!paragraph) return -1;
+    paragraph->layout(width);
+    *out_width = paragraph->getLongestLine();
+    *out_height = paragraph->getHeight();
+    *out_lines = static_cast<int32_t>(paragraph->lineNumber());
+    return 0;
+}
+
+int adiga_skia_draw_spans(adiga_skia_canvas* c, const adiga_skia_span* spans, int32_t count, float width,
+                          int32_t max_lines, int32_t align) {
+    if (c == nullptr || !(width > 0) || !std::isfinite(width)) return -1;
+    auto paragraph = adigaBuildSpanParagraph(spans, count, max_lines, align);
+    if (!paragraph) return -1;
+    paragraph->layout(width);
+    paragraph->paint(c->canvas, 0, 0);
+    return 0;
+}
+
+int adiga_skia_text_wrapped_caret(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
+                                  int32_t italic, float width, int32_t utf16_offset, float* out_x, float* out_y) {
+    if (out_x == nullptr || out_y == nullptr || utf16_offset < 0) return -1;
+    if (!(width > 0) || !std::isfinite(width)) return -1;
+    *out_x = 0;
+    *out_y = 0;
+    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, 0, 0, 0, 255, 0, 0);
+    if (!paragraph) return -1;
+    paragraph->layout(width);
+    if (utf16_offset == 0) return 0;
+    auto boxes = paragraph->getRectsForRange(0, static_cast<unsigned>(utf16_offset),
+                                             skia::textlayout::RectHeightStyle::kTight,
+                                             skia::textlayout::RectWidthStyle::kTight);
+    if (!boxes.empty()) {
+        *out_x = boxes.back().rect.fRight;
+        *out_y = boxes.back().rect.fTop;
+    }
+    return 0;
+}
+
+int adiga_skia_text_wrapped_offset(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
+                                   int32_t italic, float width, float x, float y, int32_t* out_offset) {
+    if (out_offset == nullptr || !(width > 0) || !std::isfinite(width) || !std::isfinite(x) || !std::isfinite(y)) {
+        return -1;
+    }
+    auto paragraph = adigaBuildParagraph(utf8, length, family, size, weight, italic, 0, 0, 0, 255, 0, 0);
+    if (!paragraph) return -1;
+    paragraph->layout(width);
+    *out_offset = paragraph->getGlyphPositionAtCoordinate(x, y).position;
+    return 0;
+}
 
 #else  // No text on platforms other than Apple and Windows.
 
@@ -1182,6 +1325,14 @@ int adiga_skia_draw_image(adiga_skia_canvas* canvas, const uint8_t* rgba, size_t
     (void)canvas; (void)rgba; (void)byte_count; (void)width; (void)height; (void)l; (void)t; (void)r; (void)b;
     return -1;
 }
+int adiga_skia_draw_image_tiled(adiga_skia_canvas* canvas, const uint8_t* rgba, size_t byte_count,
+                                int32_t width, int32_t height,
+                                float tl, float tt, float tr, float tb, float al, float at, float ar, float ab,
+                                int32_t repeat_x, int32_t repeat_y, int32_t quality) {
+    (void)canvas; (void)rgba; (void)byte_count; (void)width; (void)height; (void)tl; (void)tt; (void)tr; (void)tb;
+    (void)al; (void)at; (void)ar; (void)ab; (void)repeat_x; (void)repeat_y; (void)quality;
+    return -1;
+}
 
 adiga_skia_metal_context* adiga_skia_metal_context_create(const void* device, const void* queue) {
     (void)device; (void)queue;
@@ -1209,6 +1360,29 @@ int adiga_skia_draw_text(adiga_skia_canvas* c, const char* utf8, int32_t length,
                          int32_t max_lines, int32_t align) {
     (void)c; (void)utf8; (void)length; (void)family; (void)size; (void)weight; (void)italic;
     (void)r; (void)g; (void)b; (void)a; (void)width; (void)max_lines; (void)align;
+    return -1;
+}
+int adiga_skia_measure_spans(const adiga_skia_span* spans, int32_t count, float width, float* out_width,
+                             float* out_height, int32_t* out_lines, int32_t max_lines, int32_t align) {
+    (void)spans; (void)count; (void)width; (void)out_width; (void)out_height; (void)out_lines; (void)max_lines;
+    (void)align;
+    return -1;
+}
+int adiga_skia_draw_spans(adiga_skia_canvas* canvas, const adiga_skia_span* spans, int32_t count, float width,
+                          int32_t max_lines, int32_t align) {
+    (void)canvas; (void)spans; (void)count; (void)width; (void)max_lines; (void)align;
+    return -1;
+}
+int adiga_skia_text_wrapped_caret(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
+                                  int32_t italic, float width, int32_t utf16_offset, float* out_x, float* out_y) {
+    (void)utf8; (void)length; (void)family; (void)size; (void)weight; (void)italic; (void)width; (void)utf16_offset;
+    (void)out_x; (void)out_y;
+    return -1;
+}
+int adiga_skia_text_wrapped_offset(const char* utf8, int32_t length, const char* family, float size, int32_t weight,
+                                   int32_t italic, float width, float x, float y, int32_t* out_offset) {
+    (void)utf8; (void)length; (void)family; (void)size; (void)weight; (void)italic; (void)width; (void)x; (void)y;
+    (void)out_offset;
     return -1;
 }
 int adiga_skia_text_caret_x(const char* utf8, int32_t length, const char* family, float size, int32_t weight,

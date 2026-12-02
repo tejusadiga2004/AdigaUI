@@ -228,7 +228,7 @@ Use `accessibilityHint(_:)` for a hint, and `accessibilityHidden()` to leave dec
 ## 11. Running and iterating
 
 - `swift run MyApp` builds and starts the app.
-- `swift run adiga watch <product>` rebuilds and restarts the app each time a Swift file under `Sources/` or `Examples/` changes. Restarting resets the app's state; Adiga cannot preserve state across a code change.
+- `swift run adiga watch <product>` rebuilds and restarts the app each time a Swift file under `Sources/` or `Examples/` changes. The restart keeps your `@State`: each `Codable` `@State` value is saved to `.build/adiga-state/<product>.json` as it changes, and a component at the same place in the tree with the same type gets its value back. A new `watch` session starts clean. `@State` of other types, `@Observable` models, focus and scroll positions are not kept, and a value whose type changed is dropped. `adiga run` always starts fresh.
 - `swift run adiga run <product>` builds and starts once.
 
 Run the tests with `swift test`.
@@ -278,7 +278,7 @@ Use `@MainActor` on suites that create widgets, as the existing tests do.
 - **Text** supports a line limit and alignment (`lineLimit`, `multilineTextAlignment`). Text is not yet checked on Windows or Linux.
 - **Material and Cupertino** widgets are in `AdigaMaterial` and `AdigaCupertino`. The dropdown and tooltip push content down rather than floating over it, and the slider supports drag but not tap. Switches, checkboxes, radios and sliders use the button role, because the framework has no toggled or slider roles yet.
 - **Scroll wheel on a Logitech mouse** is not calibrated; the scroll scale is an assumption (10 points per line).
-- **Hot reload** restarts the app and loses state.
+- **Hot reload** restarts the app. It keeps `Codable` `@State` (see `adiga watch` above) but not other state.
 - **Shadows and circle clips** are not yet checked on screen.
 
 ## 14. A structure to copy

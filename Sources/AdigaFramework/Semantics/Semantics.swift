@@ -16,6 +16,10 @@ public struct Semantics: SingleChildRenderObjectWidget {
     public var onTap: (@MainActor () -> Void)?
     /// A hint a screen reader speaks after the label.
     public var hint: String?
+    /// The current value a screen reader speaks, such as "50%" for a slider.
+    public var value: String?
+    /// Whether a checkbox, radio or switch is on. Nil for a node with no on/off state.
+    public var toggled: Bool?
     /// `true` to leave the child and everything inside it out of the semantics tree.
     public var isHidden: Bool
     /// The child.
@@ -29,6 +33,8 @@ public struct Semantics: SingleChildRenderObjectWidget {
         onTap: (@MainActor () -> Void)? = nil,
         hint: String? = nil,
         isHidden: Bool = false,
+        value: String? = nil,
+        toggled: Bool? = nil,
         child: (any Widget)? = nil
     ) {
         self.key = key
@@ -37,12 +43,15 @@ public struct Semantics: SingleChildRenderObjectWidget {
         self.onTap = onTap
         self.hint = hint
         self.isHidden = isHidden
+        self.value = value
+        self.toggled = toggled
         self.child = child
     }
 
     /// Creates a `RenderSemantics` with this label, role, action, hint and visibility.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderSemantics(label: label, role: role, onTap: onTap, hint: hint, isHidden: isHidden)
+        RenderSemantics(
+            label: label, role: role, onTap: onTap, hint: hint, isHidden: isHidden, value: value, isToggled: toggled)
     }
 
     /// Pushes the label, role, action, hint and visibility into an existing `RenderSemantics`.
@@ -53,5 +62,7 @@ public struct Semantics: SingleChildRenderObjectWidget {
         box.onTap = onTap
         box.hint = hint
         box.isHidden = isHidden
+        box.value = value
+        box.isToggled = toggled
     }
 }

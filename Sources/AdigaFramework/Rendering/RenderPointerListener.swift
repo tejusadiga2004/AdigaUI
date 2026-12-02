@@ -21,6 +21,12 @@ public final class RenderPointerListener: RenderProxyBox {
     /// Called once when a tap wins the arena on this box.
     public var onTap: (@MainActor () -> Void)?
 
+    /// Called once when a tap wins the arena on this box, with where the pointer went down, in this box's coordinates.
+    public var onTapAt: (@MainActor (Offset) -> Void)?
+
+    /// Where the current pointer went down, in this box's coordinates. Set by `AppRuntime` before `handle`.
+    public var downLocalPosition: Offset = .zero
+
     /// Called when the secondary (right) button is released over this box. Only the innermost box with this handler
     /// under the pointer receives it, so a context menu opens once.
     public var onSecondaryTap: (@MainActor () -> Void)?
@@ -151,10 +157,19 @@ public final class RenderPointerListener: RenderProxyBox {
             let joined = sharedArena ?? GestureArena()
             ownsArena = sharedArena == nil
             arena = joined
-            if onTap != nil || onDoubleTap != nil {
+            if onTap != nil || onTapAt != nil || onDoubleTap != nil {
                 let detector = doubleTapDetector ?? DoubleTapDetector(schedule: owner?.scheduleGestureWork)
                 doubleTapDetector = detector
-                detector.onTap = onTap
+                if let onTapAt {
+                    let plain = onTap
+                    let local = downLocalPosition
+                    detector.onTap = {
+                        plain?()
+                        onTapAt(local)
+                    }
+                } else {
+                    detector.onTap = onTap
+                }
                 detector.onDoubleTap = onDoubleTap
                 let position = event.position
                 let tap = TapRecognizer(onTap: { detector.tapRecognised(at: position) })

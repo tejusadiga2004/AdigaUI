@@ -1,3 +1,4 @@
+import AdigaFoundation
 /// Gives its child a width-to-height ratio within its constraints (Flutter's AspectRatio). See `RenderAspectRatio`.
 public struct AspectRatio: SingleChildRenderObjectWidget {
     /// Identity among siblings.
@@ -32,23 +33,28 @@ public struct FittedBox: SingleChildRenderObjectWidget {
     public var key: Key?
     /// How the child scales.
     public var fit: BoxFit
+    /// Where the scaled child sits in the box.
+    public var alignment: Alignment
     /// The child.
     public var child: (any Widget)?
 
     /// Creates a fitted box.
-    public init(key: Key? = nil, fit: BoxFit = .contain, child: (any Widget)? = nil) {
+    public init(key: Key? = nil, fit: BoxFit = .contain, alignment: Alignment = .center, child: (any Widget)? = nil) {
         self.key = key
         self.fit = fit
+        self.alignment = alignment
         self.child = child
     }
 
-    /// Creates a `RenderFittedBox` with this fit.
+    /// Creates a `RenderFittedBox` with this fit and alignment.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderFittedBox(fit: fit)
+        RenderFittedBox(fit: fit, alignment: alignment)
     }
 
-    /// Pushes the fit into an existing `RenderFittedBox`.
+    /// Pushes the fit and alignment into an existing `RenderFittedBox`.
     public func updateRenderObject(context: any BuildContext, renderObject: RenderObject) {
-        (renderObject as? RenderFittedBox)?.fit = fit
+        guard let box = renderObject as? RenderFittedBox else { return }
+        box.fit = fit
+        box.alignment = alignment
     }
 }

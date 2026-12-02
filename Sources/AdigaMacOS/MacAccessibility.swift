@@ -41,6 +41,14 @@ extension MacView {
         element.setAccessibilityRole(Self.accessibilityRole(for: node.role))
         element.setAccessibilityLabel(node.label)
         element.setAccessibilityHelp(node.hint)
+        if let isOn = node.isOn {
+            element.setAccessibilityValue(isOn ? 1 : 0)
+        } else if let value = node.value {
+            element.setAccessibilityValue(value)
+        }
+        if node.role == .switchControl {
+            element.setAccessibilitySubrole(.switch)
+        }
         element.setAccessibilityParent(parent)
         // The framework's rectangles are in this flipped view's coordinates, so convert to screen coordinates.
         let viewRect = NSRect(
@@ -58,6 +66,9 @@ extension MacView {
         case .group: return .group
         case .staticText: return .staticText
         case .button: return .button
+        case .checkBox, .switchControl: return .checkBox
+        case .radioButton: return .radioButton
+        case .slider: return .slider
         }
     }
 }

@@ -11,8 +11,12 @@ public protocol LocalPointerDownHandler: AnyObject {
 /// Lays out, paints and edits one line of text (Flutter's RenderEditable, single line). It draws the selection, the
 /// text, and a caret while focused. A pointer down moves the caret to the click.
 ///
-/// The text does not wrap. When it is wider than the box, the box scrolls so the caret stays visible. A composition from
-/// an input method is drawn underlined at the caret. Not yet: a blinking caret and vertical text.
+/// Single-line by default: the text does not wrap, and when it is wider than the box the box scrolls so the caret stays
+/// visible. Multi-line (`multiline`, Flutter's `maxLines` other than 1) wraps the text at the box's width, grows to
+/// `maxLines` lines, and scrolls vertically so the caret stays visible. Up and Down move between lines through the
+/// controller's `verticalMove`. A composition from an input method is drawn underlined at the caret. While focused, the
+/// caret blinks every half second, using the owner's timers (`FrameTimers`); an edit or a focus change shows it at once
+/// and restarts the blink. In multi-line text, a selection is drawn line by line.
 public final class RenderEditable: RenderBox, LocalPointerDownHandler {
     /// Width used to measure the text on one line.
     static let unboundedWidth = 1_000_000.0
@@ -26,6 +30,7 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
         didSet {
             if oldValue != value {
                 markNeedsLayout()
+                restartBlink()
             }
         }
     }
@@ -39,13 +44,49 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
         }
     }
 
-    /// Whether the field has keyboard focus. The caret shows only while it does.
+    /// Whether the field has keyboard focus. The caret shows only while it does, and blinks while it does.
     public var focused: Bool {
         didSet {
             if oldValue != focused {
-                markNeedsPaint()
+                if focused {
+                    restartBlink()
+                } else {
+                    blinkGeneration += 1
+                    caretVisible = true
+                    markNeedsPaint()
+                }
             }
         }
+    }
+
+    /// Whether the caret is in the shown half of its blink. Always true when the timers are missing or the field has no
+    /// focus.
+    public private(set) var caretVisible = true
+    private var blinkGeneration = 0
+
+    /// Shows the caret, and starts the blink again from the shown half. Called on focus and on every edit.
+    private func restartBlink() {
+        caretVisible = true
+        markNeedsPaint()
+        blinkGeneration += 1
+        guard focused else { return }
+        scheduleBlink(generation: blinkGeneration)
+    }
+
+    private func scheduleBlink(generation: Int) {
+        guard let timers = owner?.timers else { return }
+        let ref = WeakRender(self)
+        timers.after(.milliseconds(500)) {
+            MainActor.assumeIsolated { ref.value?.blink(generation: generation) }
+        }
+    }
+
+    /// Flips the caret and schedules the next flip, for as long as this blink is current.
+    private func blink(generation: Int) {
+        guard generation == blinkGeneration, focused else { return }
+        caretVisible.toggle()
+        markNeedsPaint()
+        scheduleBlink(generation: generation)
     }
 
     /// The controller that a pointer down writes the caret position to.
@@ -78,6 +119,14 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
     }
 
     public override func performLayout(constraints: BoxConstraints) -> Size {
+        // A field that is focused when it first appears has no focus change to start its blink, so start it here.
+        if focused, blinkGeneration == 0, owner?.timers != nil {
+            blinkGeneration = 1
+            scheduleBlink(generation: blinkGeneration)
+        }
+        if multiline {
+            return layoutMultiline(constraints)
+        }
         let natural = engine.layout(shownText, style: style, maxWidth: Self.unboundedWidth)
         textWidth = natural.width
         let proposed = Size(
@@ -111,6 +160,18 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
     /// Moves the caret to the character boundary nearest the click, and writes it to the controller.
     public func pointerDown(atLocalPosition position: Offset) {
         guard let controller else { return }
+        if multiline {
+            let textStyle = style
+            let textEngine = engine
+            let width = wrapWidth
+            let point = Offset(dx: position.dx, dy: position.dy + scrollY)
+            MainActor.assumeIsolated {
+                let current = controller.value
+                let utf16 = textEngine.utf16Offset(current.text, style: textStyle, maxWidth: width, at: point)
+                controller.value = TextEditingValue(text: current.text, caret: current.characterOffset(utf16: utf16))
+            }
+            return
+        }
         // Capture plain values, not `self`: the closure runs on the main actor, which owns the controller.
         let textStyle = style
         let textEngine = engine
@@ -124,6 +185,13 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
     }
 
     public override func paint(into canvas: inout Canvas, offset: Offset) {
+        if multiline {
+            paintMultiline(into: &canvas, offset: offset)
+            if focused {
+                owner?.textInputRect = caretRectInWindow()
+            }
+            return
+        }
         canvas.save()
         canvas.translate(offset)
         canvas.clipRect(Rect.fromOriginSize(.zero, size))
@@ -144,7 +212,7 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
             let right = engine.caretX(shownText, style: style, utf16Offset: start + compositionUTF16Count)
             canvas.drawRect(Rect.fromLTWH(left, size.height - 2, right - left, 1), Paint(color: style.color))
         }
-        if focused && (isComposing || value.isCollapsed) {
+        if focused && caretVisible && (isComposing || value.isCollapsed) {
             let x = shownCaretX()
             canvas.drawRect(Rect.fromLTWH(x, 0, Self.caretWidth, size.height), Paint(color: style.color))
         }
@@ -158,6 +226,10 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
     private func caretRectInWindow() -> Rect {
         var x = 0.0
         var y = 0.0
+        let lineHeight = engine.lineHeight(style)
+        let local = multiline
+            ? Rect.fromLTWH(caretPoint.dx, caretPoint.dy - scrollY, Self.caretWidth, lineHeight)
+            : Rect.fromLTWH(shownCaretX() - scrollX, 0, Self.caretWidth, size.height)
         var node: RenderObject? = self
         while let current = node {
             if let parentData = current.parentData as? BoxParentData {
@@ -166,8 +238,146 @@ public final class RenderEditable: RenderBox, LocalPointerDownHandler {
             }
             node = current.parent
         }
-        let caret = shownCaretX() - scrollX
-        return Rect.fromLTWH(x + caret, y, Self.caretWidth, size.height)
+        return Rect.fromLTWH(x + local.left, y + local.top, local.width, local.height)
+    }
+
+    /// Whether the field wraps its text over several lines.
+    public var multiline: Bool = false {
+        didSet {
+            if oldValue != multiline {
+                markNeedsLayout()
+            }
+        }
+    }
+
+    /// The most lines a multi-line field shows before it scrolls, or nil for no limit. Ignored when single-line.
+    public var maxLines: Int? {
+        didSet {
+            if oldValue != maxLines {
+                markNeedsLayout()
+            }
+        }
+    }
+
+    /// The caret's top-left point in the wrapped text, from the last layout (multi-line only).
+    private(set) var caretPoint = Offset.zero
+    /// How far the wrapped text is scrolled up, so the caret stays visible (multi-line only).
+    private(set) var scrollY: Double = 0
+    /// The height of all the wrapped text, from the last layout (multi-line only).
+    private(set) var contentHeight: Double = 0
+    /// The width the text wraps at, from the last layout (multi-line only).
+    private var wrapWidth: Double = 0
+
+    /// Lays out the wrapped text and keeps the caret in view. Sets the size of a multi-line field.
+    private func layoutMultiline(_ constraints: BoxConstraints) -> Size {
+        let wrap = constraints.maxWidth.isFinite ? constraints.maxWidth : Self.unboundedWidth
+        wrapWidth = wrap
+        let laidOut = engine.layout(shownText, style: style, maxWidth: wrap, maxLines: nil)
+        contentHeight = laidOut.height
+        let lineHeight = engine.lineHeight(style)
+        caretPoint = engine.caretPosition(shownText, style: style, maxWidth: wrap, utf16Offset: caretUTF16)
+        var height = laidOut.height
+        if let maxLines, maxLines > 0 {
+            height = Swift.min(height, Double(maxLines) * lineHeight)
+        }
+        let width = constraints.maxWidth.isFinite ? constraints.maxWidth : laidOut.width + Self.caretWidth
+        let size = constraints.constrain(Size(width: width, height: height))
+
+        let visible = size.height
+        var top = scrollY
+        if caretPoint.dy + lineHeight - top > visible {
+            top = caretPoint.dy + lineHeight - visible
+        }
+        if caretPoint.dy - top < 0 {
+            top = caretPoint.dy
+        }
+        scrollY = Swift.min(Swift.max(top, 0), Swift.max(contentHeight - visible, 0))
+        scrollX = 0
+        textWidth = laidOut.width
+        if let controller {
+            let ref = WeakRender(self)
+            MainActor.assumeIsolated {
+                controller.verticalMove = { delta in
+                    ref.value?.moveLine(delta) ?? false
+                }
+            }
+        }
+        return size
+    }
+
+    /// Moves the caret to the line above (`-1`) or below (`1`) its current place, keeping the column where it can.
+    /// Writes the new caret to the controller. Returns true when the field is multi-line.
+    @MainActor
+    func moveLine(_ delta: Int) -> Bool {
+        guard multiline, let controller else { return false }
+        let current = controller.value
+        let lineHeight = engine.lineHeight(style)
+        let point = engine.caretPosition(
+            current.text, style: style, maxWidth: wrapWidth,
+            utf16Offset: current.utf16Offset(ofCharacter: current.extent))
+        let target = Offset(dx: point.dx, dy: point.dy + Double(delta) * lineHeight + lineHeight / 2)
+        let utf16 = engine.utf16Offset(current.text, style: style, maxWidth: wrapWidth, at: target)
+        controller.value = TextEditingValue(text: current.text, caret: current.characterOffset(utf16: utf16))
+        return true
+    }
+
+    /// The UTF-16 offset of the caret in the shown text, which includes any composition.
+    private var caretUTF16: Int {
+        isComposing ? compositionStartUTF16 + compositionUTF16Count : value.utf16Offset(ofCharacter: value.extent)
+    }
+
+    /// Paints the wrapped text, the selection line by line, and the caret, shifted up by the scroll.
+    private func paintMultiline(into canvas: inout Canvas, offset: Offset) {
+        canvas.save()
+        canvas.translate(offset)
+        canvas.clipRect(Rect.fromOriginSize(.zero, size))
+        canvas.translate(Offset(dx: 0, dy: -scrollY))
+        let lineHeight = engine.lineHeight(style)
+        if !isComposing && !value.isCollapsed {
+            let start = engine.caretPosition(
+                value.text, style: style, maxWidth: wrapWidth,
+                utf16Offset: value.utf16Offset(ofCharacter: value.selection.lowerBound))
+            let end = engine.caretPosition(
+                value.text, style: style, maxWidth: wrapWidth,
+                utf16Offset: value.utf16Offset(ofCharacter: value.selection.upperBound))
+            for rect in Self.selectionRects(from: start, to: end, lineHeight: lineHeight, width: wrapWidth) {
+                canvas.drawRect(rect, Paint(color: Self.selectionColor))
+            }
+        }
+        canvas.drawText(
+            TextRun(text: shownText, style: style, width: wrapWidth, height: contentHeight, maxLines: nil))
+        if isComposing {
+            let start = compositionStartUTF16
+            let from = engine.caretPosition(shownText, style: style, maxWidth: wrapWidth, utf16Offset: start)
+            let to = engine.caretPosition(
+                shownText, style: style, maxWidth: wrapWidth, utf16Offset: start + compositionUTF16Count)
+            canvas.drawRect(
+                Rect.fromLTWH(from.dx, to.dy + lineHeight - 2, Swift.max(to.dx - from.dx, 0), 1),
+                Paint(color: style.color))
+        }
+        if focused && caretVisible && (isComposing || value.isCollapsed) {
+            canvas.drawRect(
+                Rect.fromLTWH(caretPoint.dx, caretPoint.dy, Self.caretWidth, lineHeight),
+                Paint(color: style.color))
+        }
+        canvas.restore()
+    }
+
+    /// The rectangles that cover a selection from `start` to `end` (caret points, top-left of their lines). A selection
+    /// on one line is one rectangle. Across lines, the first line runs to the right edge, the lines between run the full
+    /// width, and the last line runs from the left edge to `end`.
+    static func selectionRects(from start: Offset, to end: Offset, lineHeight: Double, width: Double) -> [Rect] {
+        if start.dy == end.dy {
+            return [Rect.fromLTWH(start.dx, start.dy, Swift.max(end.dx - start.dx, 0), lineHeight)]
+        }
+        var rects = [Rect.fromLTWH(start.dx, start.dy, Swift.max(width - start.dx, 0), lineHeight)]
+        var y = start.dy + lineHeight
+        while y < end.dy - 0.5 {
+            rects.append(Rect.fromLTWH(0, y, width, lineHeight))
+            y += lineHeight
+        }
+        rects.append(Rect.fromLTWH(0, end.dy, end.dx, lineHeight))
+        return rects
     }
 
     /// Whether an input method is composing text here.

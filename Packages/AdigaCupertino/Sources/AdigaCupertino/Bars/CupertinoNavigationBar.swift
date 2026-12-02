@@ -44,7 +44,7 @@ public struct CupertinoNavigationBar: ComponentWidget {
         // mainAxisSize .min: the bar is 45 points tall, not the whole window.
         return Column(mainAxisSize: .min, children: [
             SizedBox(height: 44, child: row),
-            SizedBox(height: 1, child: ColoredBox(color: CupertinoColors.separator)),
+            SizedBox(height: 1, child: ColoredBox(color: theme.separator)),
         ])
     }
 }

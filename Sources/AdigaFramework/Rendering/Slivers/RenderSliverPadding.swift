@@ -7,7 +7,7 @@ import AdigaGraphics
 /// narrow the child's cross-axis width and move it right. The insets scroll with the content, so the sliver's scroll
 /// extent is the top inset plus the child's scroll extent plus the bottom inset.
 ///
-/// Not yet: horizontal lists, and insets that change with the scroll direction.
+/// The insets follow the axis: vertically the top and bottom are along it, horizontally the left and right are.
 public final class RenderSliverPadding: RenderSliver {
     /// The space around the child, in logical points.
     public var padding: EdgeInsets {
@@ -61,11 +61,13 @@ public final class RenderSliverPadding: RenderSliver {
         markNeedsLayout()
     }
 
-    /// Lays the child out inside the padding. The visible part of the top inset is taken out of the paint space
-    /// before the child is laid out.
+    /// Lays the child out inside the padding. Along the scroll axis the leading inset is taken out of the paint space
+    /// before the child is laid out, and across it both insets narrow the child.
     public override func performSliverLayout(_ constraints: SliverConstraints) -> SliverGeometry {
-        let before = padding.top
-        let after = padding.bottom
+        let horizontal = constraints.axis == .horizontal
+        let before = horizontal ? padding.left : padding.top
+        let after = horizontal ? padding.right : padding.bottom
+        let crossInsets = horizontal ? padding.top + padding.bottom : padding.left + padding.right
         let visibleBefore = Swift.min(Swift.max(before - constraints.scrollOffset, 0), constraints.remainingPaintExtent)
         let childGeometry: SliverGeometry
         if let child {
@@ -74,8 +76,10 @@ public final class RenderSliverPadding: RenderSliver {
                     scrollOffset: Swift.max(0, constraints.scrollOffset - before),
                     remainingPaintExtent: constraints.remainingPaintExtent - visibleBefore,
                     viewportMainAxisExtent: constraints.viewportMainAxisExtent,
-                    crossAxisExtent: Swift.max(0, constraints.crossAxisExtent - padding.left - padding.right),
-                    remainingCacheExtent: 0))
+                    crossAxisExtent: Swift.max(0, constraints.crossAxisExtent - crossInsets),
+                    cacheOrigin: constraints.cacheOrigin,
+                    remainingCacheExtent: constraints.remainingCacheExtent,
+                    axis: constraints.axis))
         } else {
             childGeometry = .zero
         }
@@ -84,13 +88,19 @@ public final class RenderSliverPadding: RenderSliver {
         return SliverGeometry(scrollExtent: total, paintExtent: paintExtent, maxPaintExtent: total)
     }
 
+    /// Where the child's origin sits in the padding's coordinates. The left and top insets are the same whichever way
+    /// the axis runs: the leading inset is along the axis, and the other one is across it.
+    private var childOrigin: Offset {
+        Offset(dx: padding.left, dy: padding.top)
+    }
+
     /// Paints the child at its inset position.
     public override func paint(into canvas: inout Canvas, offset: Offset) {
-        child?.paintNode(into: &canvas, offset: offset + Offset(dx: padding.left, dy: padding.top))
+        child?.paintNode(into: &canvas, offset: offset + childOrigin)
     }
 
     /// Hit tests the child in its inset coordinates.
     public override func hitTestChildren(_ result: inout HitTestResult, position: Offset) -> Bool {
-        child?.hitTest(&result, position: position - Offset(dx: padding.left, dy: padding.top)) ?? false
+        child?.hitTest(&result, position: position - childOrigin) ?? false
     }
 }

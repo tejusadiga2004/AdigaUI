@@ -30,6 +30,24 @@ public final class RenderSemantics: RenderProxyBox {
         }
     }
 
+    /// The current value a screen reader speaks, or nil.
+    public var value: String? {
+        didSet {
+            if oldValue != value {
+                owner?.markSemanticsDirty()
+            }
+        }
+    }
+
+    /// Whether a checkbox, radio or switch is on, or nil.
+    public var isToggled: Bool? {
+        didSet {
+            if oldValue != isToggled {
+                owner?.markSemanticsDirty()
+            }
+        }
+    }
+
     /// `true` to leave the child and everything inside it out of the semantics tree.
     public var isHidden: Bool {
         didSet {
@@ -48,8 +66,11 @@ public final class RenderSemantics: RenderProxyBox {
 
     /// Creates a semantic box with `label`, `role` and `onTap`.
     public init(
-        label: String?, role: SemanticsRole, onTap: (@MainActor () -> Void)?, hint: String? = nil, isHidden: Bool = false
+        label: String?, role: SemanticsRole, onTap: (@MainActor () -> Void)?, hint: String? = nil, isHidden: Bool = false,
+        value: String? = nil, isToggled: Bool? = nil
     ) {
+        self.value = value
+        self.isToggled = isToggled
         self.label = label
         self.role = role
         self.onTap = onTap

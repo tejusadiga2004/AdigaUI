@@ -33,7 +33,9 @@ enum Win32Accessibility {
         switch role {
         case .group: return 0
         case .staticText: return 1
-        case .button: return 2
+        // CWin32UIA has no control types for these yet, so they are announced as buttons. Their on/off state and value
+        // are not sent to UI Automation.
+        case .button, .checkBox, .radioButton, .switchControl, .slider: return 2
         }
     }
 

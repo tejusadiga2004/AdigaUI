@@ -15,18 +15,22 @@ public struct TextField: ComponentWidget {
     public var focusNode: FocusNode
     /// The text style, or nil to use the `DefaultTextStyle` above.
     public var style: TextStyle?
+    /// The most lines the field shows (Flutter's maxLines). 1 is a single line, which scrolls sideways. Nil or more than
+    /// 1 is multi-line: the text wraps, Enter starts a new line, and the field grows to `maxLines` before it scrolls.
+    public var maxLines: Int?
     /// The clipboard for Command-C, X and V. Nil disables those keys. Embedders pass their host's clipboard.
     public var clipboard: (any Clipboard)?
 
     /// Creates a text field.
     public init(
         key: Key? = nil, controller: TextEditingController, focusNode: FocusNode, style: TextStyle? = nil,
-        clipboard: (any Clipboard)? = nil
+        maxLines: Int? = 1, clipboard: (any Clipboard)? = nil
     ) {
         self.key = key
         self.controller = controller
         self.focusNode = focusNode
         self.style = style
+        self.maxLines = maxLines
         self.clipboard = clipboard
     }
 
@@ -36,11 +40,12 @@ public struct TextField: ComponentWidget {
         let controller = controller
         let node = focusNode
         let clipboard = clipboard
+        let multiline = maxLines != 1
         node.onKey = { event in
             let commandOrControl = node.isModifierHeld(Shortcut.command) || node.isModifierHeld(Shortcut.control)
             return TextEditingKeys.apply(
                 event, to: controller, shiftHeld: node.isModifierHeld(Shortcut.shift),
-                commandOrControlHeld: commandOrControl, clipboard: clipboard)
+                commandOrControlHeld: commandOrControl, clipboard: clipboard, multiline: multiline)
         }
         node.onComposition = { text in
             controller.composition = (text?.isEmpty == false) ? text : nil
@@ -51,7 +56,7 @@ public struct TextField: ComponentWidget {
                 ListenableBuilder(listenable: node) { _ in
                     TextEditableLeaf(
                         controller: controller, value: controller.value, focused: node.hasFocus, style: resolved,
-                        composition: controller.composition)
+                        composition: controller.composition, multiline: multiline, maxLines: maxLines)
                 }
             })
     }
@@ -65,11 +70,15 @@ struct TextEditableLeaf: LeafRenderObjectWidget {
     var focused: Bool
     var style: TextStyle
     var composition: String?
+    var multiline: Bool = false
+    var maxLines: Int?
 
     func createRenderObject(context: any BuildContext) -> RenderObject {
         let box = RenderEditable(value: value, style: style, focused: focused)
         box.controller = controller
         box.composition = composition
+        box.multiline = multiline
+        box.maxLines = maxLines
         return box
     }
 
@@ -80,5 +89,7 @@ struct TextEditableLeaf: LeafRenderObjectWidget {
         box.style = style
         box.focused = focused
         box.composition = composition
+        box.multiline = multiline
+        box.maxLines = maxLines
     }
 }

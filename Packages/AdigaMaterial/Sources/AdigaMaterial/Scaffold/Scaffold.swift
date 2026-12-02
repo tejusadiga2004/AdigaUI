@@ -68,6 +68,11 @@ public struct MaterialScaffold: ComponentWidget {
         self.body = body
     }
 
+    /// Creates a scaffold whose body comes from a block. Several widgets are stacked in a column.
+    public init(key: Key? = nil, appBar: (any Widget)? = nil, @WidgetBuilder body content: () -> [any Widget]) {
+        self.init(key: key, appBar: appBar, body: singleChild(content()) ?? SizedBox())
+    }
+
     public func build(context: any BuildContext) -> any Widget {
         var children: [any Widget] = []
         if let appBar {

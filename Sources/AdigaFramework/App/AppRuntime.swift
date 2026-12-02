@@ -1,3 +1,4 @@
+import Foundation
 import AdigaFoundation
 import AdigaGraphics
 import AdigaPlatform
@@ -53,6 +54,13 @@ public final class AppRuntime {
 
     /// The boxes the pointer is over, for hover. Updated by `.hover` and `.exit` events.
     private var hoveredListeners: [RenderPointerListener] = []
+    /// Where the pointer last hovered, or nil when it left the window. After each frame the hover is checked again at
+    /// this point, so content that moves under a still pointer still gets enter and exit.
+    private var lastHoverPosition: Offset?
+    /// The file that saved `@State` is written to after each frame, or nil when state is not saved.
+    private var stateFile: String?
+    /// The bytes last written to `stateFile`, so an unchanged state is not written again.
+    private var lastSavedState: Data?
 
     /// The host, if it can set the cursor. Hosts that cannot set it leave this nil.
     private let cursorHost: (any CursorSetting)?
@@ -113,12 +121,16 @@ public final class AppRuntime {
     ) {
         let vsync = FrameVsync(forward: host.vsync)
         let runLoop = FrameRunLoop(forward: host.runLoop)
-        let binding = AdigaBinding(scheduler: FrameScheduler(vsync: vsync, runLoop: runLoop, clock: SystemClock()))
+        let clock = SystemClock()
+        let binding = AdigaBinding(scheduler: FrameScheduler(vsync: vsync, runLoop: runLoop, clock: clock))
         self.binding = binding
         self.buildOwner = BuildOwner(scheduler: binding.scheduler)
         let owner = PipelineOwner()
         owner.focusManager = FocusManager()
         owner.textLayout = backend.textLayout
+        owner.timers = FrameTimers(
+            after: { delay, work in runLoop.postAfter(delay, work) },
+            now: { clock.now() })
         self.pipelineOwner = owner
         let descriptor = surface.descriptor
         let media = ValueNotifier(
@@ -127,13 +139,22 @@ public final class AppRuntime {
                     width: Double(descriptor.width) / descriptor.scale,
                     height: Double(descriptor.height) / descriptor.scale),
                 devicePixelRatio: descriptor.scale,
-                isDarkMode: host.systemInfo.isDarkMode))
+                isDarkMode: host.systemInfo.isDarkMode, safeAreaInsets: host.systemInfo.safeAreaInsets,
+                textScaleFactor: host.systemInfo.textScaleFactor))
         self.mediaQuery = media
+        let tickers = FrameTickers(scheduler: binding.scheduler)
+        // Under `adiga watch` the state of the last run is read back, and written again whenever it changes.
+        if let path = ProcessInfo.processInfo.environment[StateRestoration.environmentKey], !path.isEmpty {
+            self.stateFile = path
+            if let data = FileManager.default.contents(atPath: path) {
+                self.buildOwner.restoration = StateRestoration.decode(data)
+            }
+        }
         // The app sits under a MediaQuery that the runtime keeps current. Only widgets that read
         // `context.mediaQuery` depend on it, so a resize rebuilds only those widgets.
         self.rootWidget = RootWidget(
             child: ListenableBuilder(listenable: media) { _ in
-                MediaQuery(data: media.value, child: widget)
+                TickerScope(scheduler: tickers, child: MediaQuery(data: media.value, child: widget))
             })
         self.surface = surface
         self.backend = backend
@@ -262,6 +283,9 @@ public final class AppRuntime {
             let arena = GestureArena()
             pointerArena = arena
             pointerTargets = result.path.compactMap { $0.target as? RenderPointerListener }
+            for entry in result.path {
+                (entry.target as? RenderPointerListener)?.downLocalPosition = entry.localPosition
+            }
             for listener in pointerTargets {
                 listener.handle(event, arena: arena)
             }
@@ -286,8 +310,10 @@ public final class AppRuntime {
                 (entry.target as? RenderPointerListener)?.handle(event)
             }
         case .hover:
+            lastHoverPosition = event.position
             updateHover(result.path.compactMap { $0.target as? RenderPointerListener }.filter { $0.hasHoverHandlers })
         case .exit:
+            lastHoverPosition = nil
             updateHover([])
         }
         return result
@@ -326,10 +352,15 @@ public final class AppRuntime {
             case .none: role = .group
             case .text: role = .staticText
             case .button: role = .button
+            case .checkbox: role = .checkBox
+            case .radio: role = .radioButton
+            case .toggle: role = .switchControl
+            case .slider: role = .slider
             }
             return AccessibilityNode(
                 id: id, role: role, label: node.label, frame: node.rect,
-                children: node.children.map(convert), isPressable: node.isTappable, hint: node.hint)
+                children: node.children.map(convert), isPressable: node.isTappable, hint: node.hint,
+                value: node.value, isOn: node.isToggled)
         }
         let root = pipelineOwner.semanticsRoot.map(convert)
         pressActions = actions
@@ -410,12 +441,45 @@ public final class AppRuntime {
     /// Publishes the current size, scale and system values to the root `MediaQuery`.
     private func updateMediaQuery() {
         mediaQuery.value = MediaQueryData(
-            size: logicalSize, devicePixelRatio: pixelScale, isDarkMode: systemInfo.isDarkMode)
+            size: logicalSize, devicePixelRatio: pixelScale, isDarkMode: systemInfo.isDarkMode,
+            safeAreaInsets: systemInfo.safeAreaInsets, textScaleFactor: systemInfo.textScaleFactor)
+    }
+
+    /// The `@State` values of the running tree that can be saved, by path. See `StateRestoration`.
+    public func stateSnapshot() -> [String: Data] {
+        StateRestoration.snapshot(of: rootElement)
+    }
+
+    /// Writes the savable state to `stateFile` when it differs from what was last written.
+    private func saveState() {
+        guard let stateFile, let data = StateRestoration.encode(stateSnapshot()), data != lastSavedState else { return }
+        lastSavedState = data
+        let url = URL(fileURLWithPath: stateFile)
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    /// Hit tests again at the last hover position and sends enter and exit to the boxes that changed, for content that
+    /// moved under a pointer that did not. Does nothing when the hovered boxes are the same.
+    private func refreshHover() {
+        guard let position = lastHoverPosition else { return }
+        let current = hitTest(position).path.compactMap { $0.target as? RenderPointerListener }
+            .filter { $0.hasHoverHandlers }
+        let same = current.count == hoveredListeners.count
+            && zip(current, hoveredListeners).allSatisfy { $0 === $1 }
+        if !same {
+            updateHover(current)
+        }
     }
 
     /// Lays out and paints the tree, then rasterizes and presents. Runs in the persistent phase, after builds.
     private func drawFrame() {
-        defer { inFrame = false }
+        defer {
+            inFrame = false
+            refreshHover()
+            saveState()
+        }
         guard let picture = pipelineOwner.drawFrame() else { return }
         lastPicture = picture
         var canvas = Canvas()
@@ -461,5 +525,19 @@ public final class AppRuntime {
         case .lifecycleChanged(let state):
             lifecycle = state
         }
+    }
+}
+
+/// Drives animations from the frame scheduler's transient phase.
+@MainActor
+final class FrameTickers: TickerScheduler {
+    private let scheduler: FrameScheduler
+
+    init(scheduler: FrameScheduler) {
+        self.scheduler = scheduler
+    }
+
+    func scheduleTick(_ callback: @escaping @MainActor (Duration) -> Void) {
+        scheduler.addTransientFrameCallback { timing in callback(timing.vsyncTime) }
     }
 }
