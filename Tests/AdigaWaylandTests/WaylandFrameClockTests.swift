@@ -6,6 +6,7 @@ import Synchronization
 import Testing
 
 @Suite("Wayland frame clock", .enabled(if: waylandCompositorAvailable()))
+@MainActor
 struct WaylandFrameClockTests {
     /// Dispatches events until `done` is true or the time runs out.
     private func dispatch(_ connection: WaylandConnection, until done: () -> Bool) {

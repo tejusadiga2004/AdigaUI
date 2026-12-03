@@ -5,6 +5,7 @@ import Foundation
 import Testing
 
 @Suite("Wayland pointer rules")
+@MainActor
 struct WaylandPointerRuleTests {
     @Test func mapsTheThreeMouseButtonsAndIgnoresTheRest() {
         #expect(WaylandPointerRules.button(forLinuxCode: 0x110) == .primary)
@@ -33,6 +34,7 @@ struct WaylandPointerRuleTests {
 }
 
 @Suite("Wayland pointer", .enabled(if: waylandCompositorAvailable()))
+@MainActor
 struct WaylandPointerLiveTests {
     @Test func attachesToTheSeatWhenItHasAPointer() throws {
         let connection = try WaylandConnection()

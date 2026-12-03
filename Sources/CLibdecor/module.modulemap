@@ -1,0 +1,5 @@
+module CLibdecor [system] {
+    header "shim.h"
+    link "decor-0"
+    export *
+}

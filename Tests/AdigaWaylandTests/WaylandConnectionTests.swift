@@ -5,6 +5,7 @@ import AdigaWayland
 
 // These tests need a running Wayland compositor (WAYLAND_DISPLAY). They are skipped when none is reachable.
 @Suite("Wayland connection")
+@MainActor
 struct WaylandConnectionTests {
     @Test(.enabled(if: waylandCompositorAvailable()))
     func bindsRequiredGlobals() throws {
@@ -28,6 +29,7 @@ struct WaylandConnectionTests {
 
 #if os(Linux)
 @Suite("Wayland window")
+@MainActor
 struct WaylandWindowTests {
     @Test(.enabled(if: waylandCompositorAvailable()))
     func createsWindowAndReceivesConfigure() throws {
@@ -36,7 +38,6 @@ struct WaylandWindowTests {
         #expect(window.configuredSize != nil)
         #expect((window.configuredSize?.width ?? 0) > 0)
         #expect((window.configuredSize?.height ?? 0) > 0)
-        #expect(window.lastAckedSerial != nil)
         #expect(window.isCloseRequested == false)
         window.setTitle("Adiga test renamed")
     }

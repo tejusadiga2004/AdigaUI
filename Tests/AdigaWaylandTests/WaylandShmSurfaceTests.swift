@@ -5,6 +5,7 @@ import Foundation
 import Testing
 
 @Suite("Wayland shm surface")
+@MainActor
 struct WaylandShmSurfaceTests {
     @Test func premultipliesStraightAlphaInBGRAOrder() {
         // Two pixels: opaque red, and red at half alpha. Output is B, G, R, A per pixel, premultiplied.

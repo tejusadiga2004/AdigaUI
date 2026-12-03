@@ -86,6 +86,7 @@ public final class WaylandRunLoop: AdigaFoundation.RunLoop, @unchecked Sendable 
             wl_display_cancel_read(display)
         }
         _ = wl_display_dispatch_pending(display)
+        connection.dispatchDecorations()
 
         if fds[1].revents & Int16(POLLIN) != 0 {
             drainWakeFD()

@@ -77,12 +77,20 @@ public final class WaylandHost: PlatformHost, @unchecked Sendable {
             continuation.yield(event)
         }
 
+        // The runtime takes sizes in device pixels, so the logical size is converted at the window's scale.
         window.onSizeChange = { size in
-            continuation.yield(.resized(width: size.width, height: size.height, scale: window.scale))
+            let scale = window.scale
+            continuation.yield(.resized(
+                width: WaylandScaleRules.pixelSize(logical: size.width, scale: scale),
+                height: WaylandScaleRules.pixelSize(logical: size.height, scale: scale),
+                scale: scale))
         }
         window.onScaleChange = { scale in
             guard let size = window.configuredSize else { return }
-            continuation.yield(.resized(width: size.width, height: size.height, scale: scale))
+            continuation.yield(.resized(
+                width: WaylandScaleRules.pixelSize(logical: size.width, scale: scale),
+                height: WaylandScaleRules.pixelSize(logical: size.height, scale: scale),
+                scale: scale))
         }
         window.onStatesChange = { states in
             continuation.yield(.lifecycleChanged(WaylandLifecycleRules.lifecycle(for: states)))
@@ -135,6 +143,7 @@ public final class WaylandHost: PlatformHost, @unchecked Sendable {
             wl_display_cancel_read(display)
         }
         _ = wl_display_dispatch_pending(display)
+        connection.dispatchDecorations()
         _ = wl_display_flush(display)
 
         if window.isCloseRequested {

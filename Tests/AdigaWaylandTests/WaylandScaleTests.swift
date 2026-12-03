@@ -4,6 +4,7 @@ import AdigaWayland
 import Testing
 
 @Suite("Wayland scale rules")
+@MainActor
 struct WaylandScaleRuleTests {
     @Test func preferredScaleIsInExactly120ths() {
         #expect(WaylandScaleRules.scale(fromPreferred: 120) == 1)
@@ -31,6 +32,14 @@ struct WaylandScaleRuleTests {
         }
     }
 
+    /// The framebuffer is in device pixels: a window of 480 × 320 points at 200% is 960 × 640 pixels.
+    @Test func pixelSizeScalesLogicalPointsToDevicePixels() {
+        #expect(WaylandScaleRules.pixelSize(logical: 480, scale: 2) == 960)
+        #expect(WaylandScaleRules.pixelSize(logical: 320, scale: 1.5) == 480)
+        #expect(WaylandScaleRules.pixelSize(logical: 636, scale: 1) == 636)
+        #expect(WaylandScaleRules.pixelSize(logical: 0, scale: 2) == 1)
+    }
+
     @Test func logicalSizeIsAtLeastOnePoint() {
         #expect(WaylandScaleRules.logicalSize(pixels: 1, scale: 4) == 1)
         #expect(WaylandScaleRules.logicalSize(pixels: 0, scale: 1) == 1)
@@ -38,6 +47,7 @@ struct WaylandScaleRuleTests {
 }
 
 @Suite("Wayland scaled presentation", .enabled(if: waylandCompositorAvailable()))
+@MainActor
 struct WaylandScaledPresentationTests {
     @Test func presentsAtDeviceScaleAndReportsIt() throws {
         let connection = try WaylandConnection()

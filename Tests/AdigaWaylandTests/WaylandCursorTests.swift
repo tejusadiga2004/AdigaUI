@@ -4,6 +4,7 @@ import AdigaWayland
 import Testing
 
 @Suite("Wayland cursor rules")
+@MainActor
 struct WaylandCursorRuleTests {
     @Test func mapsEachFrameworkShapeToACursorShapeProtocolValue() {
         // Values from wp_cursor_shape_device_v1.shape: default 1, pointer 4, text 9, crosshair 8, ew 26, ns 27, not-allowed 15.

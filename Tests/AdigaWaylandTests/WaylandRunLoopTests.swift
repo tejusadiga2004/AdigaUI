@@ -6,6 +6,7 @@ import AdigaWayland
 
 /// Tests for `WaylandRunLoop` (E17-S1-T12). They need a live Wayland compositor, like the other Wayland tests.
 @Suite("WaylandRunLoop", .enabled(if: waylandCompositorAvailable()))
+@MainActor
 struct WaylandRunLoopTests {
     @Test func postedWorkFromAnotherThreadRunsOnTheOwnerThread() throws {
         let connection = try WaylandConnection()

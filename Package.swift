@@ -156,6 +156,11 @@ let package = Package(
             name: "CXkbcommon",
             pkgConfig: "xkbcommon",
             providers: [.apt(["libxkbcommon-dev"])]),
+        // Window decorations (titlebar and buttons) through libdecor, found with pkg-config (libdecor-0). Used on Linux only.
+        .systemLibrary(
+            name: "CLibdecor",
+            pkgConfig: "libdecor-0",
+            providers: [.apt(["libdecor-0-dev"])]),
         // C glue for the vendored Wayland protocols (E17-S0-T1). Generated files come from
         // scripts/wayland/generate.sh. Compiled only on Linux.
         .target(
@@ -175,6 +180,7 @@ let package = Package(
                 "AdigaRenderer",
                 "AdigaPlatform",
                 .target(name: "CWayland", condition: .when(platforms: [.linux])),
+                .target(name: "CLibdecor", condition: .when(platforms: [.linux])),
             ],
             path: "Sources/AdigaWayland"
         ),

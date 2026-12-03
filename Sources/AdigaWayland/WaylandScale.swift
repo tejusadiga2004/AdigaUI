@@ -8,6 +8,12 @@ public enum WaylandScaleRules {
         value == 0 ? 1 : Double(value) / 120
     }
 
+    /// The device-pixel size of `logical` points at `scale`, rounded to the nearest pixel and at least 1. The framebuffer
+    /// is this size, so the runtime draws at device resolution.
+    public static func pixelSize(logical: Int, scale: Double) -> Int {
+        max(1, Int((Double(logical) * scale).rounded()))
+    }
+
     /// The logical size of `pixels` device pixels at `scale`, rounded to the nearest whole point and at least 1.
     /// This is the destination size for `wp_viewport.set_destination`.
     public static func logicalSize(pixels: Int, scale: Double) -> Int {

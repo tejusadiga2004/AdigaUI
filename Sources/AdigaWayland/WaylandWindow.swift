@@ -1,4 +1,5 @@
 #if os(Linux)
+import CLibdecor
 import CWayland
 
 /// A size in logical points (the compositor's units).
@@ -12,18 +13,19 @@ public struct WaylandSize: Equatable, Sendable {
     }
 }
 
-/// A toplevel window: `wl_surface`, `xdg_surface` and `xdg_toplevel` (E17-S1-T2).
+/// A toplevel window, framed by libdecor (E17-S1-T2). libdecor creates the `xdg_toplevel` and draws the titlebar and
+/// buttons when the compositor does not (GNOME). Adiga's `wl_surface` is the content inside that frame.
 ///
-/// The window has no buffer yet. Presentation (E17-S1-T11) attaches one. `init` commits the surface without a buffer
-/// and waits for the compositor's first configure, which sets the size. Every configure is acknowledged as it arrives.
+/// The window has no buffer yet. Presentation (E17-S1-T11) attaches one. `init` maps the frame and waits for the
+/// compositor's first configure, which sets the size. Each configure is acknowledged by committing the frame.
 ///
 /// Not thread-safe. Use it on the thread that owns the `WaylandConnection`.
 public final class WaylandWindow {
     private let connection: WaylandConnection
     /// The `wl_surface` for this window. Presentation attaches buffers to it.
     public let surface: OpaquePointer
-    private let xdgSurface: OpaquePointer
-    private let toplevel: OpaquePointer
+    /// The libdecor frame: the xdg toplevel and its decorations. Set in `init`, released in `deinit`.
+    private var frame: OpaquePointer?
 
     /// The size the window should draw at: the compositor's configured size, or the requested size when the
     /// compositor leaves it to the client (0 × 0). Nil until the first configure.
@@ -46,67 +48,59 @@ public final class WaylandWindow {
     public private(set) var states = WaylandWindowStates()
     /// Called on the window's thread when the states change.
     public var onStatesChange: ((WaylandWindowStates) -> Void)?
-    /// Set when the user or the compositor asks the window to close (`xdg_toplevel.close`). The app decides what to do.
+    /// Set when the user or the compositor asks the window to close. The app decides what to do.
     public private(set) var isCloseRequested = false
-    /// The last `xdg_surface.configure` serial acknowledged.
-    public private(set) var lastAckedSerial: UInt32?
 
-    /// Listener storage must outlive the proxies it is attached to (see `ListenerStorage`).
-    private var surfaceListener: ListenerStorage<xdg_surface_listener>?
-    private var toplevelListener: ListenerStorage<xdg_toplevel_listener>?
+    /// libdecor keeps the callback table, so it must outlive the frame (see `ListenerStorage`).
+    private var frameListener: ListenerStorage<libdecor_frame_interface>?
 
     private var requestedSize: WaylandSize
-    private var pendingSize: WaylandSize?
 
     /// Creates the window with the title and the requested size, and waits for the first configure.
     public init(connection: WaylandConnection, title: String, width: Int, height: Int) throws {
         self.connection = connection
         self.requestedSize = WaylandSize(width: width, height: height)
 
-        guard let compositor = connection.compositor, let xdgWmBase = connection.xdgWmBase else {
-            throw WaylandError.missingGlobal("wl_compositor or xdg_wm_base")
+        guard let compositor = connection.compositor else {
+            throw WaylandError.missingGlobal("wl_compositor")
         }
-        guard let surface = wl_compositor_create_surface(compositor),
-            let xdgSurface = xdg_wm_base_get_xdg_surface(xdgWmBase, surface),
-            let toplevel = xdg_surface_get_toplevel(xdgSurface)
-        else {
-            throw WaylandError.missingGlobal("surface objects")
+        guard let decorator = connection.decorator else {
+            throw WaylandError.missingGlobal("libdecor")
+        }
+        guard let surface = wl_compositor_create_surface(compositor) else {
+            throw WaylandError.missingGlobal("wl_surface")
         }
         self.surface = surface
-        self.xdgSurface = xdgSurface
-        self.toplevel = toplevel
 
         let context = Unmanaged.passUnretained(self).toOpaque()
-
-        let surfaceStorage = ListenerStorage(xdg_surface_listener(configure: { data, xdgSurface, serial in
+        // libdecor passes the frame and its arguments first and the user data last.
+        var interface = libdecor_frame_interface()
+        interface.configure = { frame, configuration, data in
+            guard let data, let frame else { return }
+            Unmanaged<WaylandWindow>.fromOpaque(data).takeUnretainedValue()
+                .handleConfigure(frame: frame, configuration: configuration)
+        }
+        interface.close = { _, data in
             guard let data else { return }
-            let window = Unmanaged<WaylandWindow>.fromOpaque(data).takeUnretainedValue()
-            window.handleSurfaceConfigure(xdgSurface: xdgSurface, serial: serial)
-        }))
-        surfaceListener = surfaceStorage
-        xdg_surface_add_listener(xdgSurface, surfaceStorage.pointer, context)
+            Unmanaged<WaylandWindow>.fromOpaque(data).takeUnretainedValue().isCloseRequested = true
+        }
+        // libdecor asks for a surface commit when its decorations use synchronous subsurfaces.
+        interface.commit = { _, data in
+            guard let data else { return }
+            wl_surface_commit(Unmanaged<WaylandWindow>.fromOpaque(data).takeUnretainedValue().surface)
+        }
+        // Popups are not used by the embedder, but libdecor may call this, so it gets a no-op.
+        interface.dismiss_popup = { _, _, _ in }
+        let listener = ListenerStorage(interface)
+        frameListener = listener
 
-        let toplevelStorage = ListenerStorage(xdg_toplevel_listener(
-            configure: { data, _, width, height, states in
-                guard let data else { return }
-                let window = Unmanaged<WaylandWindow>.fromOpaque(data).takeUnretainedValue()
-                window.handleToplevelConfigure(
-                    width: Int(width), height: Int(height),
-                    states: WaylandLifecycleRules.states(from: WaylandLifecycleRules.values(from: states)))
-            },
-            close: { data, _ in
-                guard let data else { return }
-                let window = Unmanaged<WaylandWindow>.fromOpaque(data).takeUnretainedValue()
-                window.isCloseRequested = true
-            },
-            // libwayland aborts when an event arrives with a NULL listener, so the v4 and v5 events get no-op handlers.
-            configure_bounds: { _, _, _, _ in },
-            wm_capabilities: { _, _, _ in }))
-        toplevelListener = toplevelStorage
-        xdg_toplevel_add_listener(toplevel, toplevelStorage.pointer, context)
+        guard let frame = libdecor_decorate(decorator, surface, listener.pointer, context) else {
+            throw WaylandError.missingGlobal("libdecor frame")
+        }
+        self.frame = frame
 
-        xdg_toplevel_set_title(toplevel, title)
-        xdg_toplevel_set_app_id(toplevel, "adiga")
+        libdecor_frame_set_title(frame, title)
+        libdecor_frame_set_app_id(frame, "adiga")
 
         if let viewporter = connection.viewporter {
             viewport = wp_viewporter_get_viewport(viewporter, surface)
@@ -123,31 +117,30 @@ public final class WaylandWindow {
             }
         }
 
-        // An initial commit with no buffer asks the compositor for the first configure.
-        wl_surface_commit(surface)
+        // Mapping commits the surface with no buffer, which asks the compositor for the first configure.
+        libdecor_frame_map(frame)
         try waitForConfigure()
     }
 
     deinit {
         if let fractionalScale { wp_fractional_scale_v1_destroy(fractionalScale) }
         if let viewport { wp_viewport_destroy(viewport) }
-        xdg_toplevel_destroy(toplevel)
-        xdg_surface_destroy(xdgSurface)
+        if let frame { libdecor_frame_unref(frame) }
         wl_surface_destroy(surface)
     }
 
-    /// Changes the title shown in the title bar.
+    /// Changes the title shown in the titlebar.
     public func setTitle(_ title: String) {
-        xdg_toplevel_set_title(toplevel, title)
-        wl_surface_commit(surface)
+        guard let frame else { return }
+        libdecor_frame_set_title(frame, title)
     }
 
     /// Dispatches events until the first configure arrives, up to `maxRounds` roundtrips.
     private func waitForConfigure(maxRounds: Int = 10) throws {
         var rounds = 0
         while configuredSize == nil {
-            guard rounds < maxRounds else { throw WaylandError.missingGlobal("xdg_surface.configure") }
-            _ = wl_display_roundtrip(connection.display)
+            guard rounds < maxRounds else { throw WaylandError.missingGlobal("libdecor configure") }
+            connection.roundtrip()
             rounds += 1
         }
     }
@@ -159,31 +152,38 @@ public final class WaylandWindow {
         onScaleChange?(next)
     }
 
-    private func handleToplevelConfigure(width: Int, height: Int, states newStates: WaylandWindowStates) {
+    /// Applies a configure: the window state, then the size, then the commit that acknowledges it.
+    private func handleConfigure(frame: OpaquePointer, configuration: OpaquePointer?) {
+        var width: Int32 = 0
+        var height: Int32 = 0
+        let hasSize = libdecor_configuration_get_content_size(configuration, frame, &width, &height)
+
+        var windowState = libdecor_window_state(rawValue: 0)
+        _ = libdecor_configuration_get_window_state(configuration, &windowState)
+        let bits = windowState.rawValue
+        let newStates = WaylandWindowStates(
+            isActivated: bits & LIBDECOR_WINDOW_STATE_ACTIVE.rawValue != 0,
+            isMaximized: bits & LIBDECOR_WINDOW_STATE_MAXIMIZED.rawValue != 0,
+            isFullscreen: bits & LIBDECOR_WINDOW_STATE_FULLSCREEN.rawValue != 0,
+            isSuspended: bits & LIBDECOR_WINDOW_STATE_SUSPENDED.rawValue != 0)
         if newStates != states {
             states = newStates
             onStatesChange?(newStates)
         }
-        // The compositor sends 0 × 0 when the client chooses the size.
-        pendingSize = WaylandSize(
-            width: width > 0 ? width : requestedSize.width,
-            height: height > 0 ? height : requestedSize.height)
-    }
 
-    private func handleSurfaceConfigure(xdgSurface: OpaquePointer?, serial: UInt32) {
-        // The configure sequence ends here: apply the size from the toplevel configure, then acknowledge.
+        // Without a size (0 × 0) the compositor leaves it to the client, so the requested size is used.
+        let size = hasSize && width > 0 && height > 0
+            ? WaylandSize(width: Int(width), height: Int(height))
+            : requestedSize
         let previous = configuredSize
-        if let size = pendingSize {
-            configuredSize = size
-            pendingSize = nil
-        } else if configuredSize == nil {
-            configuredSize = requestedSize
+        configuredSize = size
+
+        // Committing the frame acknowledges the configure. The content size is the new state.
+        if let state = libdecor_state_new(Int32(size.width), Int32(size.height)) {
+            libdecor_frame_commit(frame, state, configuration)
+            libdecor_state_free(state)
         }
-        if let xdgSurface {
-            xdg_surface_ack_configure(xdgSurface, serial)
-        }
-        lastAckedSerial = serial
-        if let previous, let size = configuredSize, previous != size {
+        if let previous, previous != size {
             onSizeChange?(size)
         }
     }

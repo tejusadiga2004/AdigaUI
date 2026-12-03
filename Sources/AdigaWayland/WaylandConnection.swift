@@ -1,5 +1,9 @@
 #if os(Linux)
+import CLibdecor
 import CWayland
+#if canImport(Glibc)
+import Glibc
+#endif
 
 /// Errors from `WaylandConnection.init`.
 public enum WaylandError: Error, Equatable {
@@ -37,6 +41,9 @@ public final class WaylandConnection {
     private var registryListener: ListenerStorage<wl_registry_listener>?
     private var pingListener: ListenerStorage<xdg_wm_base_listener>?
     private var seatListener: ListenerStorage<wl_seat_listener>?
+    /// The libdecor context that frames every window (titlebar and buttons). Its error callback is kept alive here.
+    private(set) var decorator: OpaquePointer?
+    private var decoratorListener: ListenerStorage<libdecor_interface>?
 
     /// The seat's capability bits (`WL_SEAT_CAPABILITY_*`: 1 pointer, 2 keyboard, 4 touch). Zero until the seat sends them.
     public private(set) var seatCapabilities: UInt32 = 0
@@ -89,6 +96,10 @@ public final class WaylandConnection {
         guard shm != nil else { throw failure("wl_shm") }
         guard xdgWmBase != nil else { throw failure("xdg_wm_base") }
 
+        // Window decorations come from libdecor: the compositor's own when it offers them, or a drawn frame otherwise.
+        guard let decorator = makeDecorator() else { throw failure("libdecor") }
+        self.decorator = decorator
+
         // The compositor pings the client; a client that does not pong is disconnected.
         if let base = xdgWmBase {
             let ping = ListenerStorage(xdg_wm_base_listener(ping: { _, base, serial in
@@ -102,10 +113,30 @@ public final class WaylandConnection {
     /// Sends pending requests and waits until the compositor has processed them and answered (a synchronous roundtrip).
     public func roundtrip() {
         _ = wl_display_roundtrip(display)
+        dispatchDecorations()
+    }
+
+    /// Dispatches libdecor's pending events without blocking. Call it wherever the Wayland events are dispatched.
+    public func dispatchDecorations() {
+        guard let decorator else { return }
+        _ = libdecor_dispatch(decorator, 0)
     }
 
     deinit {
+        if let decorator { libdecor_unref(decorator) }
         wl_display_disconnect(display)
+    }
+
+    private func makeDecorator() -> OpaquePointer? {
+        var interface = libdecor_interface()
+        interface.error = { _, _, message in
+            let text = message.map { String(cString: $0) } ?? "unknown error"
+            let bytes = Array("libdecor: \(text)\n".utf8)
+            _ = bytes.withUnsafeBytes { write(2, $0.baseAddress, $0.count) }
+        }
+        let storage = ListenerStorage(interface)
+        decoratorListener = storage
+        return libdecor_new(display, storage.pointer)
     }
 
     private func failure(_ name: String) -> WaylandError {

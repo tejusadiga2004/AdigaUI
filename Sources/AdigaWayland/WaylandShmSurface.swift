@@ -129,8 +129,13 @@ public final class WaylandShmSurface: RenderSurface, @unchecked Sendable {
     /// for the compositor's releases rather than assume they have arrived.
     public var hasFreeBuffer: Bool { pool?.freeSlot() != nil || pool == nil }
 
+    /// The size in device pixels, so the runtime draws at the window's scale. `currentWidth` is in logical points.
     public var descriptor: NativeSurfaceDescriptor {
-        NativeSurfaceDescriptor(kind: .waylandSurface, width: currentWidth, height: currentHeight, scale: window.scale)
+        NativeSurfaceDescriptor(
+            kind: .waylandSurface,
+            width: WaylandScaleRules.pixelSize(logical: currentWidth, scale: window.scale),
+            height: WaylandScaleRules.pixelSize(logical: currentHeight, scale: window.scale),
+            scale: window.scale)
     }
 
     /// Creates the surface for `window`. The pool is allocated on the first `present` (or when the size changes).
