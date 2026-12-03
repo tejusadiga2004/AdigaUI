@@ -23,6 +23,7 @@ let package = Package(
         .library(name: "AdigaTesting", targets: ["AdigaTesting"]),
         .library(name: "AdigaFramework", targets: ["AdigaFramework"]),
         .library(name: "AdigaSkia", targets: ["AdigaSkia"]),
+        .library(name: "AdigaWayland", targets: ["AdigaWayland"]),
         .library(name: "AdigaMacOS", targets: ["AdigaMacOS"]),
         .library(name: "Adiga", targets: ["Adiga"]),
         .executable(name: "Counter", targets: ["CounterApp"]),
@@ -128,6 +129,45 @@ let package = Package(
             dependencies: [
                 "AdigaFoundation", "AdigaGraphics", "AdigaRenderer",
                 .target(name: "CSkia", condition: .when(platforms: [.macOS, .windows])),
+            ]
+        ),
+
+        // Linux Wayland client library and xkbcommon, found with pkg-config (E17-S0-T2). Used on Linux only.
+        .systemLibrary(
+            name: "CWaylandClient",
+            pkgConfig: "wayland-client",
+            providers: [.apt(["libwayland-dev"])]),
+        .systemLibrary(
+            name: "CXkbcommon",
+            pkgConfig: "xkbcommon",
+            providers: [.apt(["libxkbcommon-dev"])]),
+        // C glue for the vendored Wayland protocols (E17-S0-T1). Generated files come from
+        // scripts/wayland/generate.sh. Compiled only on Linux.
+        .target(
+            name: "CWayland",
+            dependencies: [
+                .target(name: "CWaylandClient", condition: .when(platforms: [.linux])),
+                .target(name: "CXkbcommon", condition: .when(platforms: [.linux])),
+            ],
+            path: "Sources/CWayland",
+            publicHeadersPath: "include",
+            cSettings: [.headerSearchPath("include")]
+        ),
+        // Linux Wayland embedder (E17). Empty on other platforms.
+        .target(
+            name: "AdigaWayland",
+            dependencies: [
+                "AdigaRenderer",
+                .target(name: "CWayland", condition: .when(platforms: [.linux])),
+            ],
+            path: "Sources/AdigaWayland"
+        ),
+
+        .testTarget(
+            name: "AdigaWaylandTests",
+            dependencies: [
+                "AdigaWayland",
+                .product(name: "Testing", package: "swift-testing", condition: .when(platforms: [.macOS, .linux])),
             ]
         ),
 

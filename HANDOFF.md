@@ -53,11 +53,10 @@ For the coding agent that continues on Linux and Windows. Read [README.md](READM
 
 ### 4.1 Linux (E10-S2-T2, then E17)
 
-1. **Get Skia on Linux.** The Linux x64 and arm64 zips are in `ThirdParty/skia/`
-   (`Skia-m144-e2e6623374-4-linux-Release-{x64,arm64}.zip`), with checksums in `SHA256SUMS`. `scripts/skia/fetch-skia.sh`
-   only builds macOS slices. Extend it to build `libSkiaAll.a` for Linux. The macOS step uses `libtool`; Linux needs an
-   equivalent (for example `ar` over the Skia objects). Confirm the layout inside the zip first. Data unavailable until
-   someone unpacks it.
+1. **Get Skia on Linux.** Linux uses **Skia milestone 161**, committed in `ThirdParty/skia/Linux/` (shared libraries and
+   headers; see `ThirdParty/skia/README.md`). The m144 Linux zips are not used. `scripts/skia/fetch-skia.sh` builds only
+   macOS slices, so the Linux build is not produced by the script. The Linux build is compiled and tested in the shim
+   before it is trusted (see `Adiga-Linux-Plan.md`, resolved decision 5).
 2. **Extend the artifact bundle** (`ThirdParty/skia/CSkiaBinary.artifactbundle/CSkiaBinary/`) with `linux-x86_64` (or the
    arch name the bundle uses) and its `info.json` entry. Keep the same header tree.
 3. **Package.swift:** the `CSkia` target and `CSkiaBinary` are macOS-only today (`condition: .when(platforms: [.macOS])`).

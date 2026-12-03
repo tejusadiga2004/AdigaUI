@@ -1,0 +1,6 @@
+dcb12279a03746301fe490aaed4b38a403485a925abfce2ccfceb644e104fe71  ./stable/viewporter/viewporter.xml
+9d9e27038ca722f159a361293f8c6cd270dab907ab52de5b8ecfbb8d6b9651c2  ./stable/xdg-shell/xdg-shell.xml
+bb57d91e53a79dadab7c612dab87c233393cee73673feefa7442cfbfdd9aed2f  ./staging/cursor-shape/cursor-shape-v1.xml
+5941de5d28f427ecdadddc8623a6f6af0a30b0ab4726847236ba7a7652b81316  ./staging/fractional-scale/fractional-scale-v1.xml
+2d08f2cddb463e169c23f1c34769de12ae255540e51ee8f515b54667d60b90ba  ./unstable/text-input/text-input-unstable-v3.xml
+db291b574adb2d42d27f3d01a77723bb3350a7a32e6d33de16513521b42294a9  unstable/tablet/tablet-unstable-v2.xml

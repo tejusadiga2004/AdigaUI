@@ -223,6 +223,11 @@ enum SkiaText {
         }
         return code == 0
     }
+    #else
+    // No text shim on this platform: the callers above fall back to ApproximateTextLayout (measure) or draw nothing.
+    static func measureSpans(_ runs: [StyledRun], maxWidth: Double, maxLines: Int?) -> TextLayoutResult? { nil }
+    static func wrappedCaret(_ text: String, style: TextStyle, maxWidth: Double, utf16Offset: Int) -> Offset? { nil }
+    static func wrappedOffset(_ text: String, style: TextStyle, maxWidth: Double, at point: Offset) -> Int? { nil }
     #endif
 
     /// The shim's code for an alignment: 0 start, 1 centre, 2 end.

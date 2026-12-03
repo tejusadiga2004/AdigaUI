@@ -485,5 +485,6 @@ Open gaps: desktop-specific widgets (native menu bar, context menus, file dialog
 2. Swift and OS minimums: **latest stable versions** at development time (see A7).
 3. Licensing accepted: Skia (BSD-3), HarfBuzz (MIT), ICU (Unicode). Formal review still applies (below).
 4. **Desktop only** for v1 (macOS, Windows, Linux). Mobile/Web deferred.
+5. **Skia milestone per platform:** macOS uses m144 (skia-pack), Windows uses milestone 160 (`windows-shared/`), and Linux uses milestone 161 (`ThirdParty/skia/Linux/`, a local build). The shim's `SK_MILESTONE >= 160` branch covers 160 and 161. Linux is not yet compiled or tested on 161. See [Adiga-Linux-Plan.md](Adiga-Linux-Plan.md) and the open version decision in `docs/licenses/third-party-licences.md`.
 
 Draft only. Review required by Legal, Compliance, or relevant Omnissa control owner (third-party license review for Skia/HarfBuzz/ICU).

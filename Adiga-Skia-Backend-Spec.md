@@ -61,7 +61,7 @@ Acceptance for drawImage: a golden scene matching the software backend within th
 
 ### 4.4 Build and distribution
 
-- `CSkiaBinary` (the artifact bundle) is macOS only. Windows uses the committed `ThirdParty/skia/windows-shared/` build. Linux is M3 scope.
+- `CSkiaBinary` (the artifact bundle) is macOS only. Windows uses the committed `ThirdParty/skia/windows-shared/` build (milestone 160). Linux uses the committed `ThirdParty/skia/Linux/` build (milestone 161) and is M3 scope.
 - The macOS Skia binary is fetched by a script and checked against SHA256SUMS. Do not commit those binaries; the bundle is populated locally or in CI.
 - The exception is `ThirdParty/skia/windows-shared/`: a committed local Skia build, so Windows builds and CI can link. Its provenance is in `ThirdParty/skia/README.md`.
 - Build with `swift build` from a terminal with network and write access. The Bash sandbox used in this session could not run SwiftPM (see dashboard, open gates).

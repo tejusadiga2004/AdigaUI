@@ -6,7 +6,7 @@
 - **Integrity:** `SHA256SUMS` lists the SHA-256 of each downloaded zip. `scripts/skia/fetch-skia.sh` refuses to extract a zip that does not match.
 - **Not committed:** the zips, the extracted `m144/` tree and the generated `CSkiaBinary.artifactbundle/CSkiaBinary/` directory. Regenerate them with `scripts/skia/fetch-skia.sh`.
 - **Platforms:** `fetch-skia.sh` packages macOS arm64 and x64. Windows uses the committed `windows-shared/` (below).
-  The Linux and Windows zips are downloaded but not packaged.
+  Linux uses the committed `Linux/` build (milestone 161, below). The Linux and Windows m144 zips are downloaded but not packaged.
 
 ## Windows: `windows-shared/`
 
@@ -38,3 +38,33 @@ by `fetch-skia.sh`.
   release bundle's `runtime/` folder has it.
 - **Limits:** Vulkan is not compiled in. The bundled ICU and the other components have not been licence-reviewed, the same
   as the macOS archives.
+
+## Linux: `Linux/` (milestone 161)
+
+`Linux/` is a local Skia build, committed so Linux builds can link without fetching. It is not produced by `fetch-skia.sh`.
+Linux uses milestone 161 (not m144, the version used on macOS, or m160, used on Windows). The reason and the open checks
+are in `Adiga-Linux-Plan.md` (resolved decision 5).
+
+- **Source:** Skia milestone 161, source checkout at `~/Workspace/skia` (`SK_MILESTONE 161`). Built from the `out/Shared`
+  directory.
+- **Build flags** (`Linux/args.gn`): `is_official_build=true`, `is_component_build=true`, `is_debug=false`,
+  `skia_use_vulkan=true`, `skia_use_gl=true`.
+- **Contents:**
+  - `lib/`: shared libraries `libskia.so`, `libskparagraph.so`, `libskshaper.so`, `libskunicode_core.so`,
+    `libskunicode_icu.so`, `libbentleyottmann.so`.
+  - `include/`: the headers of the same build (391 files), including `gpu/ganesh/vk` and the GL backend headers.
+  - `modules/`: the headers the shim and SkParagraph need: `skcms` (headers and `src/`), `skparagraph/include` and
+    `skunicode/include`.
+- **Backends:** Vulkan and GL are compiled in. The m144 Linux zip has GL only.
+- **Run-time dependencies:** `libskunicode_icu.so` needs the system `libicuuc.so.74`. `libskia.so` needs the system GL,
+  fontconfig, FreeType, HarfBuzz, libpng, libjpeg, libwebp and libexpat. None of these are bundled. The build directory
+  has no `icudtl.dat`.
+- **Checked:** `Sources/CSkia/adiga_skia.cpp` and `adiga_skia_codec.cpp` compile with g++ (C++20, `ADIGA_SKIA_ENABLED`)
+  against the 161 headers and link against `lib/libskia.so`. A smoke test drew a rectangle through the raster canvas and
+  read it back correctly. The committed `Linux/` root (`include/`, `modules/`, `lib/`) is self-contained for the raster
+  path: the shim compiles against it alone, and the smoke test runs against `lib/libskia.so` (byte-identical to the
+  source build).
+- **Not yet checked:** the GPU (Vulkan or GL) paths and text (SkParagraph) are not built on Linux by the shim. Swift
+  builds and the repo's tests have not run on Linux. The 161 release notes are not in the source checkout, so API
+  changes from 160 to 161 are unknown beyond the shim's raster calls.
+- **Licence:** the bundled components are not reviewed (see `docs/licenses/third-party-licences.md`).

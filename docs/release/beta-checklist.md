@@ -43,7 +43,7 @@ Work through each item. Record the result, the date and who checked it.
 
 - [ ] The third-party inventory (`docs/licenses/third-party-licences.md`) is reviewed and signed off by Legal and
       Compliance. Draft only. Review required by Legal, Compliance, or relevant Omnissa control owner.
-- [ ] Open items in the inventory are resolved: the Skia version (m144 for macOS, milestone 160 for Windows), the
+- [ ] Open items in the inventory are resolved: the Skia version (m144 for macOS, milestone 160 for Windows, milestone 161 for Linux), the
       bundled ICU and HarfBuzz licences, and the shipped status of swift-foundation-icu and swift-collections.
 - [ ] Attribution and notice text for Apache-2.0 and BSD-3-Clause components is included.
 
