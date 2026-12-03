@@ -1,4 +1,4 @@
-#if os(macOS) || os(Windows)
+#if os(macOS) || os(Windows) || os(Linux)
 import Adiga
 import AdigaTodo
 
@@ -7,5 +7,5 @@ import AdigaTodo
 let model = TodoModel(titles: ["Check the M2 exit criteria", "Try the text field", "Open a todo"])
 runApp(TodoApp(model: model), config: WindowConfig(title: "Adiga Todo", width: 360, height: 480), inspectorShortcut: true)
 #else
-print("TodoDemo runs on macOS and Windows only.")
+print("TodoDemo runs on macOS, Windows and Linux only.")
 #endif

@@ -229,6 +229,8 @@ let package = Package(
         .executableTarget(
             name: "CounterApp",
             dependencies: [
+                .target(name: "AdigaWayland", condition: .when(platforms: [.linux])),
+                .target(name: "CWayland", condition: .when(platforms: [.linux])),
                 "AdigaFoundation", "AdigaFramework", "AdigaGraphics", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaRenderer",
                 "AdigaSkia", "AdigaWin32",
             ],
@@ -238,6 +240,8 @@ let package = Package(
         .executableTarget(
             name: "ScrollDemoApp",
             dependencies: [
+                .target(name: "AdigaWayland", condition: .when(platforms: [.linux])),
+                .target(name: "CWayland", condition: .when(platforms: [.linux])),
                 "AdigaFoundation", "AdigaFramework", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/ScrollDemo"
@@ -246,6 +250,8 @@ let package = Package(
         .executableTarget(
             name: "InputDemoApp",
             dependencies: [
+                .target(name: "AdigaWayland", condition: .when(platforms: [.linux])),
+                .target(name: "CWayland", condition: .when(platforms: [.linux])),
                 "AdigaFoundation", "AdigaFramework", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/InputDemo"
@@ -254,6 +260,8 @@ let package = Package(
         .executableTarget(
             name: "TextDemoApp",
             dependencies: [
+                .target(name: "AdigaWayland", condition: .when(platforms: [.linux])),
+                .target(name: "CWayland", condition: .when(platforms: [.linux])),
                 "AdigaFoundation", "AdigaFramework", "AdigaGraphics", .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])), "AdigaPlatform", "AdigaSkia",
             ],
             path: "Examples/TextDemo"

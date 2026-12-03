@@ -1,4 +1,4 @@
-#if os(macOS) || os(Windows)
+#if os(macOS) || os(Windows) || os(Linux)
 import AdigaFoundation
 import AdigaFramework
 import AdigaGraphics
@@ -6,6 +6,8 @@ import AdigaGraphics
 import AdigaMacOS
 #elseif os(Windows)
 import AdigaWin32
+#else
+import AdigaWayland
 #endif
 import AdigaPlatform
 import AdigaRenderer
@@ -182,11 +184,20 @@ let host = MacHost(
     config: WindowConfig(title: "Adiga Counter", width: 480, height: 320),
     presentation: flagOption("--cpu") ? .cpu : .metal
 )
-#else
+#elseif os(Windows)
 let host = Win32Host(
     config: WindowConfig(title: "Adiga Counter", width: 480, height: 320),
     presentation: flagOption("--cpu") ? .cpu : .d3d12
 )
+#else
+// Linux: a Wayland window, always on the CPU path (`--cpu` has no effect here). Without a compositor there is no
+// window, so stop with the reason.
+let host: WaylandHost
+do {
+    host = try WaylandHost(config: WindowConfig(title: "Adiga Counter", width: 480, height: 320))
+} catch {
+    fatalError("Adiga could not open a Wayland window: \(error)")
+}
 #endif
 
 #if os(macOS)
@@ -280,5 +291,5 @@ if pumpFrames > 0 {
 
 host.run()
 #else
-print("Counter runs on macOS only; the M1 embedder is AdigaMacOS.")
+print("Counter runs on macOS, Windows and Linux only.")
 #endif
