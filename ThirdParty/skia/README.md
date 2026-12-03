@@ -42,6 +42,7 @@ by `fetch-skia.sh`.
 ## Linux: `Linux/` (milestone 161)
 
 `Linux/` is a local Skia build, committed so Linux builds can link without fetching. It is not produced by `fetch-skia.sh`.
+The system packages for Linux builds and runtime, and the Skia `$ORIGIN` packaging gap, are in `docs/linux-dependencies.md`.
 Linux uses milestone 161 (not m144, the version used on macOS, or m160, used on Windows). The reason and the open checks
 are in `Adiga-Linux-Plan.md` (resolved decision 5).
 
