@@ -31,12 +31,14 @@ public final class WaylandDispatchRunLoop: RunLoop {
 /// `.lifecycleChanged(.terminating)`.
 ///
 /// Apps on Linux pass this host to `runApp(_:host:surface:backend:)` with `SoftwareBackend`.
-public final class WaylandHost: PlatformHost, @unchecked Sendable {
+public final class WaylandHost: PlatformHost, CursorSetting, @unchecked Sendable {
     public let connection: WaylandConnection
     public let window: WaylandWindow
     /// The surface the app draws into. Pass it to `runApp`.
     public let surface: WaylandShmSurface
     private let pointer: WaylandPointer?
+    /// The cursor shape for the pointer. Nil when the compositor has no cursor-shape protocol or the seat has no pointer.
+    private let cursor: WaylandCursorCore?
     private let keyboard: WaylandKeyboard?
     private let textInput: WaylandTextInput?
     private let frameClock: WaylandFrameClock
@@ -62,6 +64,12 @@ public final class WaylandHost: PlatformHost, @unchecked Sendable {
         let windowSurface = window.surface
 
         let pointer = try? WaylandPointer(connection: connection)
+        let cursor = pointer.flatMap { try? WaylandCursorCore(connection: connection, pointer: $0) }
+        // Entering this window sets the cursor again: another surface (a libdecor frame edge) may have left its own.
+        pointer?.onEnter = { entered in
+            guard entered == windowSurface else { return }
+            cursor?.pointerEntered()
+        }
         pointer?.onEvent = { focused, event in
             guard focused == windowSurface else { return }
             continuation.yield(event)
@@ -100,12 +108,19 @@ public final class WaylandHost: PlatformHost, @unchecked Sendable {
         self.window = window
         self.surface = surface
         self.pointer = pointer
+        self.cursor = cursor
         self.keyboard = keyboard
         self.textInput = textInput
         self.frameClock = WaylandFrameClock(connection: connection, window: window, runLoop: loop)
         self.runLoop = loop
         self.continuation = continuation
         self.inputEvents = events
+    }
+
+    /// Shows `shape` on the pointer until the next call. Hover (`MouseRegion`) drives it through the runtime.
+    @MainActor
+    public func setCursor(_ shape: CursorShape) {
+        cursor?.set(shape)
     }
 
     /// Tells the input method where the caret is, in logical points within the window.

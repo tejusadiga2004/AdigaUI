@@ -159,8 +159,9 @@ public final class WaylandShmSurface: RenderSurface, @unchecked Sendable {
                 droppedFrames += 1
                 return
             }
-            currentWidth = framebuffer.width
-            currentHeight = framebuffer.height
+            // The framebuffer is in device pixels; `currentWidth` is in logical points.
+            currentWidth = WaylandScaleRules.logicalSize(pixels: framebuffer.width, scale: window.scale)
+            currentHeight = WaylandScaleRules.logicalSize(pixels: framebuffer.height, scale: window.scale)
         }
         guard let pool, let slot = pool.freeSlot(), let buffer = pool.buffers[slot] as OpaquePointer? else {
             droppedFrames += 1

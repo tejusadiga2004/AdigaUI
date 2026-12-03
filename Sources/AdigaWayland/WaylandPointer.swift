@@ -64,6 +64,11 @@ public final class WaylandPointer {
     /// Receives each event with the surface it belongs to. Called on the connection's thread.
     public var onEvent: ((OpaquePointer?, PlatformEvent) -> Void)?
 
+    /// Called when the pointer enters a surface, after `enterSerial` is updated. The cursor uses it to set the shape
+    /// again: the last cursor set on a surface (such as libdecor's resize cursor on a frame edge) stays until the client
+    /// sets another.
+    public var onEnter: ((OpaquePointer?) -> Void)?
+
     /// Gets the pointer from the seat. Throws when the seat has no pointer capability yet.
     public init(connection: WaylandConnection) throws {
         self.connection = connection
@@ -98,6 +103,7 @@ public final class WaylandPointer {
         enterSerial = serial
         focusedSurface = surface
         position = Offset(dx: WaylandPointerRules.logical(fromFixed: x), dy: WaylandPointerRules.logical(fromFixed: y))
+        onEnter?(surface)
         emit(.hover)
     }
 

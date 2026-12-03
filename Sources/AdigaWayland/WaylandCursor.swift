@@ -24,6 +24,9 @@ final class WaylandCursorCore {
     private let connection: WaylandConnection
     private let pointer: WaylandPointer
     private var device: OpaquePointer?
+    /// The shape the framework asked for last. The arrow until the app sets another.
+    private var requested = WaylandCursorRules.shape(for: .arrow)
+    /// The shape last sent to the compositor, or nil when it must be sent again (after the pointer enters a surface).
     private var current: UInt32?
 
     init(connection: WaylandConnection, pointer: WaylandPointer) throws {
@@ -43,13 +46,24 @@ final class WaylandCursorCore {
     }
 
     func set(_ cursor: CursorShape) {
+        requested = WaylandCursorRules.shape(for: cursor)
+        send()
+    }
+
+    /// Called when the pointer enters a surface. Sends the requested shape again with the new enter serial, because the
+    /// shape on the pointer may have been changed by another surface (libdecor sets resize cursors on frame edges).
+    func pointerEntered() {
+        current = nil
+        send()
+    }
+
+    private func send() {
         guard let device else { return }
-        let shape = WaylandCursorRules.shape(for: cursor)
         // Skip the request when the shape is already set. The compositor needs the enter serial, so only set while the
         // pointer is over a surface.
-        guard shape != current, pointer.enterSerial != 0 else { return }
-        wp_cursor_shape_device_v1_set_shape(device, pointer.enterSerial, shape)
-        current = shape
+        guard requested != current, pointer.enterSerial != 0 else { return }
+        wp_cursor_shape_device_v1_set_shape(device, pointer.enterSerial, requested)
+        current = requested
         _ = wl_display_flush(connection.display)
     }
 }
