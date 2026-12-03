@@ -152,6 +152,11 @@ let package = Package(
             name: "CWaylandClient",
             pkgConfig: "wayland-client",
             providers: [.apt(["libwayland-dev"])]),
+        // Cursor themes for the fallback that sets the pointer image (wl_cursor), found with pkg-config (wayland-cursor).
+        .systemLibrary(
+            name: "CWaylandCursor",
+            pkgConfig: "wayland-cursor",
+            providers: [.apt(["libwayland-dev"])]),
         .systemLibrary(
             name: "CXkbcommon",
             pkgConfig: "xkbcommon",
@@ -181,6 +186,7 @@ let package = Package(
                 "AdigaPlatform",
                 .target(name: "CWayland", condition: .when(platforms: [.linux])),
                 .target(name: "CLibdecor", condition: .when(platforms: [.linux])),
+                .target(name: "CWaylandCursor", condition: .when(platforms: [.linux])),
             ],
             path: "Sources/AdigaWayland"
         ),

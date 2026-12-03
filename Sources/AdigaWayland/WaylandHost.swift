@@ -64,7 +64,7 @@ public final class WaylandHost: PlatformHost, CursorSetting, @unchecked Sendable
         let windowSurface = window.surface
 
         let pointer = try? WaylandPointer(connection: connection)
-        let cursor = pointer.flatMap { try? WaylandCursorCore(connection: connection, pointer: $0) }
+        let cursor = pointer.flatMap { try? WaylandCursorCore(connection: connection, pointer: $0, scale: { window.scale }) }
         // Entering this window sets the cursor again: another surface (a libdecor frame edge) may have left its own.
         pointer?.onEnter = { entered in
             guard entered == windowSurface else { return }
