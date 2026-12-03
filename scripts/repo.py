@@ -19,7 +19,7 @@ release  Builds (unless --skip-build), tests (unless --skip-tests), then writes 
          a SHA-256 checksum in dist/SHA256SUMS.txt. The companion packages AdigaMaterial and AdigaCupertino are built and
          tested with the framework, and their compiled modules and libraries are in the bundle's framework/ folder.
 install-swift
-         Installs the Swift toolchain this repository builds with (Swift 6.4.2). Windows: downloads the official installer
+         Installs the Swift toolchain this repository builds with (Swift 6.4.x; the download is 6.4.2). Windows: downloads the official installer
          and runs it. macOS and Linux: needs --url, the package or tarball for your machine from swift.org, because this
          script does not know its exact address. Use --dry-run to print the steps without changing anything.
 """
@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -45,7 +46,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
+# The toolchain family this repository builds with. Any 6.4.x patch release is accepted (E17, decided by the user).
+# SWIFT_VERSION is the exact build the installer downloads; the checks below use the family.
+SWIFT_FAMILY = "6.4"
 SWIFT_VERSION = "6.4.2"
+
+
+def is_supported_swift(version_line: str) -> bool:
+    """True for a line such as "Swift version 6.4.3 (...)": any 6.4.x patch release."""
+    return re.search(rf"Swift version {re.escape(SWIFT_FAMILY)}\.\d+", version_line) is not None
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
 EXE = ".exe" if IS_WINDOWS else ""
@@ -570,7 +579,7 @@ def check_sha256(path: Path, expected: str | None) -> None:
 
 def install_swift(url: str | None, sha256: str | None, dry_run: bool, installer_args: str) -> None:
     current = installed_swift_version()
-    if current and SWIFT_VERSION in current:
+    if current and is_supported_swift(current):
         log("install-swift", f"already installed: {current}")
         return
 
@@ -634,8 +643,8 @@ def verify_windows_install() -> None:
     reported = subprocess.run([str(found), "--version"], capture_output=True, text=True).stdout.splitlines()
     line = reported[0] if reported else ""
     log("install-swift", f"installed: {line}")
-    if SWIFT_VERSION not in line:
-        raise ToolError(f"the installed toolchain does not report Swift {SWIFT_VERSION}")
+    if not is_supported_swift(line):
+        raise ToolError(f"the installed toolchain does not report Swift {SWIFT_FAMILY}.x")
     log("install-swift", "add these folders to PATH to run the tests from a plain shell (or use `test`, which adds them)")
 
 

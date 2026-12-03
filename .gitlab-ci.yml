@@ -2,7 +2,7 @@
 # through scripts/repo.py. Every job is manual: start it from the pipeline page (Run) for the platform you want.
 #
 # Runners: the jobs need a runner tagged `macos` (macOS 15 with Xcode command line tools) and one tagged `windows`
-# (Windows 10 or 11, x64). Swift 6.4.2 and Python 3.12 must be on the runner's PATH. The GitHub workflow installs
+# (Windows 10 or 11, x64). Swift 6.4.x and Python 3.12 must be on the runner's PATH. The GitHub workflow installs
 # them with actions; on GitLab, install them on the runner, or run `python scripts/repo.py install-swift` first.
 
 stages:
@@ -11,7 +11,7 @@ stages:
   - release
 
 variables:
-  SWIFT_VERSION: "6.4.2"
+  SWIFT_VERSION: "6.4"
   # Goldens are compared, never regenerated, in CI.
   ADIGA_UPDATE_GOLDENS: "0"
 

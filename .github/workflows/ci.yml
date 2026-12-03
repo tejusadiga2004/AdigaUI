@@ -18,7 +18,7 @@ on:
         required: true
 
 env:
-  SWIFT_VERSION: "6.4.2"
+  SWIFT_VERSION: "6.4"
 
 jobs:
   # Beta: scripts/repo.py build, then scripts/repo.py test.

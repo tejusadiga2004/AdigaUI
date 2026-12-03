@@ -7,7 +7,7 @@
 # It copies the bundle to ~/.adiga (or the prefix you give), sets ADIGA_HOME, and adds its bin folder to PATH in your shell
 # profiles (~/.zshrc, and ~/.bash_profile when it exists). Open a new terminal afterwards.
 #
-# Apps need the Swift 6.4.2 toolchain. The script checks for it and tells you where to get it, but does not install it.
+# Apps need a Swift 6.4.x toolchain. The script checks for it and tells you where to get it, but does not install it.
 
 set -eu
 
@@ -32,7 +32,7 @@ say "installing to $prefix"
 if command -v swift >/dev/null 2>&1; then
     say "Swift found: $(swift --version 2>&1 | head -n 1)"
 else
-    say "warning: Swift is not installed. Apps built with Adiga need the Swift 6.4.2 toolchain: https://www.swift.org/install/macos/"
+    say "warning: Swift is not installed. Apps built with Adiga need a Swift 6.4.x toolchain: https://www.swift.org/install/macos/"
 fi
 
 # 3. Copy the bundle. The Adiga folders are replaced; other files in the prefix are left alone.

@@ -6,7 +6,7 @@ Adiga is pre-release. Apps run on macOS only. Windows (E16) is partly built, and
 
 ## 1. What you need
 
-- macOS with the Swift 6.4.2 toolchain (see the comment at the top of `Package.swift`).
+- macOS with a Swift 6.4.x toolchain (see the comment at the top of `Package.swift`).
 - The Adiga package, built and tested in this repository. Run `swift build` first.
 
 ## 2. Start from the Todo example
