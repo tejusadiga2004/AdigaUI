@@ -36,6 +36,15 @@ public final class WaylandConnection {
     /// Listener storage must outlive the proxies it is attached to (see `ListenerStorage`).
     private var registryListener: ListenerStorage<wl_registry_listener>?
     private var pingListener: ListenerStorage<xdg_wm_base_listener>?
+    private var seatListener: ListenerStorage<wl_seat_listener>?
+
+    /// The seat's capability bits (`WL_SEAT_CAPABILITY_*`: 1 pointer, 2 keyboard, 4 touch). Zero until the seat sends them.
+    public private(set) var seatCapabilities: UInt32 = 0
+    /// The serial of the last key or button press. Requests that need a recent user action (for example setting the
+    /// clipboard selection) pass it.
+    public internal(set) var lastInputSerial: UInt32 = 0
+    /// Called on the connection's thread each time the seat sends its capabilities.
+    public var onSeatCapabilities: ((UInt32) -> Void)?
 
     public private(set) var compositor: OpaquePointer?
     public private(set) var shm: OpaquePointer?
@@ -116,6 +125,7 @@ public final class WaylandConnection {
             xdgWmBase = bind(registry, name, adiga_iface_xdg_wm_base(), version)
         case "wl_seat":
             seat = bind(registry, name, adiga_iface_wl_seat(), version)
+            if let seat { attachSeatListener(seat) }
         case "wl_data_device_manager":
             dataDeviceManager = bind(registry, name, adiga_iface_wl_data_device_manager(), version)
         case "wp_viewporter":
@@ -129,6 +139,22 @@ public final class WaylandConnection {
         default:
             return
         }
+    }
+
+    /// Listens to the seat so its capabilities (pointer, keyboard, touch) are known. The seat sends them right after
+    /// the bind, so the listener must be attached at bind time (E17-S1-T5).
+    private func attachSeatListener(_ seat: OpaquePointer) {
+        let storage = ListenerStorage(wl_seat_listener(
+            capabilities: { data, _, capabilities in
+                guard let data else { return }
+                let connection = Unmanaged<WaylandConnection>.fromOpaque(data).takeUnretainedValue()
+                connection.seatCapabilities = capabilities
+                connection.onSeatCapabilities?(capabilities)
+            },
+            // libwayland aborts when an event arrives with a NULL listener, so the seat name gets a no-op handler.
+            name: { _, _, _ in }))
+        seatListener = storage
+        wl_seat_add_listener(seat, storage.pointer, Unmanaged.passUnretained(self).toOpaque())
     }
 
     /// Binds one global. `interface` must be the address of the libwayland or generated descriptor, which stays valid for

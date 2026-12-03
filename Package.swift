@@ -122,6 +122,7 @@ let package = Package(
                 "AdigaFoundation", "AdigaGraphics", "AdigaFramework", "AdigaPlatform", "AdigaSkia",
                 .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])),
                 .target(name: "AdigaWin32", condition: .when(platforms: [.windows])),
+                .target(name: "AdigaWayland", condition: .when(platforms: [.linux])),
             ]
         ),
         .target(
@@ -158,6 +159,7 @@ let package = Package(
             name: "AdigaWayland",
             dependencies: [
                 "AdigaRenderer",
+                "AdigaPlatform",
                 .target(name: "CWayland", condition: .when(platforms: [.linux])),
             ],
             path: "Sources/AdigaWayland"

@@ -111,7 +111,8 @@ private final class ShmBufferPool {
 /// last one. When both are busy the frame is dropped and counted.
 ///
 /// Presented frames are premultiplied ARGB8888 (the `wl_shm` format), converted from the framebuffer's straight alpha.
-/// Scale is 1 until fractional scale is added (E17-S1-T7). Not thread-safe.
+/// The scale comes from the window's preferred scale (E17-S1-T7): the host draws at `configuredSize * scale` device
+/// pixels, and the viewport shows them at the logical size. Not thread-safe.
 public final class WaylandShmSurface: RenderSurface, @unchecked Sendable {
     private let connection: WaylandConnection
     /// Keeps the window (and its `wl_surface`) alive while the surface presents into it.
@@ -124,9 +125,12 @@ public final class WaylandShmSurface: RenderSurface, @unchecked Sendable {
     public private(set) var committedFrames = 0
     /// Frames skipped because every buffer was still busy.
     public private(set) var droppedFrames = 0
+    /// True when the next `present` will not drop a frame: a buffer is free, or no pool exists yet. Tests use it to wait
+    /// for the compositor's releases rather than assume they have arrived.
+    public var hasFreeBuffer: Bool { pool?.freeSlot() != nil || pool == nil }
 
     public var descriptor: NativeSurfaceDescriptor {
-        NativeSurfaceDescriptor(kind: .waylandSurface, width: currentWidth, height: currentHeight, scale: 1)
+        NativeSurfaceDescriptor(kind: .waylandSurface, width: currentWidth, height: currentHeight, scale: window.scale)
     }
 
     /// Creates the surface for `window`. The pool is allocated on the first `present` (or when the size changes).
@@ -160,6 +164,12 @@ public final class WaylandShmSurface: RenderSurface, @unchecked Sendable {
 
         Self.encodePremultipliedARGB(framebuffer, into: pool.slotPointer(slot), stride: pool.stride)
         wl_surface_attach(window.surface, buffer, 0, 0)
+        if let viewport = window.viewport {
+            // The buffer is in device pixels; the viewport tells the compositor the logical size to show it at.
+            let logicalWidth = WaylandScaleRules.logicalSize(pixels: framebuffer.width, scale: window.scale)
+            let logicalHeight = WaylandScaleRules.logicalSize(pixels: framebuffer.height, scale: window.scale)
+            wp_viewport_set_destination(viewport, Int32(logicalWidth), Int32(logicalHeight))
+        }
         wl_surface_damage_buffer(window.surface, 0, 0, Int32(framebuffer.width), Int32(framebuffer.height))
         wl_surface_commit(window.surface)
         pool.markBusy(slot)
