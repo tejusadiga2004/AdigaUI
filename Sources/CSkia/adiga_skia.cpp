@@ -1001,14 +1001,18 @@ int adiga_d3d_presenter_end(adiga_d3d_presenter* p, adiga_skia_canvas* canvas) {
 }  // extern "C"
 #endif  // defined(_WIN32)
 
-// Text (E12-S2, E12-S3): SkParagraph with the platform font manager (CoreText on Apple, DirectWrite on Windows). The
-// paragraph headers include private Skia headers from src/, which scripts/skia/fetch-skia.sh copies into the artifact
-// bundle on Apple. On Windows the headers come from ThirdParty/skia/windows-shared/modules/skparagraph.
-#if defined(__APPLE__) || defined(_WIN32)
+// Text (E12-S2, E12-S3): SkParagraph with the platform font manager (CoreText on Apple, DirectWrite on Windows,
+// FontConfig with FreeType on Linux). The paragraph headers include private Skia headers from src/, which
+// scripts/skia/fetch-skia.sh copies into the artifact bundle on Apple. On Windows the headers come from
+// ThirdParty/skia/windows-shared/modules/skparagraph, and on Linux from ThirdParty/skia/Linux/modules/skparagraph.
+#if defined(__APPLE__) || defined(_WIN32) || defined(__linux__)
 #if defined(__APPLE__)
 #include "include/ports/SkFontMgr_mac_ct.h"
-#else
+#elif defined(_WIN32)
 #include "include/ports/SkTypeface_win.h"
+#else
+#include "include/ports/SkFontMgr_fontconfig.h"
+#include "include/ports/SkFontScanner_FreeType.h"
 #endif
 #if SK_MILESTONE >= 160
 #include "modules/skunicode/include/SkUnicode_icu.h"
@@ -1027,8 +1031,11 @@ sk_sp<skia::textlayout::FontCollection> adigaFontCollection() {
         auto fonts = sk_make_sp<skia::textlayout::FontCollection>();
 #if defined(__APPLE__)
         fonts->setDefaultFontManager(SkFontMgr_New_CoreText(nullptr));
-#else
+#elif defined(_WIN32)
         fonts->setDefaultFontManager(SkFontMgr_New_DirectWrite());
+#else
+        // A null FcConfig makes FontConfig load the system configuration.
+        fonts->setDefaultFontManager(SkFontMgr_New_FontConfig(nullptr, SkFontScanner_Make_FreeType()));
 #endif
         return fonts;
     }();

@@ -49,7 +49,7 @@ X11 (E17-S2) and Linux multi-window (E22-S1-T7) are **optional** and sit outside
 |---|---|---|---|---|
 | E0 | Project setup & Skia spike | Partial (CI done, Skia not) | 11 | Skia Linux build and CI |
 | E10 | Skia backend | Not started on Linux | 23 | Shim, package, GPU surface |
-| E12 | Text & fonts | Not started on Linux | 6 | fontconfig and text on Linux |
+| E12 | Text & fonts | Partial on Linux: text measured and drawn (S2-T7, S2-T8 partly done) | 6 | Goldens for text on Linux still open |
 | E17 | Linux embedder (Wayland) | Not started | 53 | Host, input, clipboard, IME, CPU and GPU runs, integration |
 | E18 | Accessibility (AT-SPI) | Not started | 8 | Only S2-T5 and T6 |
 | E19 | Tooling (CLI packaging) | Partial | 3 | `adiga build` on Linux |
@@ -143,8 +143,8 @@ benchmark run at checkpoint L-C.
 
 | ID | Task | Hrs | Status |
 |---|---|---|---|
-| E12-S2-T7 | System fonts: fontconfig (`SkFontMgr` fontconfig, confirmed by E0-S3-T7) | 3 | Not started |
-| E12-S2-T8 | **(new)** SkParagraph text on Linux: measure and draw, and golden baselines for the text tests (baselines depend on the font manager) | 3 | Not started |
+| E12-S2-T7 | System fonts: fontconfig (`SkFontMgr` fontconfig, confirmed by E0-S3-T7) | 3 | Done: `SkFontMgr_New_FontConfig` with a FreeType scanner in the text section of `adiga_skia.cpp` |
+| E12-S2-T8 | **(new)** SkParagraph text on Linux: measure and draw, and golden baselines for the text tests (baselines depend on the font manager) | 3 | Partly done: the 7 `SkiaTextTests` pass on Linux (measure, wrap, caret, glyph drawing, line limit). Golden baselines not recorded; on-screen text not checked |
 
 #### E19 — Tooling (Linux parts)
 

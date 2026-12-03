@@ -7,11 +7,12 @@
 
 #include <optional>
 #include <variant>
+#include "include/private/SkAPI.h"
 
 namespace skia {
 namespace textlayout {
 
-class ParagraphPainter {
+class SK_API ParagraphPainter {
 public:
     typedef int PaintID;
     typedef std::variant<SkPaint, PaintID> SkPaintOrID;

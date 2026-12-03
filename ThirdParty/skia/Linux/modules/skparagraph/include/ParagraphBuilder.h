@@ -12,11 +12,12 @@
 #include "modules/skparagraph/include/ParagraphStyle.h"
 #include "modules/skparagraph/include/TextStyle.h"
 #include "modules/skunicode/include/SkUnicode.h"
+#include "include/private/SkAPI.h"
 
 namespace skia {
 namespace textlayout {
 
-class ParagraphBuilder {
+class SK_API ParagraphBuilder {
 protected:
     ParagraphBuilder() {}
 

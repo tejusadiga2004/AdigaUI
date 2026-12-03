@@ -3,3 +3,4 @@ is_official_build = true
 is_component_build = true
 skia_use_vulkan = true
 skia_use_gl = true
+skia_enable_skparagraph = true

@@ -8,6 +8,7 @@
 #include "modules/skparagraph/include/ParagraphStyle.h"
 #include "modules/skparagraph/include/TextStyle.h"
 #include <unordered_set>
+#include "include/private/SkAPI.h"
 
 class SkCanvas;
 
@@ -16,7 +17,7 @@ namespace textlayout {
 
 class ParagraphPainter;
 
-class Paragraph {
+class SK_API Paragraph {
 
 public:
     Paragraph(ParagraphStyle style, sk_sp<FontCollection> fonts);

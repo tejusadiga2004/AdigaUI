@@ -4,6 +4,7 @@
 
 #include "include/private/SkMutex.h"
 #include <functional>  // std::function
+#include "include/private/SkAPI.h"
 
 #define PARAGRAPH_CACHE_STATS
 
@@ -12,7 +13,7 @@ namespace textlayout {
 
 class ParagraphImpl;
 
-class ParagraphCache {
+class SK_API ParagraphCache {
 public:
     ParagraphCache();
     ~ParagraphCache();

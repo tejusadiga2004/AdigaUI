@@ -1,7 +1,7 @@
 import AdigaFoundation
 import AdigaGraphics
 
-#if os(macOS) || os(Windows)
+#if os(macOS) || os(Windows) || os(Linux)
 import CSkia
 #endif
 
@@ -11,9 +11,9 @@ import Darwin
 import Glibc
 #endif
 
-/// Text measurement and drawing through SkParagraph (E12-S2). On macOS the shim draws text with the CoreText font
-/// manager. Other platforms have no text shim yet, so measurement falls back to `ApproximateTextLayout` and
-/// `SkiaBackend` draws no text there.
+/// Text measurement and drawing through SkParagraph (E12-S2). The shim draws text with the platform font manager
+/// (CoreText on macOS, DirectWrite on Windows, FontConfig on Linux). Where the shim is not built, measurement falls back
+/// to `ApproximateTextLayout` and `SkiaBackend` draws no text.
 public struct SkiaTextLayout: TextLayoutEngine {
     /// Creates the engine.
     public init() {}
@@ -68,7 +68,7 @@ public struct SkiaTextLayout: TextLayoutEngine {
 enum SkiaText {
     /// Measures `text` wrapped at `maxWidth`. Returns nil when the shim cannot (not built, or it rejects the input).
     static func measure(_ text: String, style: TextStyle, maxWidth: Double, maxLines: Int?) -> TextLayoutResult? {
-        #if os(macOS) || os(Windows)
+        #if os(macOS) || os(Windows) || os(Linux)
         guard maxWidth > 0, maxWidth.isFinite, style.fontSize > 0 else { return nil }
         // Clamp unbounded widths; Skia lays out in floats.
         let width = Float(Swift.min(maxWidth, 1_000_000))
@@ -94,7 +94,7 @@ enum SkiaText {
         #endif
     }
 
-    #if os(macOS) || os(Windows)
+    #if os(macOS) || os(Windows) || os(Linux)
     /// Lays the pieces out as one paragraph wrapped at `maxWidth`. Nil when the shim cannot.
     static func measureSpans(_ runs: [StyledRun], maxWidth: Double, maxLines: Int?) -> TextLayoutResult? {
         guard maxWidth > 0, maxWidth.isFinite, !runs.isEmpty else { return nil }
@@ -241,7 +241,7 @@ enum SkiaText {
 
     /// The caret x for the UTF-16 offset in single-line text, or nil when the shim cannot measure it.
     static func caretX(_ text: String, style: TextStyle, utf16Offset: Int) -> Double? {
-        #if os(macOS) || os(Windows)
+        #if os(macOS) || os(Windows) || os(Linux)
         guard style.fontSize > 0 else { return nil }
         let bytes = Array(text.utf8)
         var x: Float = 0
@@ -261,7 +261,7 @@ enum SkiaText {
 
     /// The UTF-16 offset nearest to `x` in single-line text, or nil when the shim cannot measure it.
     static func utf16Offset(_ text: String, style: TextStyle, atX x: Double) -> Int? {
-        #if os(macOS) || os(Windows)
+        #if os(macOS) || os(Windows) || os(Linux)
         guard style.fontSize > 0, x.isFinite else { return nil }
         let bytes = Array(text.utf8)
         var offset: Int32 = 0

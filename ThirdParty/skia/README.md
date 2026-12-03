@@ -48,13 +48,33 @@ are in `Adiga-Linux-Plan.md` (resolved decision 5).
 - **Source:** Skia milestone 161, source checkout at `~/Workspace/skia` (`SK_MILESTONE 161`). Built from the `out/Shared`
   directory.
 - **Build flags** (`Linux/args.gn`): `is_official_build=true`, `is_component_build=true`, `is_debug=false`,
-  `skia_use_vulkan=true`, `skia_use_gl=true`.
+  `skia_use_vulkan=true`, `skia_use_gl=true`, `skia_enable_skparagraph=true`. Without the last flag `libskparagraph.so`
+  is a stub with no exports and text cannot link.
+- **Build command** (run in `~/Workspace/skia`, after `gn gen out/Shared --args=...` with the flags above):
+
+  ```bash
+  third_party/ninja/ninja -C out/Shared libskia.so libskshaper.so libskunicode_core.so libskunicode_icu.so libskparagraph.so
+  ```
+
 - **Contents:**
   - `lib/`: shared libraries `libskia.so`, `libskparagraph.so`, `libskshaper.so`, `libskunicode_core.so`,
     `libskunicode_icu.so`, `libbentleyottmann.so`.
-  - `include/`: the headers of the same build (391 files), including `gpu/ganesh/vk` and the GL backend headers.
+  - `include/`: the headers of the same build (391 files), including `gpu/ganesh/vk`, the GL backend headers, and
+    `include/private/SkAPI.h` (the `SK_API` export macro that the paragraph headers use).
   - `modules/`: the headers the shim and SkParagraph need: `skcms` (headers and `src/`), `skparagraph/include` and
     `skunicode/include`.
+  - `src/core/SkUTF.h`: a private header that `modules/skunicode/include/SkUnicode.h` includes. Copied as a `.h` file
+    only, as for Windows.
+- **SkParagraph exports (SK_API patch):** the paragraph classes had no export macro in the checkout, so `libskparagraph.so`
+  exported no symbols. The `modules/skparagraph/include` headers in `Linux/` are patched: `SK_API` is added to 21
+  class and struct definitions across 12 headers, and each file includes `include/private/SkAPI.h`. The patched copies
+  are committed here. The checkout at `~/Workspace/skia` carries the same change, so a rebuild keeps it. The library
+  exports 94 `textlayout` symbols after the patch.
+- **Shim flags:** the shim builds with `-std=c++20` on Linux (Skia 161 needs C++20). `Package.swift` sets the header path
+  to `ThirdParty/skia/Linux` and links `skia`, `skshaper`, `skunicode_core`, `skunicode_icu`, `skparagraph` and
+  `fontconfig`. The library directory is also an rpath, so binaries find the `.so` files without `LD_LIBRARY_PATH`.
+- **Text font manager:** on Linux the shim uses `SkFontMgr_New_FontConfig` with a FreeType scanner (the text section of
+  `Sources/CSkia/adiga_skia.cpp`).
 - **Backends:** Vulkan and GL are compiled in. The m144 Linux zip has GL only.
 - **Run-time dependencies:** `libskunicode_icu.so` needs the system `libicuuc.so.74`. `libskia.so` needs the system GL,
   fontconfig, FreeType, HarfBuzz, libpng, libjpeg, libwebp and libexpat. None of these are bundled. The build directory
@@ -64,7 +84,10 @@ are in `Adiga-Linux-Plan.md` (resolved decision 5).
   read it back correctly. The committed `Linux/` root (`include/`, `modules/`, `lib/`) is self-contained for the raster
   path: the shim compiles against it alone, and the smoke test runs against `lib/libskia.so` (byte-identical to the
   source build).
-- **Not yet checked:** the GPU (Vulkan or GL) paths and text (SkParagraph) are not built on Linux by the shim. Swift
-  builds and the repo's tests have not run on Linux. The 161 release notes are not in the source checkout, so API
-  changes from 160 to 161 are unknown beyond the shim's raster calls.
+- **Text (SkParagraph) on Linux:** the 7 `SkiaTextTests` pass, covering measurement, wrapping, caret positions, glyph
+  drawing into the framebuffer and the line-limit ellipsis. The full `swift test` run passes on Linux.
+- **Not yet checked:** the GPU (Vulkan or GL) paths are not built on Linux by the shim. The 161 release notes are not in
+  the source checkout, so API changes from 160 to 161 are unknown beyond the shim's raster and text calls.
+- **Behaviour change:** Linux drawing now goes through the Skia raster canvas. Before, `SkiaBackend.render` was a no-op
+  on Linux. Check the drawn output in a real Wayland session, not only in tests.
 - **Licence:** the bundled components are not reviewed (see `docs/licenses/third-party-licences.md`).

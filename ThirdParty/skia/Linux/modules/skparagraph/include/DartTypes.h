@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include "include/private/SkAPI.h"
 
 namespace skia {
 namespace textlayout {
@@ -63,7 +64,7 @@ enum class TextDirection {
     kLtr,
 };
 
-struct PositionWithAffinity {
+struct SK_API PositionWithAffinity {
     int32_t position;
     Affinity affinity;
 
@@ -71,7 +72,7 @@ struct PositionWithAffinity {
     PositionWithAffinity(int32_t p, Affinity a) : position(p), affinity(a) {}
 };
 
-struct TextBox {
+struct SK_API TextBox {
     SkRect rect;
     TextDirection direction;
 

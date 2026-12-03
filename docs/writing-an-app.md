@@ -275,7 +275,7 @@ Use `@MainActor` on suites that create widgets, as the existing tests do.
 - **macOS only** for running apps. Windows and Linux are not ready.
 - **No animations.** There is no animation API, so state changes are immediate.
 - **No safe area.** Layout uses the whole window.
-- **Text** supports a line limit and alignment (`lineLimit`, `multilineTextAlignment`). Text is not yet checked on Windows or Linux.
+- **Text** supports a line limit and alignment (`lineLimit`, `multilineTextAlignment`). On Linux, text is measured and drawn through SkParagraph (FontConfig fonts), and its tests pass; on-screen text is not yet checked on Linux or Windows.
 - **Material and Cupertino** widgets are in `AdigaMaterial` and `AdigaCupertino`. The dropdown and tooltip push content down rather than floating over it, and the slider supports drag but not tap. Switches, checkboxes, radios and sliders use the button role, because the framework has no toggled or slider roles yet.
 - **Scroll wheel on a Logitech mouse** is not calibrated; the scroll scale is an assumption (10 points per line).
 - **Hot reload** restarts the app. It keeps `Codable` `@State` (see `adiga watch` above) but not other state.

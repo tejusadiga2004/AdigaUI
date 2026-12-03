@@ -159,6 +159,10 @@ Unchanged from the Linux plan: E17-S2-T1 to T4, 13 h. Start only if an X11-only 
 
 **S3-T1 wlroots status (sway 1.9, nested in GNOME, done).** sway ran nested in the GNOME session with its own Wayland socket (`wayland-1`). Counter committed 2 frames and TodoDemo 4, with no dropped frames, both activated and not suspended, scale 1.0, and the window at sway's nested output size (1276 × 670). TodoDemo also took the Tab, text and Enter sequence on sway (4 items, the typed text added), so Enter reaches the button on a wlroots compositor. Not done: Hyprland (not installed); a visual check (screenshots are blocked); and a headless sway run (the E17-S4 harness). sway was stopped afterwards. Not committed.
 
+**Clipboard text conversion (done on headless sway).** The pipe read path (`readText`) was not tested: the same-client tests return the app's own text. `WaylandClipboardConversionTests` uses two connections, a writer that sets the text (its keyboard focus and input serial come from a `wtype` key) and a reader that reads the selection through the pipe. Two cases pass: UTF-8 with a newline (`héllo, 世界 ✓` on two lines) and empty text. Two findings shaped the test: wlroots sends the selection only to the client with keyboard focus, so the reader maps a window to take focus; and the writer must be served on another thread while the reader blocks on the pipe. Opt-in runs need `swift test --no-parallel` (keyboard focus, see the scripted-input notes). Parallel runs without the opt-in: 58 tests pass. Opt-in, serial: 3 of 3 pass. Not committed.
+
+**Package revisions moved to 6.4.3.** `swift-foundation` and `swift-testing` now pin the swift-6.4.3-RELEASE commits (5fa10afe, ba0861fb), up from 6.4.2. `Package.resolved` is updated to match. The 6.4.3 tags exist for both packages, and the local toolchain reports the same Testing commit. Checks: `Adiga` builds; the Wayland suite passes with no compositor (58 tests), and the full suite passes serially on headless sway with the opt-in (58 tests). Not committed.
+
 ## E17-S4 Test harness (new story)
 
 | ID | Task | Hrs | Depends on |

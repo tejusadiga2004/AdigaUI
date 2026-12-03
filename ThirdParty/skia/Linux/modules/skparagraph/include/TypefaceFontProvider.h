@@ -11,11 +11,12 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "include/private/SkAPI.h"
 
 namespace skia {
 namespace textlayout {
 
-class TypefaceFontStyleSet : public SkFontStyleSet {
+class SK_API TypefaceFontStyleSet : public SkFontStyleSet {
 public:
     explicit TypefaceFontStyleSet(const SkString& familyName);
 
@@ -34,7 +35,7 @@ private:
     SkString fAlias;
 };
 
-class TypefaceFontProvider : public SkFontMgr {
+class SK_API TypefaceFontProvider : public SkFontMgr {
 public:
     size_t registerTypeface(sk_sp<SkTypeface> typeface);
     size_t registerTypeface(sk_sp<SkTypeface> typeface, const SkString& alias);

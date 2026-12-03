@@ -14,6 +14,7 @@
 #include "modules/skparagraph/include/FontArguments.h"
 #include "modules/skparagraph/include/ParagraphPainter.h"
 #include "modules/skparagraph/include/TextShadow.h"
+#include "include/private/SkAPI.h"
 
 // TODO: Make it external so the other platforms (Android) could use it
 #define DEFAULT_FONT_FAMILY "sans-serif"
@@ -68,7 +69,7 @@ enum StyleType {
     kWordSpacing
 };
 
-struct Decoration {
+struct SK_API Decoration {
     TextDecoration fType;
     TextDecorationMode fMode;
     SkColor fColor;
@@ -113,7 +114,7 @@ enum class PlaceholderAlignment {
   kMiddle,
 };
 
-struct FontFeature {
+struct SK_API FontFeature {
     FontFeature(SkString name, int value) : fName(std::move(name)), fValue(value) {}
     bool operator==(const FontFeature& that) const {
         return fName == that.fName && fValue == that.fValue;
@@ -122,7 +123,7 @@ struct FontFeature {
     int fValue;
 };
 
-struct PlaceholderStyle {
+struct SK_API PlaceholderStyle {
     PlaceholderStyle() = default;
     PlaceholderStyle(SkScalar width, SkScalar height, PlaceholderAlignment alignment,
                      TextBaseline baseline, SkScalar offset)
@@ -149,7 +150,7 @@ struct PlaceholderStyle {
     SkScalar fBaselineOffset = 0;
 };
 
-class TextStyle {
+class SK_API TextStyle {
 public:
     TextStyle() = default;
     TextStyle(const TextStyle& other) = default;
@@ -350,7 +351,7 @@ typedef size_t TextIndex;
 typedef SkRange<size_t> TextRange;
 const SkRange<size_t> EMPTY_TEXT = EMPTY_RANGE;
 
-struct Block {
+struct SK_API Block {
     Block() = default;
     Block(size_t start, size_t end, const TextStyle& style) : fRange(start, end), fStyle(style) {}
     Block(TextRange textRange, const TextStyle& style) : fRange(textRange), fStyle(style) {}
@@ -370,7 +371,7 @@ typedef SkRange<size_t> BlockRange;
 const size_t EMPTY_BLOCK = EMPTY_INDEX;
 const SkRange<size_t> EMPTY_BLOCKS = EMPTY_RANGE;
 
-struct Placeholder {
+struct SK_API Placeholder {
     Placeholder() = default;
     Placeholder(size_t start, size_t end, const PlaceholderStyle& style, const TextStyle& textStyle,
                 BlockRange blocksBefore, TextRange textBefore)

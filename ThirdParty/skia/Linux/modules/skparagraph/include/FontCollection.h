@@ -11,13 +11,14 @@
 #include "modules/skparagraph/include/FontArguments.h"
 #include "modules/skparagraph/include/ParagraphCache.h"
 #include "modules/skparagraph/include/TextStyle.h"
+#include "include/private/SkAPI.h"
 
 namespace skia {
 namespace textlayout {
 
 class Paragraph;
 class TextStyle;
-class FontCollection : public SkRefCnt {
+class SK_API FontCollection : public SkRefCnt {
 public:
     FontCollection();
     ~FontCollection() override;

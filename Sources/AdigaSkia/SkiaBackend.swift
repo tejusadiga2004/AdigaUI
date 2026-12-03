@@ -2,7 +2,7 @@ import AdigaFoundation
 import AdigaGraphics
 import AdigaRenderer
 
-#if os(macOS) || os(Windows)
+#if os(macOS) || os(Windows) || os(Linux)
 import CSkia
 #endif
 
@@ -29,7 +29,7 @@ public struct SkiaBackend: RenderBackend {
     /// Measures and draws text with SkParagraph (macOS).
     public var textLayout: any TextLayoutEngine { SkiaTextLayout() }
 
-    #if os(macOS) || os(Windows)
+    #if os(macOS) || os(Windows) || os(Linux)
     public func render(_ picture: Picture, into framebuffer: inout Framebuffer) {
         let width = framebuffer.width
         let height = framebuffer.height

@@ -11,9 +11,12 @@ func wtypeAvailable() -> Bool {
     ["/usr/bin/wtype", "/usr/local/bin/wtype"].contains { FileManager.default.isExecutableFile(atPath: $0) }
 }
 
-/// The suite runs only when asked for with `ADIGA_SCRIPTED_INPUT=1`, on a wlroots compositor that supports the virtual
+/// The suites run only when asked for with `ADIGA_SCRIPTED_INPUT=1`, on a wlroots compositor that supports the virtual
 /// keyboard protocol (headless or nested sway). Without the variable, `WAYLAND_DISPLAY` unset falls back to the default
 /// socket, which can be a desktop such as GNOME; `wtype` cannot type there.
+///
+/// Run them with `swift test --no-parallel`. They depend on keyboard focus, and any other window that maps at the same
+/// time takes it, so parallel runs fail.
 func scriptedInputEnabled() -> Bool {
     ProcessInfo.processInfo.environment["ADIGA_SCRIPTED_INPUT"] == "1" && wtypeAvailable() && waylandCompositorAvailable()
 }
@@ -69,6 +72,90 @@ struct WaylandScriptedInputTests {
         wtype.waitUntilExit()
         #expect(wtype.terminationStatus == 0)
         #expect(log.names.contains("a"))
+    }
+}
+#endif
+
+#if os(Linux)
+/// Pumps a connection until `done` or about `seconds` pass (file-level, for the clipboard suite below).
+private func pumpUntil(_ connection: WaylandConnection, seconds: Double, _ done: () -> Bool) {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !done(), Date() < deadline {
+        connection.roundtrip()
+        usleep(20_000)
+    }
+}
+
+/// Serves a connection's events on a background thread for a fixed time. The reader blocks on the pipe while the
+/// writer must answer the compositor's `send` event, so the two cannot share one thread.
+private final class ServeBox: @unchecked Sendable {
+    let connection: WaylandConnection
+    let finished = DispatchSemaphore(value: 0)
+    init(_ connection: WaylandConnection) { self.connection = connection }
+}
+
+@Suite("Clipboard text conversion across clients (E17-S4)",
+       .serialized,
+       .enabled(if: scriptedInputEnabled()))
+struct WaylandClipboardConversionTests {
+    /// A writer client (B) sets `text`; a reader client (A) reads the selection through the pipe. The writer gets keyboard
+    /// focus and an input serial from a key that `wtype` types first.
+    @MainActor
+    private func roundTrip(_ text: String) throws -> String? {
+        let reader = try WaylandConnection()
+        reader.roundtrip()
+        let readerClipboard = try WaylandClipboard(connection: reader)
+
+        let writer = try WaylandConnection()
+        let writerClipboard = try WaylandClipboard(connection: writer)
+        let window = try WaylandWindow(connection: writer, title: "clipboard writer", width: 64, height: 48)
+        let surface = WaylandShmSurface(connection: writer, window: window)
+        surface.present(Framebuffer(width: 64, height: 48, pixels: [UInt8](repeating: 200, count: 64 * 48 * 4)))
+        pumpUntil(writer, seconds: 1) { surface.committedFrames > 0 }
+
+        let wtype = Process()
+        wtype.executableURL = URL(fileURLWithPath: ["/usr/bin/wtype", "/usr/local/bin/wtype"].first {
+            FileManager.default.isExecutableFile(atPath: $0)
+        }!)
+        wtype.arguments = ["-s", "1500", "x"]
+        try wtype.run()
+        pumpUntil(writer, seconds: 2) { writer.seatCapabilities & WaylandKeyboard.keyboardCapability != 0 }
+        let keyboard = try WaylandKeyboard(connection: writer)
+        pumpUntil(writer, seconds: 4) { writer.lastInputSerial != 0 }
+        wtype.waitUntilExit()
+
+        writerClipboard.setString(text)
+        // The compositor sends the selection to the client with keyboard focus, and the reader has none. A window of the
+        // reader's maps and takes focus, which delivers the selection to it.
+        let readerWindow = try WaylandWindow(connection: reader, title: "clipboard reader", width: 64, height: 48)
+        let readerSurface = WaylandShmSurface(connection: reader, window: readerWindow)
+        readerSurface.present(Framebuffer(width: 64, height: 48, pixels: [UInt8](repeating: 120, count: 64 * 48 * 4)))
+        pumpUntil(reader, seconds: 2) { readerSurface.committedFrames > 0 }
+        pumpUntil(reader, seconds: 1) { false }
+
+        let serve = ServeBox(writer)
+        Thread {
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline {
+                serve.connection.roundtrip()
+                usleep(10_000)
+            }
+            serve.finished.signal()
+        }.start()
+        let read = readerClipboard.string()
+        serve.finished.wait()
+        // Keep the writer's objects alive until the read is done.
+        withExtendedLifetime((keyboard, window, surface, writerClipboard, readerWindow, readerSurface)) {}
+        return read
+    }
+
+    @Test @MainActor func utf8AndNewlinesSurviveTheTrip() throws {
+        let text = "héllo, 世界 ✓\nsecond line"
+        #expect(try roundTrip(text) == text)
+    }
+
+    @Test @MainActor func emptyTextIsReadAsEmpty() throws {
+        #expect(try roundTrip("") == "")
     }
 }
 #endif

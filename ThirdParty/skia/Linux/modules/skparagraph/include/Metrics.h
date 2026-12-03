@@ -4,10 +4,11 @@
 
 #include <map>
 #include "modules/skparagraph/include/TextStyle.h"
+#include "include/private/SkAPI.h"
 
 namespace skia {
 namespace textlayout {
-class StyleMetrics {
+class SK_API StyleMetrics {
 public:
     explicit StyleMetrics(const TextStyle* style) : text_style(style) {}
 
@@ -36,7 +37,7 @@ public:
     SkFontMetrics font_metrics;
 };
 
-class LineMetrics {
+class SK_API LineMetrics {
 public:
     LineMetrics() { }
 

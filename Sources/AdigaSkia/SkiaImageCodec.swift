@@ -3,7 +3,7 @@
 // Two C calls: the size call reads the dimensions, then the decode call writes RGBA8 straight into a buffer of the
 // caller's size. On non-macOS platforms this file compiles to nothing, like `SkiaMetalRenderer.swift`.
 
-#if os(macOS) || os(Windows)
+#if os(macOS) || os(Windows) || os(Linux)
 import AdigaGraphics
 import CSkia
 

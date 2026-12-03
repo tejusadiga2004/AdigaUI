@@ -37,7 +37,7 @@ Items marked **(review)** were found while reviewing `Container` and `ColoredBox
 ### `Text` (`Widgets/Core/Text.swift`, `Rendering/Boxes/RenderText.swift`)
 - Editing, selection and rich spans (one style per `Text`).
 - ~~Text alignment~~ Resolved (Phase 0): `multilineTextAlignment(_:)` is implemented and `RenderText` takes an `alignment`. The `RenderText.swift` comment is stale.
-- Checked on macOS only. Windows and Linux text is not verified.
+- Checked on macOS only for on-screen output. On Windows and Linux the Skia text tests pass; on-screen text is not verified there.
 - Text inside an unbounded width does not wrap, and a `Text` with no parent width takes its natural width (by design).
 
 ### `DefaultTextStyle` (`Widgets/Theme.swift` and the text style code)
@@ -258,7 +258,7 @@ From `widgets.md`, the modifiers table, and the source:
 
 ## 14. Platform and runtime
 
-- **Platforms:** Linux is not started (E17). Windows is partly built, and its text, DPI and multi-monitor behaviour are not checked. There is no web target.
+- **Platforms:** Linux is partly built (E17: Wayland host, input, clipboard; Skia raster and text through the shim, not yet checked on screen). Windows is partly built, and its text, DPI and multi-monitor behaviour are not checked. There is no web target.
 - **Render view:** no device-pixel-ratio handling in the view (the runtime scales the picture instead), no multiple views, no hit-test transforms (`RenderView.swift`).
 - **Pipeline:** no compositing bits, no layer tree, and no semantics in the pipeline yet (`PipelineOwner.swift`, `RenderObject.swift`).
 - **Animations:** none. State changes are immediate.

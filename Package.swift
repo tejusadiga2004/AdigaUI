@@ -3,8 +3,8 @@
 // Module layout follows Adiga-Design.md §3. Only the M0 modules are present;
 // AdigaText, AdigaFramework, AdigaWidgets, AdigaSkia and the embedders arrive in later milestones.
 //
-// Dependencies are the open-source Swift packages, pinned to the swift-6.4.2-RELEASE commits
-// (toolchain 6.4.2). Bump the revisions together with the toolchain.
+// Dependencies are the open-source Swift packages, pinned to the swift-6.4.3-RELEASE commits
+// (toolchain 6.4.x). Bump the revisions together with the toolchain.
 
 import PackageDescription
 
@@ -38,11 +38,11 @@ let package = Package(
         // Open-source Swift Foundation: FoundationEssentials (Data, URL, FileManager, Date, ProcessInfo).
         .package(
             url: "https://github.com/swiftlang/swift-foundation.git",
-            revision: "e4049b2d77e2d5d70c4cfcc99fd5eca32e1bcb06"),
+            revision: "5fa10afe2b806f979c8a888e8bdeef0b321bf33c"),
         // Open-source Swift Testing: test framework used by every test target.
         .package(
             url: "https://github.com/swiftlang/swift-testing.git",
-            revision: "288a2328ff846444543d58054a9dec00b1a91efc"),
+            revision: "ba0861fb203553caf2e21dd0479d2c0169307021"),
         // Command-line DocC builds: `swift package generate-documentation` (E21-S2-T1). Build-time only, not linked.
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.4.0"),
     ],
@@ -58,12 +58,14 @@ let package = Package(
             // macOS: headers come from the artifact bundle. Windows: headers and import libraries come from
             // ThirdParty/skia/windows-shared (a local Skia Shared build, DLLs loaded at run time).
             cxxSettings: [
-                .define("ADIGA_SKIA_ENABLED", .when(platforms: [.macOS, .windows])),
+                .define("ADIGA_SKIA_ENABLED", .when(platforms: [.macOS, .windows, .linux])),
                 .headerSearchPath(
                     "../../ThirdParty/skia/CSkiaBinary.artifactbundle/CSkiaBinary", .when(platforms: [.macOS])),
                 .headerSearchPath("../../ThirdParty/skia/windows-shared", .when(platforms: [.windows])),
+                // Milestone 161 headers, committed as the Linux/ tree (include/, modules/, lib/).
+                .headerSearchPath("../../ThirdParty/skia/Linux", .when(platforms: [.linux])),
                 // The Shared Skia headers (milestone 160) need C++20; the m144 bundle headers build as C++17.
-                .unsafeFlags(["-std=c++20"], .when(platforms: [.windows])),
+                .unsafeFlags(["-std=c++20"], .when(platforms: [.windows, .linux])),
             ],
             linkerSettings: [
                 // Absolute, from the framework's own location: a relative path would resolve against the app that uses
@@ -74,6 +76,18 @@ let package = Package(
                 .linkedLibrary("skunicode_core", .when(platforms: [.windows])),
                 .linkedLibrary("skparagraph", .when(platforms: [.windows])),
                 .linkedLibrary("skunicode_icu", .when(platforms: [.windows])),
+                // Linux: the milestone 161 libraries in ThirdParty/skia/Linux/lib. The run-time search path is set
+                // absolute so test and app binaries find them without LD_LIBRARY_PATH.
+                .unsafeFlags(
+                    ["-L\(Context.packageDirectory)/ThirdParty/skia/Linux/lib",
+                     "-Xlinker", "-rpath", "-Xlinker", "\(Context.packageDirectory)/ThirdParty/skia/Linux/lib"],
+                    .when(platforms: [.linux])),
+                .linkedLibrary("skia", .when(platforms: [.linux])),
+                .linkedLibrary("skshaper", .when(platforms: [.linux])),
+                .linkedLibrary("skunicode_core", .when(platforms: [.linux])),
+                .linkedLibrary("skunicode_icu", .when(platforms: [.linux])),
+                .linkedLibrary("skparagraph", .when(platforms: [.linux])),
+                .linkedLibrary("fontconfig", .when(platforms: [.linux])),
                 // Direct3D 12 presentation (adiga_d3d_presenter_*) and the DXGI swap chain.
                 .linkedLibrary("d3d12", .when(platforms: [.windows])),
                 .linkedLibrary("dxgi", .when(platforms: [.windows])),
@@ -129,7 +143,7 @@ let package = Package(
             name: "AdigaSkia",
             dependencies: [
                 "AdigaFoundation", "AdigaGraphics", "AdigaRenderer",
-                .target(name: "CSkia", condition: .when(platforms: [.macOS, .windows])),
+                .target(name: "CSkia", condition: .when(platforms: [.macOS, .windows, .linux])),
             ]
         ),
 

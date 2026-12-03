@@ -6,11 +6,12 @@
 #include <vector>
 #include "include/core/SkFontArguments.h"
 #include "include/core/SkTypeface.h"
+#include "include/private/SkAPI.h"
 
 namespace skia {
 namespace textlayout {
 
-class FontArguments {
+class SK_API FontArguments {
 public:
     FontArguments(const SkFontArguments&);
     FontArguments(const FontArguments&) = default;
