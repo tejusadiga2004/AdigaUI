@@ -89,6 +89,22 @@ func installedFramework() -> PrebuiltFramework? {
         ?? ProjectTemplate.installedFramework(executable: Bundle.main.executableURL)
 }
 
+/// Runs a tool found on PATH with its output discarded, and reports whether it exited with status 0.
+func succeeds(_ tool: String, _ arguments: String...) -> Bool {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = [tool] + arguments
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    do {
+        try process.run()
+    } catch {
+        return false
+    }
+    process.waitUntilExit()
+    return process.terminationStatus == 0
+}
+
 /// `adiga doctor`: prints each check and exits with status 1 when a required tool is missing.
 func runDoctor() -> Int32 {
     let directory = FileManager().currentDirectoryPath
@@ -101,11 +117,16 @@ func runDoctor() -> Int32 {
         runtimeHasICUData = false
     }
     #endif
-    let checks = Doctor.checks(
+    var checks = Doctor.checks(
         swiftVersion: AppProcess.swiftVersion(),
         framework: framework,
         runtimeHasICUData: runtimeHasICUData,
         hasPackage: FileManager().fileExists(atPath: "\(directory)/Package.swift"))
+    #if os(Linux)
+    checks += Doctor.linuxChecks(pkgConfigFound: succeeds("pkg-config", "--version")) { dependency in
+        succeeds("pkg-config", "--exists", dependency.module)
+    }
+    #endif
     for check in checks {
         let label: String
         switch check.level {
@@ -114,6 +135,9 @@ func runDoctor() -> Int32 {
         case .failure: label = "failure"
         }
         print("[adiga] \(label): \(check.name): \(check.detail)")
+        if let fix = check.fix {
+            print("[adiga]   run: \(fix)")
+        }
     }
     if Doctor.hasFailure(checks) {
         print("[adiga] doctor found a problem that must be fixed first")

@@ -25,6 +25,24 @@ import Testing
         #expect(checks.first { $0.name == "swift" }?.level == .failure)
     }
 
+    @Test func withoutPkgConfigTheLinuxCheckFails() {
+        let checks = Doctor.linuxChecks(pkgConfigFound: false) { _ in true }
+        #expect(Doctor.hasFailure(checks))
+    }
+
+    @Test func aCompleteLinuxInstallPasses() {
+        let checks = Doctor.linuxChecks(pkgConfigFound: true) { _ in true }
+        #expect(checks.allSatisfy { $0.level == .ok })
+    }
+
+    @Test func missingLinuxPackagesAreAWarningWithTheAptLine() {
+        // Only the Wayland client is missing; the packages are listed once each, in one apt command.
+        let checks = Doctor.linuxChecks(pkgConfigFound: true) { $0.module != "wayland-client" && $0.module != "wayland-cursor" }
+        #expect(Doctor.hasFailure(checks) == false)
+        #expect(checks.first?.level == .warning)
+        #expect(checks.first?.fix == "sudo apt install libwayland-dev")
+    }
+
     @Test func aMissingFrameworkIsOnlyAWarning() {
         let checks = Doctor.checks(
             swiftVersion: "Swift version 6.4.2", framework: nil, runtimeHasICUData: nil, hasPackage: true)
