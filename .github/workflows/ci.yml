@@ -27,8 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux is left out until scripts/repo.py has a Linux Skia path.
-        os: [macos-15, windows-2022]
+        # Linux runs the Wayland tests on a headless sway (below). The release job stays on macOS and Windows until
+        # scripts/repo.py builds a Linux bundle.
+        os: [macos-15, windows-2022, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +55,33 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: Add-Content -Path $env:GITHUB_PATH -Value "$env:GITHUB_WORKSPACE\ThirdParty\skia\windows-shared\bin"
+
+      # Linux: the system packages the build finds with pkg-config (docs/linux-dependencies.md), and sway for the
+      # Wayland tests. The Skia libraries are committed under ThirdParty/skia/Linux, so nothing is fetched.
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libdecor-0-dev libfontconfig-dev \
+            libfreetype-dev libglib2.0-dev sway
+
+      # A headless compositor: no GPU and no seat. The Wayland tests connect to it through WAYLAND_DISPLAY, which the
+      # later steps get from GITHUB_ENV.
+      - name: Start a headless Wayland compositor (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman sway > "$RUNNER_TEMP/sway.log" 2>&1 &
+          socket=""
+          for i in $(seq 1 30); do
+            socket=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' || true)
+            if [ -n "$socket" ]; then break; fi
+            sleep 1
+          done
+          if [ -z "$socket" ]; then cat "$RUNNER_TEMP/sway.log"; exit 1; fi
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          echo "WAYLAND_DISPLAY=$socket" >> "$GITHUB_ENV"
 
       - name: Build
         run: python scripts/repo.py build

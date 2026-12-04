@@ -1,5 +1,5 @@
 {
-  "originHash" : "b609c2c7167ff5778db976becd8e74f0415735709a39bb1b75f688fb0ea2faac",
+  "originHash" : "47219104ea18107eaf9b977d2ffe2602bd576ebd9cbcb8db8f0d03118a1b53a4",
   "pins" : [
     {
       "identity" : "swift-collections",
@@ -15,7 +15,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-foundation.git",
       "state" : {
-        "revision" : "e4049b2d77e2d5d70c4cfcc99fd5eca32e1bcb06"
+        "revision" : "5fa10afe2b806f979c8a888e8bdeef0b321bf33c"
       }
     },
     {
