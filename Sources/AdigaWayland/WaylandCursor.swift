@@ -42,8 +42,8 @@ public enum WaylandCursorRules {
 final class WaylandCursorCore {
     private let connection: WaylandConnection
     private let pointer: WaylandPointer
-    /// The window's scale, read each time the image is sent.
-    private let scale: () -> Double
+    /// The scale of the window under the pointer, read each time the image is sent. Set by the owner after `init`.
+    var scale: () -> Double
     private var device: OpaquePointer?
     /// Fallback path: the theme, the size it was loaded at, and the surface the cursor image is attached to.
     private var theme: OpaquePointer?

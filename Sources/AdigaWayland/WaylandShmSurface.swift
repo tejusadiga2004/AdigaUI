@@ -147,7 +147,7 @@ public final class WaylandShmSurface: RenderSurface, @unchecked Sendable {
     }
 
     public func present(_ framebuffer: Framebuffer) {
-        guard framebuffer.width > 0, framebuffer.height > 0, let shm = connection.shm else { return }
+        guard framebuffer.width > 0, framebuffer.height > 0, let shm = connection.shm, !window.isClosed else { return }
         // Process buffer releases that arrived since the last frame.
         _ = wl_display_dispatch_pending(connection.display)
 

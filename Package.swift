@@ -161,6 +161,11 @@ let package = Package(
             name: "CXkbcommon",
             pkgConfig: "xkbcommon",
             providers: [.apt(["libxkbcommon-dev"])]),
+        // GDBus, for the AT-SPI accessibility bridge (E18-S2-T5). Found with pkg-config (gio-2.0). Used on Linux only.
+        .systemLibrary(
+            name: "CGio",
+            pkgConfig: "gio-2.0",
+            providers: [.apt(["libglib2.0-dev"])]),
         // Window decorations (titlebar and buttons) through libdecor, found with pkg-config (libdecor-0). Used on Linux only.
         .systemLibrary(
             name: "CLibdecor",
@@ -187,6 +192,7 @@ let package = Package(
                 .target(name: "CWayland", condition: .when(platforms: [.linux])),
                 .target(name: "CLibdecor", condition: .when(platforms: [.linux])),
                 .target(name: "CWaylandCursor", condition: .when(platforms: [.linux])),
+                .target(name: "CGio", condition: .when(platforms: [.linux])),
             ],
             path: "Sources/AdigaWayland"
         ),
@@ -327,6 +333,7 @@ let package = Package(
                 "AdigaFoundation", "AdigaFramework", "AdigaPlatform", "AdigaSkia",
                 .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])),
                 .target(name: "AdigaWin32", condition: .when(platforms: [.windows])),
+                .target(name: "AdigaWayland", condition: .when(platforms: [.linux])),
             ],
             path: "Examples/MultiWindowDemo"
         ),

@@ -170,9 +170,20 @@ func runBuild(_ args: [String]) -> Int32 {
         print("[adiga] the Swift runtime DLLs were not found on PATH, so they were not copied.")
     }
     #endif
+    #if os(Linux)
+    let linux = AppPackage.linuxLibraries(executable: executable)
+    if !linux.missing.isEmpty {
+        print("[adiga] libraries not found, so the build cannot be copied: \(linux.missing.joined(separator: ", "))")
+        return 1
+    }
+    #endif
     do {
         let copied = try AppPackage.copy(executable: executable, runtimeFolders: runtimeFolders, to: folder)
         print("[adiga] wrote \(copied.count) files to \(folder): \(copied.joined(separator: ", "))")
+        #if os(Linux)
+        let libraries = try AppPackage.copyLinuxLibraries(executable: executable, to: folder)
+        print("[adiga] copied \(libraries.count) libraries: \(libraries.joined(separator: ", "))")
+        #endif
     } catch {
         print("[adiga] could not copy the build to \(folder): \(error)")
         return 1

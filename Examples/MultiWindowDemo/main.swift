@@ -1,4 +1,4 @@
-#if os(macOS) || os(Windows)
+#if os(macOS) || os(Windows) || os(Linux)
 import AdigaFoundation
 import AdigaGraphics
 import AdigaPlatform
@@ -6,8 +6,10 @@ import AdigaFramework
 import AdigaRenderer
 #if os(macOS)
 import AdigaMacOS
-#else
+#elseif os(Windows)
 import AdigaWin32
+#else
+import AdigaWayland
 #endif
 import AdigaSkia
 
@@ -50,7 +52,7 @@ let firstSurface: any RenderSurface = host.primary.surface
     let window = host.openWindow(config: config, presentation: .metal)
     return (window, window.surface)
 }
-#else
+#elseif os(Windows)
 let host = Win32Host(config: WindowConfig(title: "Adiga Window 1", width: 360, height: 200), presentation: .d3d12)
 let firstHost: any PlatformHost = host.primary
 let firstSurface: any RenderSurface = host.primary.surface
@@ -58,6 +60,17 @@ let firstSurface: any RenderSurface = host.primary.surface
 /// Opens a window through the host and returns it as a platform host with its surface.
 @MainActor func makeWindow(_ config: WindowConfig) -> (any PlatformHost, any RenderSurface) {
     let window = host.openWindow(config: config, presentation: .d3d12)
+    return (window, window.surface)
+}
+#else
+// Linux: the windows share one Wayland connection. The compositor places each window on a monitor.
+let host = try! WaylandHost(config: WindowConfig(title: "Adiga Window 1", width: 360, height: 200))
+let firstHost: any PlatformHost = host
+let firstSurface: any RenderSurface = host.surface
+
+/// Opens a window through the host and returns it as a platform host with its surface.
+@MainActor func makeWindow(_ config: WindowConfig) -> (any PlatformHost, any RenderSurface) {
+    let window = try! host.openWindow(config: config)
     return (window, window.surface)
 }
 #endif
@@ -83,6 +96,4 @@ runtimes.append(
 withExtendedLifetime(runtimes) {
     host.run()
 }
-#else
-print("MultiWindowDemo runs on macOS and Windows only.")
 #endif

@@ -50,6 +50,8 @@ public final class WaylandWindow {
     public var onStatesChange: ((WaylandWindowStates) -> Void)?
     /// Set when the user or the compositor asks the window to close. The app decides what to do.
     public private(set) var isCloseRequested = false
+    /// True once `close()` has removed the window from the screen.
+    public private(set) var isClosed = false
 
     /// libdecor keeps the callback table, so it must outlive the frame (see `ListenerStorage`).
     private var frameListener: ListenerStorage<libdecor_frame_interface>?
@@ -127,6 +129,17 @@ public final class WaylandWindow {
         if let viewport { wp_viewport_destroy(viewport) }
         if let frame { libdecor_frame_unref(frame) }
         wl_surface_destroy(surface)
+    }
+
+    /// Removes the window from the screen (E22-S1-T7). The surface is unmapped and the libdecor frame is released, so the
+    /// compositor drops the toplevel. Nothing is presented to the window afterwards.
+    public func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        wl_surface_attach(surface, nil, 0, 0)
+        wl_surface_commit(surface)
+        if let frame { libdecor_frame_unref(frame) }
+        frame = nil
     }
 
     /// Changes the title shown in the titlebar.

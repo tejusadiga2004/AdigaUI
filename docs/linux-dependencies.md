@@ -48,9 +48,11 @@ must also be present. Either ship those libraries with the app, or link the Swif
 The six Skia libraries are committed in `ThirdParty/skia/Linux/lib/` (about 12 MB): `libskia.so`, `libskparagraph.so`,
 `libskshaper.so`, `libskunicode_core.so`, `libskunicode_icu.so` and `libbentleyottmann.so`.
 
-**Known gap:** the binary records the build path of those libraries (`/home/.../ThirdParty/skia/Linux/lib`), so a copy
-installed elsewhere will not find them. Packaging must put the Skia libraries next to the app and set the binary's rpath
-to `$ORIGIN`. This is tracked under packaging (E19-S2-T3 and T6) in `Adiga-Linux-Plan.md`.
+**Packaging:** `scripts/linux/bundle-app.sh <executable> <folder>` copies an executable and every library it needs
+that is not a system library into one folder: the Skia libraries, the Swift runtime, and the Foundation libraries. The
+executable's RUNPATH starts with `$ORIGIN`, so the copies next to it are found first. The build-tree path in the RUNPATH
+is only a development fallback. The system packages in the runtime table above are not copied. The target machine must
+have them.
 
 ## Checking a build
 

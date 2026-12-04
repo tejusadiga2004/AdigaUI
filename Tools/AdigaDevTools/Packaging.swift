@@ -40,6 +40,58 @@ public enum AppPackage {
         return nil
     }
 
+    /// The libraries a Linux program loads from outside the system (Skia, the Swift runtime, Foundation), found with
+    /// `ldd` on the build tree (E19-S2-T3). The system libraries under /lib, /lib64 and /usr/lib stay on the target
+    /// machine. `missing` names the libraries `ldd` could not find.
+    public static func linuxLibraries(executable: String) -> (libraries: [(name: String, path: String)], missing: [String]) {
+        #if os(Linux)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ldd")
+        process.arguments = [executable]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = Pipe()
+        guard (try? process.run()) != nil else { return ([], []) }
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+
+        var libraries: [(name: String, path: String)] = []
+        var missing: [String] = []
+        for line in text.split(separator: "\n") {
+            // Lines look like `libskia.so => /path/libskia.so (0x...)`. The linux-vdso and loader lines have no `=>`.
+            let parts = line.components(separatedBy: " => ")
+            guard parts.count == 2 else { continue }
+            let name = parts[0].trimmingCharacters(in: .whitespaces)
+            let target = parts[1].components(separatedBy: " (").first?.trimmingCharacters(in: .whitespaces) ?? ""
+            if target == "not found" {
+                missing.append(name)
+            } else if target.hasPrefix("/"), !["/lib/", "/lib64/", "/usr/lib/"].contains(where: { target.hasPrefix($0) }) {
+                libraries.append((name: name, path: target))
+            }
+        }
+        return (libraries, missing)
+        #else
+        return ([], [])
+        #endif
+    }
+
+    /// Copies the Linux libraries of `executable` into `folder` under the names the program loads them by (E19-S2-T3).
+    public static func copyLinuxLibraries(executable: String, to folder: String) throws -> [String] {
+        let fileManager = FileManager.default
+        var copied: [String] = []
+        for library in linuxLibraries(executable: executable).libraries {
+            let destination = "\(folder)/\(library.name)"
+            if fileManager.fileExists(atPath: destination) {
+                try fileManager.removeItem(atPath: destination)
+            }
+            // Copy the file the path resolves to, not a link to it, so the folder stands alone.
+            let source = URL(fileURLWithPath: library.path).resolvingSymlinksInPath().path
+            try fileManager.copyItem(atPath: source, toPath: destination)
+            copied.append(library.name)
+        }
+        return copied
+    }
+
     /// Copies `executable` and the DLLs of each runtime folder into `folder`, replacing older copies. Returns the names
     /// of the files copied, the executable first.
     public static func copy(executable: String, runtimeFolders: [String], to folder: String) throws -> [String] {

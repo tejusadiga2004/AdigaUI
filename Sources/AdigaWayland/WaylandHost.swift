@@ -23,24 +23,22 @@ public final class WaylandDispatchRunLoop: RunLoop {
     }
 }
 
-/// A `PlatformHost` for one Wayland window (E17-S1-T16). It owns the connection, window, shared-memory surface, seat
-/// input, text input and frame clock, and turns their events into `inputEvents`.
+/// A `PlatformHost` for one Wayland window (E17-S1-T16). It owns its window, shared-memory surface and frame clock, and
+/// turns the seat's input events for that window into `inputEvents`.
 ///
-/// Run it with `run()`, which never returns. The app loop is the main dispatch queue: the Wayland display is a read
-/// source on it. `run()` exits the process when the compositor asks the window to close, after it sends
-/// `.lifecycleChanged(.terminating)`.
+/// Several windows share one connection (E22-S1-T7). `openWindow` makes another window; the seat's input and the cursor
+/// are shared, and each event goes to the window that has the focus. Run the app once, through the first host's `run()`.
+/// That never returns: the process exits when the last window is closed.
 ///
-/// Apps on Linux pass this host to `runApp(_:host:surface:backend:)` with `SoftwareBackend`.
-public final class WaylandHost: PlatformHost, CursorSetting, @unchecked Sendable {
+/// Apps on Linux pass a host to `runApp(_:host:surface:backend:)` with `SoftwareBackend`.
+public final class WaylandHost: PlatformHost, CursorSetting, AccessibilitySink, @unchecked Sendable {
     public let connection: WaylandConnection
     public let window: WaylandWindow
     /// The surface the app draws into. Pass it to `runApp`.
     public let surface: WaylandShmSurface
-    private let pointer: WaylandPointer?
-    /// The cursor shape for the pointer. Nil when the compositor has no cursor-shape protocol or the seat has no pointer.
-    private let cursor: WaylandCursorCore?
-    private let keyboard: WaylandKeyboard?
-    private let textInput: WaylandTextInput?
+    private let shared: WaylandSharedInput
+    /// The AT-SPI application for this window (E18-S2-T5). Each window is one application for a screen reader.
+    private let accessibility: WaylandAccessibility
     private let frameClock: WaylandFrameClock
     private let continuation: AsyncStream<PlatformEvent>.Continuation
 
@@ -52,38 +50,25 @@ public final class WaylandHost: PlatformHost, CursorSetting, @unchecked Sendable
     /// Read when accessed, so the scale, appearance and text size are current.
     public var systemInfo: SystemInfo { WaylandSystemInfo.current(scale: window.scale) }
 
-    /// Creates the window and the input objects the compositor offers. Missing input (no pointer, no keyboard, no text
-    /// input) is not an error: the host simply sends no such events.
-    public init(config: WindowConfig) throws {
+    /// Creates the first window and the input objects the compositor offers. Missing input (no pointer, no keyboard, no
+    /// text input) is not an error: the host simply sends no such events.
+    public convenience init(config: WindowConfig) throws {
         let connection = try WaylandConnection()
+        try self.init(connection: connection, shared: WaylandSharedInput(connection: connection), config: config)
+    }
+
+    /// Opens another window on the same connection. The compositor chooses its monitor and position.
+    public func openWindow(config: WindowConfig) throws -> WaylandHost {
+        try WaylandHost(connection: connection, shared: shared, config: config)
+    }
+
+    private init(connection: WaylandConnection, shared: WaylandSharedInput, config: WindowConfig) throws {
         let window = try WaylandWindow(
             connection: connection, title: config.title, width: config.width, height: config.height)
         let surface = WaylandShmSurface(connection: connection, window: window)
         let loop = WaylandDispatchRunLoop()
         let (events, continuation) = AsyncStream<PlatformEvent>.makeStream()
-        let windowSurface = window.surface
-
-        let pointer = try? WaylandPointer(connection: connection)
-        let cursor = pointer.flatMap { try? WaylandCursorCore(connection: connection, pointer: $0, scale: { window.scale }) }
-        // Entering this window sets the cursor again: another surface (a libdecor frame edge) may have left its own.
-        pointer?.onEnter = { entered in
-            guard entered == windowSurface else { return }
-            cursor?.pointerEntered()
-        }
-        pointer?.onEvent = { focused, event in
-            guard focused == windowSurface else { return }
-            continuation.yield(event)
-        }
-        let keyboard = try? WaylandKeyboard(connection: connection)
-        keyboard?.onEvent = { focused, event in
-            guard focused == windowSurface else { return }
-            continuation.yield(event)
-        }
-        let textInput = try? WaylandTextInput(connection: connection)
-        textInput?.onEvent = { focused, event in
-            guard focused == windowSurface else { return }
-            continuation.yield(event)
-        }
+        shared.register(surface: window.surface, window: window, continuation: continuation) { window.scale }
 
         // The runtime takes sizes in device pixels, so the logical size is converted at the window's scale.
         window.onSizeChange = { size in
@@ -107,25 +92,36 @@ public final class WaylandHost: PlatformHost, CursorSetting, @unchecked Sendable
         self.connection = connection
         self.window = window
         self.surface = surface
-        self.pointer = pointer
-        self.cursor = cursor
-        self.keyboard = keyboard
-        self.textInput = textInput
+        self.shared = shared
+        self.accessibility = WaylandAccessibility(applicationName: config.title)
         self.frameClock = WaylandFrameClock(connection: connection, window: window, runLoop: loop)
         self.runLoop = loop
         self.continuation = continuation
         self.inputEvents = events
     }
 
+    /// The handler for a screen reader's press of a node (E18-S2-T6). Set by the runtime on the main thread.
+    @MainActor
+    public var onAccessibilityPress: (@MainActor (Int) -> Void)? {
+        get { accessibility.onPress }
+        set { accessibility.onPress = newValue }
+    }
+
+    /// Publishes the framework's accessibility tree to the screen reader. Nil clears it.
+    @MainActor
+    public func setAccessibilityTree(_ root: AccessibilityNode?) {
+        accessibility.publish(root)
+    }
+
     /// Shows `shape` on the pointer until the next call. Hover (`MouseRegion`) drives it through the runtime.
     @MainActor
     public func setCursor(_ shape: CursorShape) {
-        cursor?.set(shape)
+        shared.cursor?.set(shape)
     }
 
     /// Tells the input method where the caret is, in logical points within the window.
     public func setTextInputRect(_ rect: Rect) {
-        textInput?.setCursorRectangle(
+        shared.textInput?.setCursorRectangle(
             x: Int32(rect.left), y: Int32(rect.top),
             width: Int32(rect.right - rect.left), height: Int32(rect.bottom - rect.top))
     }
@@ -161,9 +157,8 @@ public final class WaylandHost: PlatformHost, CursorSetting, @unchecked Sendable
         connection.dispatchDecorations()
         _ = wl_display_flush(display)
 
-        if window.isCloseRequested {
-            continuation.yield(.lifecycleChanged(.terminating))
-            continuation.finish()
+        // The app ends when its last window closes. Each closed window first gets `.terminating`.
+        if !shared.endClosedWindows() {
             exit(0)
         }
     }
