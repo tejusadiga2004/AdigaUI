@@ -63,7 +63,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libdecor-0-dev libfontconfig-dev \
-            libfreetype-dev libglib2.0-dev sway
+            libfreetype-dev libglib2.0-dev sway libharfbuzz-subset0 libgl1
+
+      # The committed Skia libraries load further system libraries at run time. A missing one fails every test binary
+      # when it starts, so check them here, with the names printed, instead of in the test output.
+      - name: Check Skia's shared libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # LD_LIBRARY_PATH lets ldd find the Skia libraries that depend on each other.
+          missing=$(for lib in ThirdParty/skia/Linux/lib/*.so; do LD_LIBRARY_PATH="$PWD/ThirdParty/skia/Linux/lib" ldd "$lib"; done | grep "not found" || true)
+          if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
 
       # A headless compositor: no GPU and no seat. The Wayland tests connect to it through WAYLAND_DISPLAY, which the
       # later steps get from GITHUB_ENV.
