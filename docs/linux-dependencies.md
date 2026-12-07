@@ -37,8 +37,10 @@ should depend on them rather than bundle them.
 | `libdecor-0-plugin-1-gtk` | The GTK decoration plugin that libdecor loads on GNOME. Without it there is no titlebar |
 | `libfontconfig1`, `libfreetype6` | Font lookup and rasterizing for text |
 
-The Skia libraries bring in further system packages that most desktop installs already have: `libharfbuzz`, `libpng`,
-`libjpeg`, `libwebp`, `libicu` and `libGL`. Check the list with `ldd` on the built binary.
+The Skia libraries bring in further system packages that most desktop installs already have: `libharfbuzz0b`,
+`libharfbuzz-subset0`, `libpng16-16t64`, `libjpeg-turbo8`, `libwebp7`, `libicu74` and `libgl1`. A minimal machine or CI
+runner may lack `libharfbuzz-subset0` (Skia loads `libharfbuzz-subset.so.0`) and `libgl1`; install them with
+`sudo apt install libharfbuzz-subset0 libgl1`. Check the list with `ldd` on the built binary.
 
 The Swift runtime (`libswiftCore`, `libFoundation`, `libdispatch`, and the rest in the toolchain's `usr/lib/swift/linux`)
 must also be present. Either ship those libraries with the app, or link the Swift standard library statically.

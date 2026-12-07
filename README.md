@@ -174,6 +174,8 @@ macOS and Linux):
 ```sh
 python scripts/repo.py build [--output <folder>] [--configuration debug|release]   # programs and Skia DLLs to build/ by default
 python scripts/repo.py test [--filter <test>]                                       # unit tests
+python scripts/repo.py fetch-dependencies                                # download the packages the build needs, only if not already here
+python scripts/repo.py clean [--keep-swift-build] [--remove-dependencies] # build output and dist/; dependencies are kept unless --remove-dependencies
 python scripts/repo.py release [--skip-build] [--skip-tests]                       # build, tests, then the dist/ zip with its checksum
 python scripts/repo.py install-swift [--url <url>] [--sha256 <hash>] [--dry-run]   # install the Swift 6.4 toolchain (6.4.2 is the download)
 ```

@@ -9,6 +9,8 @@ import CSkia
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import ucrt
 #endif
 
 /// Text measurement and drawing through SkParagraph (E12-S2). The shim draws text with the platform font manager

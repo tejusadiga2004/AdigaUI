@@ -648,27 +648,96 @@ def verify_windows_install() -> None:
     log("install-swift", "add these folders to PATH to run the tests from a plain shell (or use `test`, which adds them)")
 
 
-# MARK: - Cleaning
+# MARK: - Dependencies and cleaning
 
-def clean(keep_swift_build: bool) -> None:
-    """Removes the built artifacts: build/ (the build command's output), dist/ (the release bundles) and, unless
-    `keep_swift_build` is set, .build/ (SwiftPM's build folder). A folder that cannot be removed, for example because a
-    program has files open in it, is reported, and the others are still removed."""
+# SwiftPM keeps the packages this repository depends on in two folders under .build/: the source checkouts, and the
+# bare repositories they are cloned from. Together they are the dependencies. A normal clean keeps them, so the next
+# build does not download them again.
+DEPENDENCY_FOLDERS = ("checkouts", "repositories")
+
+
+def build_folders() -> list[Path]:
+    """The folders that hold a SwiftPM build: the root package and each companion package."""
+    return [REPOSITORY] + companion_folders()
+
+
+def dependency_names(folder: Path) -> set[str]:
+    """The names of the dependencies SwiftPM has checked out for the package in `folder`."""
+    checkouts = folder / ".build" / "checkouts"
+    if not checkouts.is_dir():
+        return set()
+    return {entry.name for entry in checkouts.iterdir() if entry.is_dir()}
+
+
+def missing_dependencies(folder: Path) -> list[str]:
+    """The dependencies that Package.resolved names and that are not checked out yet. When there is no Package.resolved,
+    nothing is known yet, so this returns an empty list and the caller resolves the package."""
+    resolved = folder / "Package.resolved"
+    if not resolved.is_file():
+        return []
+    pins = json.loads(resolved.read_text(encoding="utf-8")).get("pins", [])
+    wanted = [pin["identity"] for pin in pins]
+    available = dependency_names(folder)
+    return [name for name in wanted if name not in available]
+
+
+def fetch_dependencies() -> None:
+    """Downloads the dependencies of each package that is not already available locally. A package whose pinned
+    dependencies are all checked out is left alone, so nothing is fetched from the network. Otherwise
+    `swift package resolve` downloads what is missing, at the versions Package.resolved pins."""
+    folders = build_folders()
+    for number, folder in enumerate(folders, 1):
+        name = folder.name
+        log("fetch", f"step {number}/{len(folders)}: {name}: checking dependencies")
+        missing = missing_dependencies(folder)
+        if not missing and (folder / "Package.resolved").is_file():
+            log("fetch", f"  already available locally ({len(dependency_names(folder))} dependencies)")
+            continue
+        before = dependency_names(folder)
+        swift(["package", "resolve"], cwd=folder)
+        added = sorted(dependency_names(folder) - before)
+        log("fetch", f"  downloaded {len(added)}: {', '.join(added)}" if added else "  resolved; nothing new was downloaded")
+    log("fetch", "finished: the dependencies are available locally")
+
+
+def remove_path(path: Path) -> None:
+    """Removes a file, folder, symbolic link or junction. A link is removed without touching what it points to."""
+    is_junction = getattr(path, "is_junction", lambda: False)()
+    if is_junction or path.is_symlink():
+        if path.is_dir():
+            os.rmdir(path)
+        else:
+            path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+def clean(keep_swift_build: bool, remove_dependencies: bool) -> None:
+    """Removes the built artifacts: build/ (the build command's output) and dist/ (the release bundles). Inside each
+    SwiftPM build folder (.build/) it removes the build output, but keeps the dependencies (checkouts and repositories)
+    unless `remove_dependencies` is set. `keep_swift_build` keeps all of .build/. A folder that cannot be removed, for
+    example because a program has files open in it, is reported, and the others are still removed."""
     targets = [REPOSITORY / "build", REPOSITORY / "dist"]
     if not keep_swift_build:
-        targets.append(REPOSITORY / ".build")
-        targets += [folder / ".build" for folder in companion_folders()]
+        for folder in build_folders():
+            swift_build = folder / ".build"
+            if remove_dependencies:
+                targets.append(swift_build)
+            elif swift_build.is_dir():
+                targets += [entry for entry in swift_build.iterdir() if entry.name not in DEPENDENCY_FOLDERS]
 
     failed: list[str] = []
     removed = 0
     for number, path in enumerate(targets, 1):
-        if not path.exists():
+        if not path.exists() and not path.is_symlink():
             log("clean", f"step {number}/{len(targets)}: {path} is not there, nothing to remove")
             continue
         log("clean", f"step {number}/{len(targets)}: removing {path} ...")
         started = time.monotonic()
         try:
-            shutil.rmtree(path)
+            remove_path(path)
         except OSError as error:
             failed.append(str(path))
             log("clean", f"  could not remove {path}: {error.strerror or error}. Close any program using it, then run clean again.")
@@ -678,6 +747,10 @@ def clean(keep_swift_build: bool) -> None:
 
     if failed:
         raise ToolError("these folders were not removed: " + ", ".join(failed))
+    if remove_dependencies:
+        log("clean", "the dependencies were removed too; the next build or fetch-dependencies downloads them again")
+    elif not keep_swift_build:
+        log("clean", "the dependencies were kept (use --remove-dependencies to remove them)")
     if removed:
         log("clean", "finished: the built artifacts are removed")
     else:
@@ -701,10 +774,14 @@ def main(argv: list[str]) -> int:
     release_parser.add_argument("--skip-build", action="store_true")
     release_parser.add_argument("--skip-tests", action="store_true")
 
+    commands.add_parser("fetch-dependencies", help="download the dependencies that are not available locally")
+
     clean_parser = commands.add_parser(
-        "clean", help="remove build/, dist/ and .build/ (the built and release artifacts)")
+        "clean", help="remove build/, dist/ and the build output in .build/ (the dependencies are kept)")
     clean_parser.add_argument("--keep-swift-build", action="store_true",
-                              help="keep SwiftPM's .build/ folder (only build/ and dist/ are removed)")
+                              help="keep all of SwiftPM's .build/ folder, including the build output")
+    clean_parser.add_argument("--remove-dependencies", action="store_true",
+                              help="also remove the dependencies in .build/ (they are downloaded again on the next build)")
 
     install_parser = commands.add_parser("install-swift", help="install the Swift toolchain")
     install_parser.add_argument("--url", help="download address (required on macOS and Linux)")
@@ -720,8 +797,10 @@ def main(argv: list[str]) -> int:
             test(arguments.filter)
         elif arguments.command == "release":
             release(arguments.skip_build, arguments.skip_tests)
+        elif arguments.command == "fetch-dependencies":
+            fetch_dependencies()
         elif arguments.command == "clean":
-            clean(arguments.keep_swift_build)
+            clean(arguments.keep_swift_build, arguments.remove_dependencies)
         elif arguments.command == "install-swift":
             install_swift(arguments.url, arguments.sha256, arguments.dry_run, arguments.installer_args)
     except ToolError as error:
