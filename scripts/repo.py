@@ -49,7 +49,7 @@ from typing import Iterator
 # The toolchain family this repository builds with. Any 6.4.x patch release is accepted (E17, decided by the user).
 # SWIFT_VERSION is the exact build the installer downloads; the checks below use the family.
 SWIFT_FAMILY = "6.4"
-SWIFT_VERSION = "6.4.2"
+SWIFT_VERSION = "6.4.3"
 
 
 def is_supported_swift(version_line: str) -> bool:
@@ -196,13 +196,23 @@ def swift_root_on_windows() -> Path:
     return Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Swift"
 
 
+def installed_family_folder(parent: Path) -> Path:
+    """The installed folder for the 6.4 family in `parent`, whatever its patch number (6.4.3, 6.4.2, ...)."""
+    matches = sorted(folder for folder in parent.glob(f"{SWIFT_FAMILY}.*") if folder.is_dir())
+    if not matches:
+        raise ToolError(f"no {SWIFT_FAMILY}.x folder under {parent}")
+    return matches[-1]
+
+
 def windows_test_folders() -> list[Path]:
     root = swift_root_on_windows()
-    library = root / "Platforms" / SWIFT_VERSION / "Windows.platform" / "Developer" / "Library"
+    platform_folder = installed_family_folder(root / "Platforms")
+    version = platform_folder.name
+    library = platform_folder / "Windows.platform" / "Developer" / "Library"
     folders = [
-        library / f"Testing-{SWIFT_VERSION}" / "usr" / "bin64",
-        library / f"XCTest-{SWIFT_VERSION}" / "usr" / "bin64",
-        root / "Runtimes" / SWIFT_VERSION / "usr" / "bin",
+        library / f"Testing-{version}" / "usr" / "bin64",
+        library / f"XCTest-{version}" / "usr" / "bin64",
+        installed_family_folder(root / "Runtimes") / "usr" / "bin",
     ]
     missing = [folder for folder in folders if not folder.is_dir()]
     if missing:
