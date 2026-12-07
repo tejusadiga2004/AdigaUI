@@ -119,6 +119,8 @@ private final class TodoSurface: RenderSurface, Sendable {
 import AdigaSkia
 
 /// Golden of the list screen rendered with Skia (macOS), with one todo done. Regenerate with `ADIGA_UPDATE_GOLDENS=1`.
+/// It uses the cross-platform tolerance because CoreText can rasterise glyphs slightly differently between macOS
+/// versions (the golden is made on a developer Mac, CI runs macos-15).
 @Suite @MainActor struct TodoGoldenTests {
     @Test func listScreenMatchesGolden() {
         let model = TodoModel(titles: ["Check the M2 exit criteria", "Try the text field", "Open a todo"])
@@ -137,7 +139,7 @@ import AdigaSkia
             .appendingPathComponent("Goldens")
             .path
         do {
-            switch try Golden.check(framebuffer, name: "todo_list", directory: directory, tolerance: GoldenTolerance()) {
+            switch try Golden.check(framebuffer, name: "todo_list", directory: directory, tolerance: .crossPlatform) {
             case .matched, .updated:
                 break
             case .missing(let actual):
