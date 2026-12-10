@@ -128,6 +128,15 @@ public final class RenderFlex: RenderBox {
         }
     }
 
+    /// The fixed gap between neighbouring children along the main axis. Added to any `mainAxisAlignment` spacing.
+    public var spacing: Double {
+        didSet {
+            if oldValue != spacing {
+                markNeedsLayout()
+            }
+        }
+    }
+
     /// The children in paint order. Set them with `setChildren(_:)`.
     public private(set) var children: [RenderBox] = []
 
@@ -136,8 +145,10 @@ public final class RenderFlex: RenderBox {
         direction: Axis = .vertical,
         mainAxisSize: MainAxisSize = .max,
         mainAxisAlignment: MainAxisAlignment = .start,
-        crossAxisAlignment: CrossAxisAlignment = .start
+        crossAxisAlignment: CrossAxisAlignment = .start,
+        spacing: Double = 0
     ) {
+        self.spacing = spacing
         self.direction = direction
         self.mainAxisSize = mainAxisSize
         self.mainAxisAlignment = mainAxisAlignment
@@ -281,7 +292,9 @@ public final class RenderFlex: RenderBox {
                 : BoxConstraints(minWidth: crossMin, maxWidth: crossMax, minHeight: mainMin, maxHeight: mainMax)
         }
 
-        var inflexibleMain = 0.0
+        // The gaps between neighbours are reserved up front, so the children share what is left.
+        let totalSpacing = spacing * Double(Swift.max(0, children.count - 1))
+        var inflexibleMain = totalSpacing
         var maxChildCross = 0.0
         var flexibleChildren: [RenderBox] = []
         var totalFlex = 0
@@ -321,7 +334,7 @@ public final class RenderFlex: RenderBox {
         }
 
         // The main size, and the space left over for the main-axis alignment.
-        let usedMain = children.reduce(0.0) { $0 + mainExtent($1.size) }
+        let usedMain = children.reduce(totalSpacing) { $0 + mainExtent($1.size) }
         let mainSize = boundedMain && mainAxisSize == .max ? maxMain : usedMain
         let leftover = Swift.max(0, mainSize - usedMain)
         let count = Double(children.count)
@@ -339,7 +352,7 @@ public final class RenderFlex: RenderBox {
             setBoxOffset(
                 horizontal ? Offset(dx: position, dy: crossOffset) : Offset(dx: crossOffset, dy: position),
                 for: child)
-            position += mainExtent(child.size) + between
+            position += mainExtent(child.size) + spacing + between
         }
 
         let size =

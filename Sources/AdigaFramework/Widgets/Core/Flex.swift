@@ -15,6 +15,8 @@ public struct Flex: MultiChildRenderObjectWidget {
     public var mainAxisAlignment: MainAxisAlignment
     /// Where each child sits across the cross axis, and whether it is stretched there.
     public var crossAxisAlignment: CrossAxisAlignment
+    /// The fixed gap between neighbouring children along the main axis.
+    public var spacing: Double
     /// The children, in order.
     public var children: [any Widget]
 
@@ -25,6 +27,7 @@ public struct Flex: MultiChildRenderObjectWidget {
         mainAxisSize: MainAxisSize = .max,
         mainAxisAlignment: MainAxisAlignment = .start,
         crossAxisAlignment: CrossAxisAlignment = .start,
+        spacing: Double = 0,
         children: [any Widget] = []
     ) {
         self.key = key
@@ -32,6 +35,7 @@ public struct Flex: MultiChildRenderObjectWidget {
         self.mainAxisSize = mainAxisSize
         self.mainAxisAlignment = mainAxisAlignment
         self.crossAxisAlignment = crossAxisAlignment
+        self.spacing = spacing
         self.children = children
     }
 
@@ -42,6 +46,7 @@ public struct Flex: MultiChildRenderObjectWidget {
         mainAxisSize: MainAxisSize = .max,
         mainAxisAlignment: MainAxisAlignment = .start,
         crossAxisAlignment: CrossAxisAlignment = .start,
+        spacing: Double = 0,
         @WidgetBuilder content: () -> [any Widget]
     ) {
         self.key = key
@@ -49,6 +54,7 @@ public struct Flex: MultiChildRenderObjectWidget {
         self.mainAxisSize = mainAxisSize
         self.mainAxisAlignment = mainAxisAlignment
         self.crossAxisAlignment = crossAxisAlignment
+        self.spacing = spacing
         self.children = content()
     }
 
@@ -56,7 +62,7 @@ public struct Flex: MultiChildRenderObjectWidget {
     public func createRenderObject(context: any BuildContext) -> RenderObject {
         RenderFlex(
             direction: direction, mainAxisSize: mainAxisSize, mainAxisAlignment: mainAxisAlignment,
-            crossAxisAlignment: crossAxisAlignment)
+            crossAxisAlignment: crossAxisAlignment, spacing: spacing)
     }
 
     /// Sets the axis, sizes and alignments on an existing `RenderFlex`.
@@ -66,6 +72,7 @@ public struct Flex: MultiChildRenderObjectWidget {
         flex.mainAxisSize = mainAxisSize
         flex.mainAxisAlignment = mainAxisAlignment
         flex.crossAxisAlignment = crossAxisAlignment
+        flex.spacing = spacing
     }
 }
 
@@ -77,6 +84,8 @@ public struct Row: MultiChildRenderObjectWidget {
     public var mainAxisAlignment: MainAxisAlignment
     /// Where each child sits vertically, and whether it is stretched to the row's height.
     public var crossAxisAlignment: CrossAxisAlignment
+    /// The fixed gap between neighbouring children.
+    public var spacing: Double
     /// The children, in order from left to right.
     public var children: [any Widget]
 
@@ -85,11 +94,13 @@ public struct Row: MultiChildRenderObjectWidget {
         key: Key? = nil,
         mainAxisAlignment: MainAxisAlignment = .start,
         crossAxisAlignment: CrossAxisAlignment = .start,
+        spacing: Double = 0,
         children: [any Widget] = []
     ) {
         self.key = key
         self.mainAxisAlignment = mainAxisAlignment
         self.crossAxisAlignment = crossAxisAlignment
+        self.spacing = spacing
         self.children = children
     }
 
@@ -98,17 +109,21 @@ public struct Row: MultiChildRenderObjectWidget {
         key: Key? = nil,
         mainAxisAlignment: MainAxisAlignment = .start,
         crossAxisAlignment: CrossAxisAlignment = .start,
+        spacing: Double = 0,
         @WidgetBuilder content: () -> [any Widget]
     ) {
         self.key = key
         self.mainAxisAlignment = mainAxisAlignment
         self.crossAxisAlignment = crossAxisAlignment
+        self.spacing = spacing
         self.children = content()
     }
 
     /// Creates a horizontal `RenderFlex`.
     public func createRenderObject(context: any BuildContext) -> RenderObject {
-        RenderFlex(direction: .horizontal, mainAxisAlignment: mainAxisAlignment, crossAxisAlignment: crossAxisAlignment)
+        RenderFlex(
+            direction: .horizontal, mainAxisAlignment: mainAxisAlignment, crossAxisAlignment: crossAxisAlignment,
+            spacing: spacing)
     }
 
     /// Keeps the axis horizontal and updates the alignments on an existing `RenderFlex`.
@@ -117,6 +132,7 @@ public struct Row: MultiChildRenderObjectWidget {
         flex.direction = .horizontal
         flex.mainAxisAlignment = mainAxisAlignment
         flex.crossAxisAlignment = crossAxisAlignment
+        flex.spacing = spacing
     }
 }
 
@@ -130,6 +146,8 @@ public struct Column: MultiChildRenderObjectWidget {
     public var mainAxisAlignment: MainAxisAlignment
     /// Where each child sits horizontally, and whether it is stretched to the column's width.
     public var crossAxisAlignment: CrossAxisAlignment
+    /// The fixed gap between neighbouring children.
+    public var spacing: Double
     /// The children, in order from top to bottom.
     public var children: [any Widget]
 
@@ -139,12 +157,14 @@ public struct Column: MultiChildRenderObjectWidget {
         mainAxisSize: MainAxisSize = .max,
         mainAxisAlignment: MainAxisAlignment = .start,
         crossAxisAlignment: CrossAxisAlignment = .start,
+        spacing: Double = 0,
         children: [any Widget] = []
     ) {
         self.key = key
         self.mainAxisSize = mainAxisSize
         self.mainAxisAlignment = mainAxisAlignment
         self.crossAxisAlignment = crossAxisAlignment
+        self.spacing = spacing
         self.children = children
     }
 
@@ -154,12 +174,14 @@ public struct Column: MultiChildRenderObjectWidget {
         mainAxisSize: MainAxisSize = .max,
         mainAxisAlignment: MainAxisAlignment = .start,
         crossAxisAlignment: CrossAxisAlignment = .start,
+        spacing: Double = 0,
         @WidgetBuilder content: () -> [any Widget]
     ) {
         self.key = key
         self.mainAxisSize = mainAxisSize
         self.mainAxisAlignment = mainAxisAlignment
         self.crossAxisAlignment = crossAxisAlignment
+        self.spacing = spacing
         self.children = content()
     }
 
@@ -167,7 +189,7 @@ public struct Column: MultiChildRenderObjectWidget {
     public func createRenderObject(context: any BuildContext) -> RenderObject {
         RenderFlex(
             direction: .vertical, mainAxisSize: mainAxisSize, mainAxisAlignment: mainAxisAlignment,
-            crossAxisAlignment: crossAxisAlignment)
+            crossAxisAlignment: crossAxisAlignment, spacing: spacing)
     }
 
     /// Keeps the axis vertical and updates the sizes and alignments on an existing `RenderFlex`.
@@ -177,5 +199,6 @@ public struct Column: MultiChildRenderObjectWidget {
         flex.mainAxisSize = mainAxisSize
         flex.mainAxisAlignment = mainAxisAlignment
         flex.crossAxisAlignment = crossAxisAlignment
+        flex.spacing = spacing
     }
 }

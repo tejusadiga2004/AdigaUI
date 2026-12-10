@@ -54,6 +54,32 @@ import Testing
         #expect(row.boxOffset(of: c).dx == 90)
     }
 
+    @Test func spacingAddsAFixedGapBetweenNeighbours() {
+        let a = fixed(10, 10)
+        let b = fixed(10, 10)
+        let c = fixed(10, 10)
+        let column = RenderFlex(direction: .vertical, mainAxisSize: .min, spacing: 5)
+        column.setChildren([a, b, c])
+        _ = layoutRoot(column, BoxConstraints(maxWidth: 100, maxHeight: 100))
+
+        #expect(column.boxOffset(of: a).dy == 0)
+        #expect(column.boxOffset(of: b).dy == 15)
+        #expect(column.boxOffset(of: c).dy == 30)
+        #expect(column.size.height == 40)
+    }
+
+    @Test func spacingIsReservedBeforeFlexChildrenShareTheRest() {
+        let a = fixed(10, 10)
+        let grow = RenderConstrainedBox(additionalConstraints: BoxConstraints())
+        let row = RenderFlex(direction: .horizontal, spacing: 10)
+        row.setChildren([a, grow])
+        row.setFlex(1, for: grow)
+        _ = layoutRoot(row, BoxConstraints(maxWidth: 100, maxHeight: 20))
+
+        #expect(row.boxOffset(of: grow).dx == 20)
+        #expect(grow.size.width == 80)
+    }
+
     @Test func spaceBetweenWithOneChildSitsAtTheStart() {
         let a = fixed(10, 10)
         let row = RenderFlex(direction: .horizontal, mainAxisAlignment: .spaceBetween)

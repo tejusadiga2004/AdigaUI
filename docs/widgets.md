@@ -8,6 +8,8 @@ Widgets fall into three kinds:
 - **Render-object widgets** create a layout or paint object directly. They are the building blocks of the layout widgets below. Their names match the layout behaviour they give.
 - **Inherited widgets** (`InheritedWidget`) share data with their descendants, such as `Theme` and `MediaQuery`.
 
+For the protocol hierarchy and which package each widget belongs to, see [widget-hierarchy.md](widget-hierarchy.md).
+
 Render objects (`RenderBox`, `RenderProxyBox` and the others) are internal. Use the widgets instead.
 
 Callbacks are `@MainActor` closures. Colors use `Color`, lengths are `Double` in logical points, and insets use `EdgeInsets`.
@@ -281,12 +283,13 @@ LayoutBuilder { context, constraints in
 Lay children out in a line. `Row` is horizontal, `Column` is vertical, and `Flex` takes the direction explicitly.
 
 ```swift
-Row(key: Key? = nil, mainAxisAlignment: MainAxisAlignment = .start, crossAxisAlignment: CrossAxisAlignment = .start, children: [any Widget] = [])
-Column(key: Key? = nil, mainAxisSize: MainAxisSize = .max, mainAxisAlignment: MainAxisAlignment = .start, crossAxisAlignment: CrossAxisAlignment = .start, children: [any Widget] = [])
-Flex(key: Key? = nil, direction: Axis, mainAxisSize: MainAxisSize = .max, mainAxisAlignment: MainAxisAlignment = .start, crossAxisAlignment: CrossAxisAlignment = .start, children: [any Widget] = [])
+Row(key: Key? = nil, mainAxisAlignment: MainAxisAlignment = .start, crossAxisAlignment: CrossAxisAlignment = .start, spacing: Double = 0, children: [any Widget] = [])
+Column(key: Key? = nil, mainAxisSize: MainAxisSize = .max, mainAxisAlignment: MainAxisAlignment = .start, crossAxisAlignment: CrossAxisAlignment = .start, spacing: Double = 0, children: [any Widget] = [])
+Flex(key: Key? = nil, direction: Axis, mainAxisSize: MainAxisSize = .max, mainAxisAlignment: MainAxisAlignment = .start, crossAxisAlignment: CrossAxisAlignment = .start, spacing: Double = 0, children: [any Widget] = [])
 ```
 
 - `mainAxisAlignment` places the children along the line when there is space left over: `.start`, `.end`, `.center`, `.spaceBetween` (one child sits at the start), `.spaceAround` or `.spaceEvenly`.
+- `spacing` is a fixed gap between neighbouring children, in points. It is reserved before flex children share the rest, and it adds to any gap from `mainAxisAlignment`. The default is 0.
 - `crossAxisAlignment` places each child across the line: `.start`, `.end`, `.center`, or `.stretch`. `.stretch` makes each child as tall (in a `Row`) or as wide (in a `Column`) as the line, when that size is bounded. A child-less `ColoredBox` fills it, so a column of colour bars takes the column's width.
 - `mainAxisSize: .min` makes the line only as long as its children, so there is no space to align into.
 
