@@ -3,14 +3,14 @@ import AdigaPlatform
 
 /// A keyboard shortcut: one key with an exact set of held modifiers. Modifier names are `Shortcut.command`,
 /// `Shortcut.shift`, `Shortcut.option` and `Shortcut.control`. Letters match without regard to case.
-public struct Shortcut {
+public struct Shortcut: Sendable {
     /// The modifier names used in `modifiers`.
     public static let command = "Command"
     public static let shift = "Shift"
     public static let option = "Option"
     public static let control = "Control"
 
-    /// The key name, as the platform reports it (for example "s", "Return", "Escape", "ArrowUp").
+    /// The key name, as the platform reports it (for example "s", "Enter", "Escape", "ArrowUp").
     public let key: String
     /// The modifiers that must be held, exactly. An empty set means no modifier.
     public let modifiers: Set<String>
@@ -83,6 +83,10 @@ public final class FocusManager {
     /// Nodes that can take focus, in the order they were attached. Tab moves through them.
     private var traversal: [FocusNode] = []
 
+    /// Window-level shortcuts, in the order they were registered. Each belongs to one owner object (a mounted
+    /// `KeyboardShortcut` widget), so it can be replaced or removed with it.
+    private var globalShortcuts: [(owner: ObjectIdentifier, shortcut: Shortcut)] = []
+
     private static let modifierNames: Set<String> = [
         Shortcut.command, Shortcut.shift, Shortcut.option, Shortcut.control,
     ]
@@ -136,12 +140,32 @@ public final class FocusManager {
                 return true
             }
         }
+        // Window-level shortcuts work without focus. They come after the focused node, so a text field keeps its keys.
+        if let entry = globalShortcuts.first(where: { matches($0.shortcut, key: event.key) }) {
+            entry.shortcut.action()
+            return true
+        }
         // Tab moves focus when the focused node did not use it. Shift-Tab moves backward.
         if event.key == "Tab" {
             focusNext(backward: heldModifiers.contains(Shortcut.shift))
             return true
         }
         return false
+    }
+
+    /// Registers a window-level shortcut for `owner`, replacing the one `owner` registered before. It runs whenever the
+    /// key is pressed and the focused node, if any, did not use the key.
+    public func registerGlobal(_ shortcut: Shortcut, owner id: ObjectIdentifier) {
+        if let index = globalShortcuts.firstIndex(where: { $0.owner == id }) {
+            globalShortcuts[index].shortcut = shortcut
+        } else {
+            globalShortcuts.append((id, shortcut))
+        }
+    }
+
+    /// Removes the window-level shortcut registered for `owner`, if any.
+    public func unregisterGlobal(owner id: ObjectIdentifier) {
+        globalShortcuts.removeAll { $0.owner == id }
     }
 
     /// Adds `node` to the traversal order, in attach order. Called when a `Focus` widget attaches.

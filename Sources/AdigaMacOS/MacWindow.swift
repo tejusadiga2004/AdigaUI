@@ -26,6 +26,16 @@ public final class MacWindow: PlatformHost, CursorSetting, AccessibilitySink {
     public let clipboard: any Clipboard
 
     private let view: MacView
+    /// The view beneath the framework's view that holds native layers, or nil for `.cpu` presentation.
+    private var nativeUnderlay: NSView?
+    /// The content view that holds the underlay and the framework's view. Its height places layers from the top.
+    private var nativeContainer: NSView?
+    /// The last placement the framework sent, kept so a window resize can place the layers again.
+    private var nativeDescriptors: [NativeLayerDescriptor] = []
+    /// The native layers external renderers attached, by `NativeWidget` id.
+    private var nativeLayers: [String: CALayer] = [:]
+    /// One clipping layer per native layer. It limits the layer to the part of its rectangle the framework shows.
+    private var nativeClippers: [String: CALayer] = [:]
     private let vsyncSource: MacVsync
     private let continuation: AsyncStream<PlatformEvent>.Continuation
     private var displayLink: CADisplayLink?
@@ -80,11 +90,24 @@ public final class MacWindow: PlatformHost, CursorSetting, AccessibilitySink {
             metalLayer.pixelFormat = .bgra8Unorm
             metalLayer.framebufferOnly = true
             metalLayer.contentsScale = window.backingScaleFactor
+            // Transparent where the framework cuts a hole (`NativeWidget`), so the underlay below shows through.
+            metalLayer.isOpaque = false
             // AppKit takes the view's layer only if it is set before `wantsLayer` turns layer backing on.
             // Setting `view.layer` after `wantsLayer = true` would replace the layer AppKit already created.
             view.layer = metalLayer
             view.wantsLayer = true
-            window.contentView = view
+            // The content view holds two siblings: an underlay for native layers, and the framework's view above it.
+            // The framework's view stays on top, so it receives every event; the underlay never does.
+            let container = NSView(frame: contentRect)
+            let underlay = NSView(frame: contentRect)
+            underlay.wantsLayer = true
+            underlay.autoresizingMask = [.width, .height]
+            view.autoresizingMask = [.width, .height]
+            container.addSubview(underlay)
+            container.addSubview(view)
+            window.contentView = container
+            nativeUnderlay = underlay
+            nativeContainer = container
             guard let queue = device.makeCommandQueue() else {
                 preconditionFailure("Metal presentation needs a command queue")
             }
@@ -127,6 +150,79 @@ public final class MacWindow: PlatformHost, CursorSetting, AccessibilitySink {
         closeDelegate.onClose = { [weak self] in
             self?.stop()
         }
+        // After every stored property is set, so the closure may capture `self`.
+        view.onSizeChange = { [weak self] in self?.placeNativeLayers() }
+    }
+
+    /// Puts `layer` in the underlay, beneath the framework's pixels, and keys it by `id`. The `NativeWidget` with the
+    /// same id then decides where it is and how big. Returns false with `.cpu` presentation, which has no underlay.
+    /// The layer's own renderer (a `CAMetalLayer`, say) draws into it. Replaces any layer already under `id`.
+    @discardableResult
+    public func attachNativeLayer(_ layer: CALayer, id: String) -> Bool {
+        guard let underlay = nativeUnderlay, let host = underlay.layer else { return false }
+        detachNativeLayer(id: id)
+        layer.contentsScale = window.backingScaleFactor
+        // No implicit animation when the layer moves or resizes: it must land in the same frame as the hole.
+        let noAnimation = ["position": NSNull(), "bounds": NSNull(), "frame": NSNull(), "hidden": NSNull()]
+        layer.actions = (layer.actions ?? [:]).merging(noAnimation) { _, new in new }
+        // The clipper shows only the visible part of the layer, so a clip above the widget cuts the native content.
+        let clipper = CALayer()
+        clipper.masksToBounds = true
+        clipper.isHidden = true
+        clipper.actions = noAnimation
+        clipper.addSublayer(layer)
+        host.addSublayer(clipper)
+        nativeLayers[id] = layer
+        nativeClippers[id] = clipper
+        // Layer changes and the next frame must reach the screen together, or one shows a frame before the other.
+        (surface as? MetalSurface)?.synchronizesWithLayerChanges = true
+        return true
+    }
+
+    /// Removes the layer attached under `id`, if any.
+    public func detachNativeLayer(id: String) {
+        nativeLayers.removeValue(forKey: id)?.removeFromSuperlayer()
+        nativeClippers.removeValue(forKey: id)?.removeFromSuperlayer()
+    }
+
+    /// Moves each attached layer to its `NativeWidget`'s rectangle, and hides the ones with no widget. Runs before the
+    /// frame is presented, in one transaction without animation, so the layer follows the hole. The rectangles are
+    /// kept, and placed again when the window changes size.
+    public func setNativeLayers(_ layers: [NativeLayerDescriptor]) {
+        nativeDescriptors = layers
+        placeNativeLayers()
+    }
+
+    /// Places the layers from `nativeDescriptors`, measured from the top of the window.
+    private func placeNativeLayers() {
+        guard let container = nativeContainer else { return }
+        // The underlay's layer has its origin at the bottom left, so a top offset depends on the current height.
+        // That is why a resize has to place the layers again, even when no rectangle changed.
+        let height = Double(container.bounds.height)
+        var placed = Set<String>()
+        // No explicit transaction here: the changes join the one that the frame's present waits for.
+        for descriptor in nativeDescriptors {
+            guard let layer = nativeLayers[descriptor.id], let clipper = nativeClippers[descriptor.id],
+                let visible = descriptor.visibleRect
+            else { continue }
+            let rect = descriptor.rect
+            // Window coordinates have the origin at the top left. The layers' have it at the bottom left.
+            clipper.frame = CGRect(
+                x: visible.left, y: height - visible.bottom, width: visible.width, height: visible.height)
+            // The layer sits inside the clipper, so its position is relative to the visible part's corner.
+            layer.frame = CGRect(
+                x: rect.left - visible.left, y: visible.bottom - rect.bottom, width: rect.width, height: rect.height)
+            clipper.isHidden = false
+            placed.insert(descriptor.id)
+        }
+        for (id, clipper) in nativeClippers where !placed.contains(id) {
+            clipper.isHidden = true
+        }
+    }
+
+    /// Gives the framework a handler that draws each new size during a live resize, in the same pass as AppKit's layout.
+    public func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void) {
+        view.liveSizeHandler = handler
     }
 
     /// Makes the window visible and key, with its view as the first responder.

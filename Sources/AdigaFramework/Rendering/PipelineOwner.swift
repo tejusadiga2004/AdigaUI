@@ -1,5 +1,6 @@
 import AdigaFoundation
 import AdigaGraphics
+import AdigaPlatform
 
 /// Runs the render pipeline over dirty nodes: layout, then paint, then (stubbed) compositing and semantics.
 ///
@@ -28,6 +29,22 @@ public final class PipelineOwner {
     /// The caret rectangle of the focused text field, in window coordinates, from its last paint. Nil when no field has
     /// focus. The runtime passes it to the host for the input method's candidate window.
     public var textInputRect: Rect?
+
+    private var nativeWidgets: [ObjectIdentifier: RenderNativeWidget] = [:]
+
+    /// Where each attached `NativeWidget` is, in window coordinates, ordered by id. Read after layout, so it follows
+    /// the current offsets even when a widget's own picture was reused. The runtime sends it to the host.
+    public var nativeLayers: [NativeLayerDescriptor] {
+        nativeWidgets.values.map { $0.descriptor() }.sorted { $0.id < $1.id }
+    }
+
+    func registerNativeWidget(_ widget: RenderNativeWidget) {
+        nativeWidgets[ObjectIdentifier(widget)] = widget
+    }
+
+    func unregisterNativeWidget(_ widget: RenderNativeWidget) {
+        nativeWidgets[ObjectIdentifier(widget)] = nil
+    }
 
     /// The semantics tree of the last frame, or nil with no root. Screen readers read it.
     public private(set) var semanticsRoot: SemanticsNode?

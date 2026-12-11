@@ -25,6 +25,18 @@ private final class Calls {
         #expect(text.style?.color == ColorScheme.light.onSurface)
     }
 
+    @Test func appBarBackgroundModifierColoursTheBarItself() throws {
+        let tester = WidgetTester(AppBar("Inbox").background(Colors.blue))
+        let box = try #require(tester.find(ColoredBox.self).first)
+        #expect((box.widget as? ColoredBox)?.color == Colors.blue)
+    }
+
+    @Test func appBarForegroundColourIsUsedForTheTitle() throws {
+        let tester = WidgetTester(AppBar("Inbox", backgroundColor: Colors.blue, foregroundColor: Colors.white))
+        let title = try #require(tester.find(text: "Inbox").first)
+        #expect((title.widget as? Text)?.style?.color == Colors.white)
+    }
+
     @Test func scaffoldShowsTheBarAndTheBody() {
         let tester = WidgetTester(Scaffold(appBar: AppBar("Home"), body: Text("Body")))
         #expect(tester.find(text: "Home").count == 1)

@@ -187,7 +187,8 @@ public struct SoftwareBackend: RenderBackend {
         Rasterizer.fill(
             polygons: polygons, color: paint.color, antiAlias: paint.isAntiAlias,
             clips: state.clips, evenOdd: path.fillRule == .evenOdd,
-            shader: paint.shader, shaderInverse: shaderInverse, into: &framebuffer)
+            shader: paint.shader, shaderInverse: shaderInverse, blendMode: paint.blendMode,
+            into: &framebuffer)
     }
 
     /// Composites a finished layer onto `dst` with the layer's color filter and opacity.

@@ -40,6 +40,8 @@ public final class WaylandHost: PlatformHost, CursorSetting, AccessibilitySink, 
     /// The AT-SPI application for this window (E18-S2-T5). Each window is one application for a screen reader.
     private let accessibility: WaylandAccessibility
     private let frameClock: WaylandFrameClock
+    /// Native surfaces beneath this window's own, one per `NativeWidget`.
+    private let nativeSurfaces: WaylandNativeSurfaces
     private let continuation: AsyncStream<PlatformEvent>.Continuation
 
     public let inputEvents: AsyncStream<PlatformEvent>
@@ -93,6 +95,7 @@ public final class WaylandHost: PlatformHost, CursorSetting, AccessibilitySink, 
         self.window = window
         self.surface = surface
         self.shared = shared
+        self.nativeSurfaces = WaylandNativeSurfaces(connection: connection, parent: window.surface)
         self.accessibility = WaylandAccessibility(applicationName: config.title)
         self.frameClock = WaylandFrameClock(connection: connection, window: window, runLoop: loop)
         self.runLoop = loop
@@ -124,6 +127,40 @@ public final class WaylandHost: PlatformHost, CursorSetting, AccessibilitySink, 
         shared.textInput?.setCursorRectangle(
             x: Int32(rect.left), y: Int32(rect.top),
             width: Int32(rect.right - rect.left), height: Int32(rect.bottom - rect.top))
+    }
+
+    /// Puts `surface` (a `wl_surface` of your own, made from `connection.compositor`) beneath the window's pixels and keys
+    /// it by `id`, the id of the `NativeWidget` that places it. Returns false when the compositor has no
+    /// `wl_subcompositor`. See `WaylandNativeSurfaces` for how input, clipping and commits work.
+    ///
+    /// Run the app with a transparent `background`, or the window's own pixels cover the surface.
+    @discardableResult
+    public func attachNativeSurface(_ surface: OpaquePointer, id: String, synchronized: Bool = false) -> Bool {
+        nativeSurfaces.attach(surface, id: id, synchronized: synchronized)
+    }
+
+    /// Takes the native surface under `id` out of the window. The surface stays yours to destroy.
+    public func detachNativeSurface(id: String) {
+        nativeSurfaces.detach(id: id)
+    }
+
+    /// Switches a native surface between synchronized commits (its content changes with the window's frame) and
+    /// independent ones.
+    public func setNativeSurfaceSynchronized(_ synchronized: Bool, id: String) {
+        nativeSurfaces.setSynchronized(synchronized, id: id)
+    }
+
+    /// Called with a native widget's rectangle in logical points each time it is placed, so its content can size its
+    /// buffer (multiply by `window.scale` for device pixels).
+    public var onNativeLayerPlaced: ((String, Rect) -> Void)? {
+        get { nativeSurfaces.onPlaced }
+        set { nativeSurfaces.onPlaced = newValue }
+    }
+
+    /// Places the native surfaces. The framework calls it once per frame, before the frame is presented. The compositor
+    /// applies the positions at the window's commit, which presents that frame.
+    public func setNativeLayers(_ layers: [NativeLayerDescriptor]) {
+        nativeSurfaces.place(layers)
     }
 
     /// Runs the app on the main dispatch queue. Never returns: the process exits when the window is closed.

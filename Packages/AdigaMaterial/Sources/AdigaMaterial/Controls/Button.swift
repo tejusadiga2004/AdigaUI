@@ -127,3 +127,19 @@ extension Button {
         return copy
     }
 }
+
+extension Button {
+    /// Presses this button when `key` is pressed anywhere in the window, with or without focus.
+    ///
+    /// It runs the button's `onPressed`. A disabled button (nil `onPressed`) ignores the key. Call it on the `Button`
+    /// itself, before other modifiers: `Button("Save", onPressed: save).keyboardShortcut("s", modifiers: [Shortcut.command])`.
+    public func keyboardShortcut(_ key: String, modifiers: Set<String> = []) -> any Widget {
+        let press = onPressed
+        return KeyboardShortcut(shortcutKey: key, modifiers: modifiers, action: { press?() }, child: self)
+    }
+
+    /// Presses this button when `key` is pressed anywhere in the window, for example `.keyboardShortcut(.enter)`.
+    public func keyboardShortcut(_ key: KeyboardKey, modifiers: Set<String> = []) -> any Widget {
+        keyboardShortcut(key.rawValue, modifiers: modifiers)
+    }
+}

@@ -204,4 +204,91 @@ struct FocusTests {
         #expect(seen == ["x"])
         runtime.stop()
     }
+
+    // MARK: Window-level shortcuts
+
+    private func shortcutRuntime(_ child: any Widget) -> AppRuntime {
+        let runtime = runApp(
+            child, host: HeadlessPlatform(), surface: HeadlessSurface(width: 50, height: 50), backend: SoftwareBackend())
+        _ = runtime.pumpFrame()
+        return runtime
+    }
+
+    @Test func aWindowShortcutRunsWithoutFocus() {
+        var count = 0
+        let runtime = shortcutRuntime(
+            SizedBox(width: 10, height: 10).keyboardShortcut("Enter") { count += 1 })
+        #expect(runtime.handleKeyEvent(KeyEvent(key: "Enter", isDown: true)))
+        #expect(count == 1)
+        #expect(!runtime.handleKeyEvent(KeyEvent(key: "q", isDown: true)))
+        runtime.stop()
+    }
+
+    @Test func theKeyboardKeyEnumUsesTheNamesTheHostsReport() {
+        #expect(KeyboardKey.enter.rawValue == "Enter")
+        #expect(KeyboardKey.pageUp.rawValue == "PageUp")
+        #expect(KeyboardKey.arrowLeft.rawValue == "ArrowLeft")
+        #expect(Set(KeyboardKey.allCases.map(\.rawValue)).count == KeyboardKey.allCases.count)
+        var count = 0
+        let runtime = shortcutRuntime(
+            SizedBox(width: 10, height: 10).keyboardShortcut(.enter) { count += 1 })
+        _ = runtime.handleKeyEvent(KeyEvent(key: "Enter", isDown: true))
+        #expect(count == 1)
+        runtime.stop()
+    }
+
+    @Test func aWindowShortcutNeedsItsModifiersAndIgnoresReleases() {
+        var count = 0
+        let runtime = shortcutRuntime(
+            SizedBox(width: 10, height: 10).keyboardShortcut("s", modifiers: [Shortcut.command]) { count += 1 })
+        _ = runtime.handleKeyEvent(KeyEvent(key: "s", isDown: true))
+        #expect(count == 0)
+        _ = runtime.handleKeyEvent(KeyEvent(key: Shortcut.command, isDown: true))
+        _ = runtime.handleKeyEvent(KeyEvent(key: "S", isDown: true))
+        #expect(count == 1)
+        _ = runtime.handleKeyEvent(KeyEvent(key: "s", isDown: false))
+        #expect(count == 1)
+        runtime.stop()
+    }
+
+    @Test func theFocusedNodeGetsTheKeyBeforeAWindowShortcut() {
+        let node = FocusNode()
+        var fieldKeys = 0
+        var shortcutRuns = 0
+        node.onKey = { _ in fieldKeys += 1; return true }
+        let runtime = shortcutRuntime(
+            Focus(node: node, child: SizedBox(width: 10, height: 10))
+                .keyboardShortcut("Enter") { shortcutRuns += 1 })
+        node.requestFocus()
+        _ = runtime.handleKeyEvent(KeyEvent(key: "Enter", isDown: true))
+        #expect(fieldKeys == 1)
+        #expect(shortcutRuns == 0)
+        runtime.stop()
+    }
+
+    @Test func aWindowShortcutStopsWhenItsWidgetLeavesTheTree() {
+        final class Hider { var hide: (@MainActor () -> Void)? }
+        struct Host: ComponentWidget {
+            let hider: Hider
+            let onKey: @MainActor () -> Void
+            @State var shown = true
+            func build(context: any BuildContext) -> any Widget {
+                hider.hide = { [self] in shown = false }
+                return shown
+                    ? SizedBox(width: 10, height: 10).keyboardShortcut("Enter", action: onKey)
+                    : SizedBox(width: 10, height: 10)
+            }
+        }
+        var count = 0
+        let hider = Hider()
+        let runtime = shortcutRuntime(Host(hider: hider, onKey: { count += 1 }))
+        _ = runtime.handleKeyEvent(KeyEvent(key: "Enter", isDown: true))
+        #expect(count == 1)
+
+        hider.hide?()
+        _ = runtime.pumpFrame()
+        #expect(!runtime.handleKeyEvent(KeyEvent(key: "Enter", isDown: true)))
+        #expect(count == 1)
+        runtime.stop()
+    }
 }

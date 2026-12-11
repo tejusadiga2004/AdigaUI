@@ -46,6 +46,8 @@
 // Direct3D 12 comes from the Windows SDK. Skia's D3D headers include windows.h, so they follow it.
 #include <d3d12.h>
 #include <dxgi1_4.h>
+#include <dcomp.h>
+#include <dcommon.h>
 #include <wrl/client.h>
 #include "include/gpu/ganesh/d3d/GrD3DBackendContext.h"
 #include "include/gpu/ganesh/d3d/GrD3DBackendSurface.h"
@@ -204,6 +206,9 @@ SkTileMode mapTile(int32_t tile) {
 bool makePaint(const adiga_skia_paint* in, SkPaint* out) {
     out->setAntiAlias(in->anti_alias != 0);
     out->setColor(SkColorSetARGB(in->alpha, in->red, in->green, in->blue));
+    if (in->blend_mode == ADIGA_SKIA_BLEND_CLEAR) {
+        out->setBlendMode(SkBlendMode::kClear);
+    }
     if (in->style == ADIGA_SKIA_STYLE_STROKE) {
         out->setStyle(SkPaint::kStroke_Style);
         out->setStrokeWidth(in->stroke_width);
@@ -699,6 +704,18 @@ constexpr UINT kD3DBufferCount = 2;
 
 }  // namespace
 
+// DirectComposition tree for a window whose native content sits beneath the framework's own. The root holds the
+// framework's visual (the presenter's swap chain, premultiplied alpha) on top, and the native visuals below it. It is
+// separate from the presenter so a device loss, which rebuilds the presenter, leaves the native visuals alone.
+struct adiga_dcomp {
+    Microsoft::WRL::ComPtr<IDCompositionDevice> device;
+    Microsoft::WRL::ComPtr<IDCompositionTarget> target;
+    Microsoft::WRL::ComPtr<IDCompositionVisual> root;
+    Microsoft::WRL::ComPtr<IDCompositionVisual> adiga;
+    // Handle n is index n - 1. A detached slot is null and is not reused, so a stale handle never reaches a new visual.
+    std::vector<Microsoft::WRL::ComPtr<IDCompositionVisual>> natives;
+};
+
 struct adiga_d3d_presenter {
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
     Microsoft::WRL::ComPtr<ID3D12Device> device;
@@ -850,7 +867,12 @@ bool resize(adiga_d3d_presenter* p, int32_t width, int32_t height) {
 extern "C" {
 
 adiga_d3d_presenter* adiga_d3d_presenter_create(void* hwnd, int32_t width, int32_t height) {
-    if (hwnd == nullptr || width <= 0 || height <= 0) {
+    return adiga_d3d_presenter_create_composition(hwnd, nullptr, width, height);
+}
+
+adiga_d3d_presenter* adiga_d3d_presenter_create_composition(void* hwnd, adiga_dcomp* dcomp, int32_t width,
+                                                            int32_t height) {
+    if ((hwnd == nullptr && dcomp == nullptr) || width <= 0 || height <= 0) {
         return nullptr;
     }
     std::unique_ptr<adiga_d3d_presenter> p(new adiga_d3d_presenter());
@@ -873,11 +895,23 @@ adiga_d3d_presenter* adiga_d3d_presenter_create(void* hwnd, int32_t width, int32
     swapDesc.SampleDesc.Count = 1;
     swapDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> swap1;
-    HWND window = static_cast<HWND>(hwnd);
-    if (FAILED(factory->CreateSwapChainForHwnd(p->queue.Get(), window, &swapDesc, nullptr, nullptr, &swap1))) {
-        return nullptr;
+    if (dcomp != nullptr) {
+        // A composition swap chain has no window. It is the content of the framework's visual, and its alpha is
+        // premultiplied, so what the frame leaves transparent shows the native visuals beneath.
+        swapDesc.Scaling = DXGI_SCALING_STRETCH;
+        swapDesc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+        if (FAILED(factory->CreateSwapChainForComposition(p->queue.Get(), &swapDesc, nullptr, &swap1))) {
+            return nullptr;
+        }
+        if (FAILED(dcomp->adiga->SetContent(swap1.Get()))) return nullptr;
+        dcomp->device->Commit();
+    } else {
+        HWND window = static_cast<HWND>(hwnd);
+        if (FAILED(factory->CreateSwapChainForHwnd(p->queue.Get(), window, &swapDesc, nullptr, nullptr, &swap1))) {
+            return nullptr;
+        }
+        factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
     }
-    factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
     if (FAILED(swap1.As(&p->swapChain))) return nullptr;
 
     if (FAILED(p->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&p->allocator)))) {
@@ -907,6 +941,65 @@ adiga_d3d_presenter* adiga_d3d_presenter_create(void* hwnd, int32_t width, int32
     p->direct = GrDirectContexts::MakeD3D(backend);
     if (!p->direct) return nullptr;
     return p.release();
+}
+
+adiga_dcomp* adiga_dcomp_create(void* hwnd) {
+    if (hwnd == nullptr) return nullptr;
+    std::unique_ptr<adiga_dcomp> d(new adiga_dcomp());
+    // No rendering device: this device only builds the visual tree. The content of each visual comes from swap chains
+    // that their owners create on their own devices.
+    if (FAILED(DCompositionCreateDevice(nullptr, IID_PPV_ARGS(&d->device)))) return nullptr;
+    if (FAILED(d->device->CreateTargetForHwnd(static_cast<HWND>(hwnd), TRUE, &d->target))) return nullptr;
+    if (FAILED(d->device->CreateVisual(&d->root))) return nullptr;
+    if (FAILED(d->device->CreateVisual(&d->adiga))) return nullptr;
+    if (FAILED(d->root->AddVisual(d->adiga.Get(), TRUE, nullptr))) return nullptr;
+    if (FAILED(d->target->SetRoot(d->root.Get()))) return nullptr;
+    if (FAILED(d->device->Commit())) return nullptr;
+    return d.release();
+}
+
+void adiga_dcomp_destroy(adiga_dcomp* d) {
+    delete d;
+}
+
+void* adiga_dcomp_device(adiga_dcomp* d) {
+    return d == nullptr ? nullptr : static_cast<void*>(d->device.Get());
+}
+
+int32_t adiga_dcomp_attach_visual(adiga_dcomp* d, void* visual) {
+    if (d == nullptr || visual == nullptr) return 0;
+    IDCompositionVisual* v = static_cast<IDCompositionVisual*>(visual);
+    // Inserted below the framework's visual, so the framework's pixels cover it.
+    if (FAILED(d->root->AddVisual(v, FALSE, d->adiga.Get()))) return 0;
+    d->natives.emplace_back(v);  // takes its own reference
+    return static_cast<int32_t>(d->natives.size());
+}
+
+void adiga_dcomp_detach_visual(adiga_dcomp* d, int32_t handle) {
+    if (d == nullptr || handle < 1 || static_cast<size_t>(handle) > d->natives.size()) return;
+    auto& slot = d->natives[static_cast<size_t>(handle) - 1];
+    if (slot) {
+        d->root->RemoveVisual(slot.Get());
+        slot.Reset();
+    }
+}
+
+void adiga_dcomp_place_visual(adiga_dcomp* d, int32_t handle, float x, float y, float clip_left, float clip_top,
+                              float clip_right, float clip_bottom, int32_t visible) {
+    if (d == nullptr || handle < 1 || static_cast<size_t>(handle) > d->natives.size()) return;
+    auto& slot = d->natives[static_cast<size_t>(handle) - 1];
+    if (!slot) return;
+    // A hidden visual gets an empty clip, so nothing of it shows.
+    D2D_RECT_F clip = visible != 0 ? D2D_RECT_F{clip_left, clip_top, clip_right, clip_bottom}
+                                   : D2D_RECT_F{0.0f, 0.0f, 0.0f, 0.0f};
+    slot->SetOffsetX(x);
+    slot->SetOffsetY(y);
+    slot->SetClip(clip);
+}
+
+int adiga_dcomp_commit(adiga_dcomp* d) {
+    if (d == nullptr) return -1;
+    return FAILED(d->device->Commit()) ? -1 : 0;
 }
 
 void adiga_d3d_presenter_destroy(adiga_d3d_presenter* p) {

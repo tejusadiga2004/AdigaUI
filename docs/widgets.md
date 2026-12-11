@@ -26,7 +26,7 @@ Callbacks are `@MainActor` closures. Colors use `Color`, lengths are `Double` in
 | Animation | `TweenAnimationBuilder`, `AnimatedOpacity`, `AnimatedPadding`, `AnimatedContainer`, `AnimationController`, `TickerScope` |
 | Effects and clipping | `Filtered`, `Opacity`, `Transform`, `DecoratedBox`, `ClipRect`, `ClipRRect`, `ClipOval`, `ClipPath`, `BackdropFilter`, `CustomPaint` |
 | Gestures and pointers | `GestureDetector`, `Listener`, `MouseRegion`, `IgnorePointer`, `Scrollbar` |
-| Focus | `Focus`, `FocusAttach`, `ActivatingFocus` |
+| Focus | `Focus`, `FocusAttach`, `ActivatingFocus`, `KeyboardShortcut` |
 | Scrolling and lists | `ScrollView`, `CustomScrollView`, `ListView`, `GridView`, `LazyListView`, `ScrollController`, `Viewport`, `SliverList`, `SliverGrid`, `SliverToBoxAdapter`, `SliverPadding` |
 | Navigation and overlays | `Navigator`, `NavigationController`, `NavigatorScope`, `Overlay` |
 | State and builders | `ListenableBuilder`, `ObservationBuilder`, `Builder` |
@@ -105,6 +105,68 @@ Image(
 `repeatMode` and `filterQuality` take effect on the Skia backend, which the app assumes is present. The software backend draws one nearest-neighbour copy. Images are decoded with `SkiaImageCodec` in `AdigaSkia`, which reads PNG, JPEG, WebP, GIF, BMP and ICO.
 
 ---
+
+## Native content
+
+### `NativeWidget`
+
+A box that shows content from outside the framework: an external Metal or Direct3D renderer, a video layer, a map. The embedder puts the native content **beneath** the framework's layer. The widget cuts a transparent hole in the frame where it sits, so the native content shows through, and widgets painted after it (for example later children of a `Stack`) draw on top.
+
+```swift
+NativeWidget(
+    key: Key? = nil, id: String, width: Double? = nil, height: Double? = nil,
+    onPointer: (@MainActor (PointerEvent) -> Void)? = nil)
+```
+
+- `id` names the native content. Keep it unique in the window.
+- `width` and `height` default to filling the space offered.
+- `onPointer` receives pointer events with `position` in the widget's own coordinates. A press starts a capture, so its moves and release arrive even when the pointer leaves the widget. Scroll, pinch and hover arrive while the pointer is over it. With a handler, the whole box takes hits, so widgets beneath it in a `Stack` no longer do. Without one, hits fall through.
+
+**macOS** (Metal presentation): attach a `CALayer` under the widget's id. It is placed in the window's underlay, clipped to what the framework shows, and moves in the same frame as the hole.
+
+```swift
+let host = MacHost(config: WindowConfig(title: "Map", width: 640, height: 420))
+host.attachNativeLayer(mapLayer, id: "map")     // mapLayer: any CALayer, drawn by an external renderer
+let runtime = AppRuntime(
+    widget: app, host: host, surface: host.surface, backend: SkiaBackend(), background: .transparent)
+```
+
+**Windows** (`.d3d12Layered` presentation): the frame becomes a premultiplied-alpha swap chain in a DirectComposition tree. Make visuals with the window's device, give them content, and attach them under the widget's id. `onNativeLayerPlaced` reports the rectangle in device pixels, so the content can size its swap chain.
+
+```swift
+let host = Win32Host(config: WindowConfig(title: "Map", width: 640, height: 420), presentation: .d3d12Layered)
+// With host.compositionDevice (an IDCompositionDevice*): create a visual, call SetContent on it, then
+host.attachNativeVisual(visual, id: "map")
+host.onNativeLayerPlaced = { id, deviceRect in /* resize the content's swap chain to deviceRect */ }
+```
+
+**Linux** (Wayland): give the host a `wl_surface` of your own, made with `connection.compositor`. It becomes a subsurface placed below the window's surface. The window's frame is already premultiplied ARGB, so the hole shows it. `onNativeLayerPlaced` reports the rectangle in logical points (multiply by `host.window.scale` for device pixels).
+
+```swift
+let host = try WaylandHost(config: WindowConfig(title: "Map", width: 640, height: 420))
+let mapSurface = wl_compositor_create_surface(host.connection.compositor)!   // draw into it with EGL or Vulkan
+host.attachNativeSurface(mapSurface, id: "map", synchronized: false)
+host.onNativeLayerPlaced = { id, logicalRect in /* resize the content's buffer */ }
+```
+
+Use `NativeWidget` the same way on all three:
+
+```swift
+Stack(fit: .expand) {
+    NativeWidget(id: "map", onPointer: { event in /* pan the map */ })
+    Positioned(right: 8, top: 8, child: Button("Zoom"))
+}
+```
+
+Limits:
+- The native content is always beneath the framework's pixels. It can't draw over a widget.
+- The reported rectangle and clip follow the offsets, transforms and clip boxes above the widget, as bounding boxes. A rotated widget's native content is not rotated, and a clip path clips to its bounds.
+- Keys are not forwarded. Put the widget under a `Focus` for key input.
+- The hole uses `BlendMode.clear`, which the Skia and software backends support. Run with a transparent `background`.
+- macOS needs `.metal` presentation. Windows needs `.d3d12Layered`. Linux needs a compositor with `wl_subcompositor`. Other hosts ignore the layers.
+- On Windows, a transparent area with no native visual shows the window's backdrop.
+- On Linux the compositor cannot clip a subsurface, so a clip above the widget is not applied: the surface shows whole, and is hidden only when the clip leaves nothing of the widget. A hidden surface is moved far off screen.
+- On Linux the host gives the native surface an empty input region, so the window receives every pointer event.
 
 ## Layout: boxes and alignment
 
@@ -619,6 +681,29 @@ A focusable area that runs `onActivate` when Enter or Space is pressed while it 
 ActivatingFocus(key: Key? = nil, node: FocusNode, onActivate: @escaping @MainActor () -> Void, child: (any Widget)? = nil)
 ```
 
+### `KeyboardShortcut`
+
+A window-level shortcut: runs `action` when a key is pressed anywhere in the window, with or without keyboard focus, while the widget is in the tree.
+
+```swift
+KeyboardShortcut(key: Key? = nil, shortcutKey: String, modifiers: Set<String> = [], action: @escaping @MainActor () -> Void, child: (any Widget)? = nil)
+
+// Modifiers:
+Text("Save").keyboardShortcut("s", modifiers: [Shortcut.command]) { save() }
+Button("Save", onPressed: save).keyboardShortcut("s", modifiers: [Shortcut.command])   // Material: presses the button
+
+// With the KeyboardKey enum instead of strings:
+Button("OK", onPressed: confirm).keyboardShortcut(.enter)
+Text("Save").keyboardShortcut(.s, modifiers: [Shortcut.command]) { save() }
+```
+
+`KeyboardKey` lists the keys: `.enter`, `.tab`, `.space`, `.backspace`, `.escape`, `.delete`, `.home`, `.end`, `.pageUp`, `.pageDown`, the four arrows, `.a` to `.z`, `.zero` to `.nine`, and `.comma`, `.period`, `.slash`, `.backslash`, `.semicolon`, `.quote`, `.minus`, `.equal`, `.leftBracket`, `.rightBracket`, `.backtick`. Function keys and Insert are not reported by the hosts yet, so they are not included. The string form still works for any other key name.
+
+- A focused widget gets the key first, so a `TextField` keeps the characters it types. Then the window-level shortcuts run, then Tab handling.
+- Modifiers must match exactly: `Shortcut.command`, `Shortcut.shift`, `Shortcut.option`, `Shortcut.control`. Letters ignore case. Key names are the platform's, such as `"Enter"`, `"Escape"`, `"ArrowUp"`.
+- The shortcut is active only while the widget is mounted. If two use the same key, the one mounted first runs.
+- The Material `Button.keyboardShortcut(_:modifiers:)` runs the button's `onPressed` and does nothing when the button is disabled. Call it on the `Button` itself, before other modifiers. It gives no pressed-state animation.
+
 ---
 
 ## Scrolling and lists
@@ -1002,11 +1087,15 @@ ContextArea(key: Key? = nil, controller: OverlayController, items: [MenuItem], c
 The bar at the top of a scaffold.
 
 ```swift
-AppBar(_ title: String, key: Key? = nil, leading: (any Widget)? = nil, actions: [any Widget] = [])
+AppBar(_ title: String, key: Key? = nil, leading: (any Widget)? = nil, actions: [any Widget] = [],
+       backgroundColor: Color? = nil, foregroundColor: Color? = nil)
 ```
 
 - `leading`: for example a back button, or nil.
 - `actions`: widgets at the trailing edge.
+- `backgroundColor`: the bar's fill; nil uses the theme surface colour. `AppBar("Home").background(.blue)` sets it too, so the modifier colours the bar itself. Call it on the `AppBar` before other modifiers, because after another modifier the value is no longer an `AppBar` and the generic `background` is used.
+- `foregroundColor`: the title colour; nil uses on-surface.
+- The row content is centred vertically in the 64-point bar.
 
 ### `Scaffold`
 

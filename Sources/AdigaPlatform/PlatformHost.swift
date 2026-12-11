@@ -133,9 +133,14 @@ public protocol PlatformHost: AnyObject {
     /// draws the new size at once, so the old frame is not stretched while the window follows the mouse. Hosts that do
     /// not drag live keep the default, which does nothing.
     func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void)
+    /// Tells the host where each `NativeWidget`'s native layer belongs, once per frame and before that frame is
+    /// presented, so the layer moves with the hole the frame cuts for it. Hosts without native layers keep the
+    /// default, which does nothing.
+    func setNativeLayers(_ layers: [NativeLayerDescriptor])
 }
 
 extension PlatformHost {
     public func setTextInputRect(_ rect: Rect) {}
     public func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void) {}
+    public func setNativeLayers(_ layers: [NativeLayerDescriptor]) {}
 }

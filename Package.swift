@@ -32,6 +32,7 @@ let package = Package(
         .executable(name: "TextDemo", targets: ["TextDemoApp"]),
         .executable(name: "TodoDemo", targets: ["TodoDemoApp"]),
         .executable(name: "MultiWindowDemo", targets: ["MultiWindowDemoApp"]),
+        .executable(name: "NativeLayerDemo", targets: ["NativeLayerDemoApp"]),
         .executable(name: "adiga", targets: ["AdigaCLI"]),
     ],
     dependencies: [
@@ -91,6 +92,8 @@ let package = Package(
                 // Direct3D 12 presentation (adiga_d3d_presenter_*) and the DXGI swap chain.
                 .linkedLibrary("d3d12", .when(platforms: [.windows])),
                 .linkedLibrary("dxgi", .when(platforms: [.windows])),
+                // DirectComposition: native visuals beneath the framework's own (adiga_dcomp_*).
+                .linkedLibrary("dcomp", .when(platforms: [.windows])),
                 // Skia's Ganesh Metal backend (E10-S2-T1) references Objective-C Metal classes in libSkiaAll.a.
                 .linkedFramework("Metal", .when(platforms: [.macOS])),
                 .linkedFramework("CoreFoundation", .when(platforms: [.macOS])),
@@ -336,6 +339,16 @@ let package = Package(
                 .target(name: "AdigaWayland", condition: .when(platforms: [.linux])),
             ],
             path: "Examples/MultiWindowDemo"
+        ),
+
+        // Prototype: Adiga widgets over a native Core Animation layer (macOS only).
+        .executableTarget(
+            name: "NativeLayerDemoApp",
+            dependencies: [
+                "AdigaFoundation", "AdigaGraphics", "AdigaFramework", "AdigaPlatform", "AdigaSkia",
+                .target(name: "AdigaMacOS", condition: .when(platforms: [.macOS])),
+            ],
+            path: "Examples/NativeLayerDemo"
         ),
 
         .testTarget(

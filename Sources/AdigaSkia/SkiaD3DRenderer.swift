@@ -15,6 +15,8 @@ import Synchronization
 public final class SkiaD3DRenderer: @unchecked Sendable {
     /// The window the presenter draws into. Kept so the presenter can be rebuilt after a device loss.
     private let window: UnsafeMutableRawPointer
+    /// The DirectComposition tree when native visuals sit beneath the frame, or nil for a plain window swap chain.
+    private let composition: SkiaD3DComposition?
     /// The CSkia presenter. Nil after a device loss until the next frame rebuilds it. Destroyed in `deinit`.
     private var presenter: OpaquePointer?
     /// GPU milliseconds of each frame whose timestamps were read, oldest first. Filled on the main thread.
@@ -37,12 +39,26 @@ public final class SkiaD3DRenderer: @unchecked Sendable {
 
     /// Creates the presenter for `window` (an HWND) with an initial size in device pixels. Returns nil if Direct3D 12
     /// or the Skia context cannot be created on this machine.
-    public init?(window: UnsafeMutableRawPointer, width: Int, height: Int) {
+    /// With a `composition`, the frame is a premultiplied-alpha swap chain on its top visual, so native visuals beneath
+    /// show through the transparent parts.
+    public init?(
+        window: UnsafeMutableRawPointer, width: Int, height: Int, composition: SkiaD3DComposition? = nil
+    ) {
         self.window = window
-        guard let presenter = adiga_d3d_presenter_create(window, Int32(width), Int32(height)) else {
+        self.composition = composition
+        guard let presenter = Self.makePresenter(window, composition, width, height) else {
             return nil
         }
         self.presenter = presenter
+    }
+
+    private static func makePresenter(
+        _ window: UnsafeMutableRawPointer, _ composition: SkiaD3DComposition?, _ width: Int, _ height: Int
+    ) -> OpaquePointer? {
+        if let composition {
+            return adiga_d3d_presenter_create_composition(nil, composition.handle, Int32(width), Int32(height))
+        }
+        return adiga_d3d_presenter_create(window, Int32(width), Int32(height))
     }
 
     /// GPU milliseconds of the frames read so far, oldest first.
@@ -91,7 +107,7 @@ public final class SkiaD3DRenderer: @unchecked Sendable {
     /// The live presenter, created again when it was dropped after a device loss.
     private func currentPresenter(width: Int, height: Int) -> OpaquePointer? {
         if let presenter { return presenter }
-        guard let created = adiga_d3d_presenter_create(window, Int32(width), Int32(height)) else { return nil }
+        guard let created = Self.makePresenter(window, composition, width, height) else { return nil }
         presenter = created
         rebuildCount += 1
         return created

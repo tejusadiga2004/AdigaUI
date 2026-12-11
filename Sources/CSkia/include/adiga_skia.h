@@ -80,7 +80,14 @@ typedef struct adiga_skia_paint {
     float radius;                     /* ADIGA_SKIA_SHADER_RADIAL: radius around (from_x, from_y) */
     float start_angle;                /* ADIGA_SKIA_SHADER_SWEEP: radians, around (from_x, from_y) */
     float end_angle;                  /* ADIGA_SKIA_SHADER_SWEEP: radians */
+    /* Added for native-view underlays. Zero (the default of a zeroed struct) is source-over. */
+    int32_t blend_mode;               /* ADIGA_SKIA_BLEND_* */
 } adiga_skia_paint;
+
+enum {
+    ADIGA_SKIA_BLEND_SRC_OVER = 0,
+    ADIGA_SKIA_BLEND_CLEAR = 1
+};
 
 /// Shader values added for E10-S1-T7. Radial uses from_x/from_y as the center, radius, colors, stops, tile_mode.
 /// Sweep uses from_x/from_y as the center, start_angle, end_angle, colors and stops (tile mode is clamp).
@@ -224,6 +231,35 @@ typedef struct adiga_d3d_presenter adiga_d3d_presenter;
 
 /// Creates a presenter for the window `hwnd` (an HWND) with an initial size in device pixels. Returns NULL on failure.
 adiga_d3d_presenter* adiga_d3d_presenter_create(void* hwnd, int32_t width, int32_t height);
+
+/// Like `adiga_d3d_presenter_create`, but the swap chain is a composition swap chain with premultiplied alpha, set as
+/// the content of the framework's visual in `dcomp`. Native visuals beneath it show through where the frame is
+/// transparent. `hwnd` is unused (pass NULL). Returns NULL on failure.
+typedef struct adiga_dcomp adiga_dcomp;
+adiga_d3d_presenter* adiga_d3d_presenter_create_composition(void* hwnd, adiga_dcomp* dcomp, int32_t width,
+                                                            int32_t height);
+
+/// A DirectComposition tree for `hwnd`: the framework's visual on top, native visuals beneath. Returns NULL on failure.
+/// Create it once per window. It outlives presenters, so a device loss does not disturb the native visuals.
+adiga_dcomp* adiga_dcomp_create(void* hwnd);
+void adiga_dcomp_destroy(adiga_dcomp* dcomp);
+
+/// The IDCompositionDevice, not reference counted by this call. Valid until `adiga_dcomp_destroy`. Create native visuals
+/// with it, since a visual belongs to the device that made it.
+void* adiga_dcomp_device(adiga_dcomp* dcomp);
+
+/// Adds `visual` (an IDCompositionVisual made by `adiga_dcomp_device`) beneath the framework's visual. Takes its own
+/// reference. Returns a handle above zero, or 0 on failure.
+int32_t adiga_dcomp_attach_visual(adiga_dcomp* dcomp, void* visual);
+void adiga_dcomp_detach_visual(adiga_dcomp* dcomp, int32_t handle);
+
+/// Moves a native visual to (x, y) in device pixels and clips it to the given rectangle, which is in the visual's own
+/// coordinates (before the offset). `visible` 0 hides it. Takes effect at the next commit.
+void adiga_dcomp_place_visual(adiga_dcomp* dcomp, int32_t handle, float x, float y, float clip_left, float clip_top,
+                              float clip_right, float clip_bottom, int32_t visible);
+
+/// Applies the pending changes. Call it right after the frame's present, so they reach the screen together.
+int adiga_dcomp_commit(adiga_dcomp* dcomp);
 
 /// Waits for the GPU to finish and destroys the presenter. Destroy every canvas it returned first.
 void adiga_d3d_presenter_destroy(adiga_d3d_presenter* presenter);

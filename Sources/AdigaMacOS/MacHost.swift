@@ -61,6 +61,11 @@ final class MacRunLoop: AdigaFoundation.RunLoop, Sendable {
 final class MacView: NSView {
     var inputContinuation: AsyncStream<PlatformEvent>.Continuation?
     var onFrame: ((Duration) -> Void)?
+    /// Draws the new size at once during a live resize (see `PlatformHost.setLiveSizeHandler`), so the frame, the
+    /// hole it cuts and the native layers all change in the same pass as AppKit's own layout.
+    var liveSizeHandler: (@MainActor @Sendable (Int, Int, Double) -> Void)?
+    /// Called after the view's size changed, so the window can re-place native layers that depend on the height.
+    var onSizeChange: (@MainActor () -> Void)?
     /// The accessibility tree the framework published. VoiceOver's children of this view come from it.
     var accessibilityRoot: AccessibilityNode?
     /// Receives the id of a node that VoiceOver pressed.
@@ -178,6 +183,13 @@ final class MacView: NSView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        onSizeChange?()
+        if inLiveResize, let handler = liveSizeHandler {
+            let size = currentSurfaceSize()
+            if size.width > 0, size.height > 0 {
+                handler(size.width, size.height, size.scale)
+            }
+        }
         reportSize()
     }
 
@@ -218,11 +230,15 @@ final class MacView: NSView {
 
     /// Sends the size in device pixels with the backing scale. During a live resize the size is held and sent once
     /// per display refresh, and again when the drag ends, so a fast drag does not flood the framework with resizes.
-    private func reportSize() {
+    private func currentSurfaceSize() -> SurfaceSize {
         let scale = Double(window?.backingScaleFactor ?? 1)
         let width = Int((bounds.width * scale).rounded())
         let height = Int((bounds.height * scale).rounded())
-        let size = SurfaceSize(width: width, height: height, scale: scale)
+        return SurfaceSize(width: width, height: height, scale: scale)
+    }
+
+    private func reportSize() {
+        let size = currentSurfaceSize()
         if inLiveResize {
             resizeCoalescer.submit(size)
         } else {
@@ -404,6 +420,27 @@ public final class MacHost: PlatformHost, CursorSetting, AccessibilitySink {
     public var onAccessibilityPress: (@MainActor (Int) -> Void)? {
         get { primary.onAccessibilityPress }
         set { primary.onAccessibilityPress = newValue }
+    }
+
+    /// Attaches a native layer beneath the first window's framework layer. See `MacWindow.attachNativeLayer`.
+    @discardableResult
+    public func attachNativeLayer(_ layer: CALayer, id: String) -> Bool {
+        primary.attachNativeLayer(layer, id: id)
+    }
+
+    /// Removes a native layer from the first window.
+    public func detachNativeLayer(id: String) {
+        primary.detachNativeLayer(id: id)
+    }
+
+    /// Sets the handler that draws each size during a live resize. See `MacWindow.setLiveSizeHandler`.
+    public func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void) {
+        primary.setLiveSizeHandler(handler)
+    }
+
+    /// Places the first window's native layers. See `MacWindow.setNativeLayers`.
+    public func setNativeLayers(_ layers: [NativeLayerDescriptor]) {
+        primary.setNativeLayers(layers)
     }
 
     /// Replaces the first window's cursor regions. See `MacWindow.setCursorRegions`.

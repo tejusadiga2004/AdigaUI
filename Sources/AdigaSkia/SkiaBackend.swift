@@ -205,6 +205,7 @@ public struct SkiaBackend: RenderBackend {
         case .bevel: cPaint.join = Int32(ADIGA_SKIA_JOIN_BEVEL)
         }
         cPaint.anti_alias = paint.isAntiAlias ? 1 : 0
+        cPaint.blend_mode = Int32(paint.blendMode == .clear ? ADIGA_SKIA_BLEND_CLEAR : ADIGA_SKIA_BLEND_SRC_OVER)
         cPaint.shader = Int32(ADIGA_SKIA_SHADER_NONE)
 
         guard let shader = paint.shader else {

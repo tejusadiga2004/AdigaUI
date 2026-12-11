@@ -42,6 +42,11 @@ public final class MetalSurface: PictureSurface, @unchecked Sendable {
     /// Does nothing. Metal surfaces take pictures through `present(picture:width:height:background:)`.
     public func present(_ framebuffer: Framebuffer) {}
 
+    /// Whether each frame is presented together with the Core Animation changes of the same pass (`CATransaction`),
+    /// so a native layer beneath moves in the same frame as the hole cut for it. `MacWindow` turns it on when a native
+    /// layer is attached. It costs the frame a wait until the GPU has scheduled the work.
+    public var synchronizesWithLayerChanges = false
+
     /// Stage times of each presented frame, oldest first, for diagnosis. Main thread only.
     public private(set) var stages: [MetalFrameStages] = []
 
@@ -61,8 +66,16 @@ public final class MetalSurface: PictureSurface, @unchecked Sendable {
         guard renderer.render(picture, background: background, into: drawable.texture) else { return }
         let rendered = clock.now
         guard let commandBuffer = queue.makeCommandBuffer() else { return }
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
+        if synchronizesWithLayerChanges {
+            layer.presentsWithTransaction = true
+            commandBuffer.commit()
+            commandBuffer.waitUntilScheduled()
+            drawable.present()
+        } else {
+            layer.presentsWithTransaction = false
+            commandBuffer.present(drawable)
+            commandBuffer.commit()
+        }
         let committed = clock.now
         stages.append(
             MetalFrameStages(

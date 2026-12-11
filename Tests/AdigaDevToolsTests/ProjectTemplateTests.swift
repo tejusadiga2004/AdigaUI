@@ -83,6 +83,7 @@ struct ProjectTemplateTests {
         let main = try #require(ProjectTemplate.files(name: "Hello", framework: .path("/src/AdigaUI"))["Sources/Hello/main.swift"])
         #expect(main.contains("import Adiga"))
         #expect(main.contains("struct AppRoot: ComponentWidget"))
+        #expect(main.contains("MaterialTheme(colorScheme: .blue()"))
         #expect(main.contains("MacHost(config: WindowConfig(title: \"Hello\""))
         #expect(main.contains("Win32Host(config: WindowConfig(title: \"Hello\""))
         #expect(main.contains("runApp(AppRoot(), host: host.primary"))

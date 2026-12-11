@@ -18,6 +18,7 @@
 /* Stable addresses of the interface descriptors. libwayland keeps the pointer it is given in every proxy, so Swift must
  * pass the address of the global itself, never the address of a Swift copy (E17-S1-T1 bug fix). */
 static inline const struct wl_interface *adiga_iface_wl_compositor(void) { return &wl_compositor_interface; }
+static inline const struct wl_interface *adiga_iface_wl_subcompositor(void) { return &wl_subcompositor_interface; }
 static inline const struct wl_interface *adiga_iface_wl_shm(void) { return &wl_shm_interface; }
 static inline const struct wl_interface *adiga_iface_wl_seat(void) { return &wl_seat_interface; }
 static inline const struct wl_interface *adiga_iface_wl_data_device_manager(void) { return &wl_data_device_manager_interface; }

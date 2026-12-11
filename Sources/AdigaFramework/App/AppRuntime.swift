@@ -74,6 +74,11 @@ public final class AppRuntime {
     private let platformHost: any PlatformHost
     /// The caret rectangle last sent to the host.
     private var lastTextInputRect: Rect?
+    private var lastNativeLayers: [NativeLayerDescriptor] = []
+    /// The native widget that a press started on, until that button lifts, and the button that started it.
+    private var nativeCapture: (widget: RenderNativeWidget, button: PointerButton)?
+    /// The native widget the pointer is over, for hover and exit events.
+    private weak var nativeHovered: RenderNativeWidget?
     /// Number of frames presented to the surface.
     public private(set) var presentCount = 0
 
@@ -264,6 +269,7 @@ public final class AppRuntime {
     public func handlePointerEvent(_ event: PointerEvent) -> HitTestResult {
         let result = hitTest(event.position)
         lastPointerHit = result
+        forwardToNativeWidgets(event, result)
         switch event.phase {
         case .down where event.button != .primary:
             // Only the primary button starts gestures. A secondary or middle press waits for its release.
@@ -317,6 +323,56 @@ public final class AppRuntime {
             updateHover([])
         }
         return result
+    }
+
+    /// Sends `event` to the `NativeWidget`s that take pointer events, in the widget's own coordinates. A press starts a
+    /// capture, so its moves and release arrive even outside the widget. Gestures and listeners above and below still see
+    /// the event as usual.
+    private func forwardToNativeWidgets(_ event: PointerEvent, _ result: HitTestResult) {
+        func topNative() -> (widget: RenderNativeWidget, local: Offset)? {
+            for entry in result.path {
+                if let widget = entry.target as? RenderNativeWidget, widget.onPointer != nil {
+                    return (widget, entry.localPosition)
+                }
+            }
+            return nil
+        }
+        func deliver(_ event: PointerEvent, to widget: RenderNativeWidget, at local: Offset) {
+            var moved = event
+            moved.position = local
+            widget.onPointer?(moved)
+        }
+        switch event.phase {
+        case .down:
+            // A new press replaces a capture whose release was lost, for example when the window lost focus.
+            nativeCapture = nil
+            guard let hit = topNative() else { return }
+            nativeCapture = (hit.widget, event.button)
+            deliver(event, to: hit.widget, at: hit.local)
+        case .move, .up:
+            guard let capture = nativeCapture,
+                let local = capture.widget.localPosition(ofWindow: event.position)
+            else { return }
+            if event.phase == .up && event.button != capture.button { return }
+            deliver(event, to: capture.widget, at: local)
+            if event.phase == .up { nativeCapture = nil }
+        case .scroll, .magnify:
+            if let hit = topNative() { deliver(event, to: hit.widget, at: hit.local) }
+        case .hover:
+            let hit = topNative()
+            if let old = nativeHovered, old !== hit?.widget {
+                var left = event
+                left.phase = .exit
+                deliver(left, to: old, at: old.localPosition(ofWindow: event.position) ?? .zero)
+            }
+            nativeHovered = hit?.widget
+            if let hit { deliver(event, to: hit.widget, at: hit.local) }
+        case .exit:
+            if let old = nativeHovered {
+                deliver(event, to: old, at: old.localPosition(ofWindow: event.position) ?? .zero)
+            }
+            nativeHovered = nil
+        }
     }
 
     /// When true, Command-Shift-I prints `inspect()` to the console. Off by default; a debugging aid for apps that
@@ -482,6 +538,7 @@ public final class AppRuntime {
         }
         guard let picture = pipelineOwner.drawFrame() else { return }
         lastPicture = picture
+        updateNativeLayers()
         var canvas = Canvas()
         canvas.save()
         canvas.transform(Matrix4.scale(pixelScale, pixelScale))
@@ -500,6 +557,15 @@ public final class AppRuntime {
         lastFramebuffer = framebuffer
         presentCount += 1
         updateTextInputRect()
+    }
+
+    /// Sends the native layers' rectangles to the host when they changed. Runs before the frame is presented, so a
+    /// native layer moves with the hole that the same frame cuts for it.
+    private func updateNativeLayers() {
+        let layers = pipelineOwner.nativeLayers
+        guard layers != lastNativeLayers else { return }
+        lastNativeLayers = layers
+        platformHost.setNativeLayers(layers)
     }
 
     /// Sends the focused field's caret rectangle to the host when it moved, so the input method's window follows it.

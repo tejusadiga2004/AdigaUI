@@ -2,7 +2,7 @@
 
 Every widget is a value type that conforms to `Widget`, directly or through one of the protocols below. Swift has no widget base class, so the hierarchy is a protocol hierarchy. Each concrete widget is a `struct`.
 
-Counts: ComponentWidget 42, SingleChildRenderObjectWidget 28, MultiChildRenderObjectWidget 8, LeafRenderObjectWidget 2, RenderObjectWidget 1, InheritedWidget 9, ParentDataWidget 4. Total 94 concrete widgets. Taken from the source on the date of writing; update it when widgets are added.
+Counts: ComponentWidget 42, SingleChildRenderObjectWidget 28, MultiChildRenderObjectWidget 8, LeafRenderObjectWidget 3, RenderObjectWidget 1, InheritedWidget 9, ParentDataWidget 4. Total 95 concrete widgets. Taken from the source on the date of writing; update it when widgets are added.
 
 ## Protocols
 
@@ -402,12 +402,14 @@ flowchart LR
 
         F_Image[Image]
 
+        F_NativeWidget[NativeWidget]
         F_Scrollbar[Scrollbar]
 
     end
 
     P --> F_Image
 
+    P --> F_NativeWidget
     P --> F_Scrollbar
 
 ```

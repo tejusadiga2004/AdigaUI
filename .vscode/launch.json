@@ -139,6 +139,26 @@
             "target": "adiga",
             "configuration": "release",
             "preLaunchTask": "swift: Build Release adiga"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Debug NativeLayerDemo",
+            "target": "NativeLayerDemo",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug NativeLayerDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AdigaUI}",
+            "name": "Release NativeLayerDemo",
+            "target": "NativeLayerDemo",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release NativeLayerDemo"
         }
     ]
 }

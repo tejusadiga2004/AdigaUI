@@ -573,14 +573,24 @@ final class Win32WindowCore: Sendable {
             let windowSurface = Win32Surface(descriptor: descriptor, window: handle)
             cpuSurface.withLock { $0 = windowSurface }
             presented.withLock { $0 = windowSurface }
-        case .d3d12:
+        case .d3d12, .d3d12Layered:
+            // Layered presentation puts the frame in a DirectComposition tree, so native visuals can sit beneath it.
+            var composition: SkiaD3DComposition?
+            if presentation == .d3d12Layered {
+                composition = SkiaD3DComposition(window: UnsafeMutableRawPointer(handle))
+                if composition == nil {
+                    fatalError("Win32Host: DirectComposition is unavailable; use .d3d12 or run with --cpu")
+                }
+            }
             guard
                 let renderer = SkiaD3DRenderer(
-                    window: UnsafeMutableRawPointer(handle), width: width, height: height)
+                    window: UnsafeMutableRawPointer(handle), width: width, height: height, composition: composition)
             else {
                 fatalError("Win32Host: Direct3D 12 presentation is unavailable; run with --cpu")
             }
-            presented.withLock { $0 = Win32D3DSurface(renderer: renderer, descriptor: descriptor) }
+            presented.withLock {
+                $0 = Win32D3DSurface(renderer: renderer, descriptor: descriptor, composition: composition)
+            }
         }
     }
 
@@ -889,6 +899,10 @@ private let windowProcedure: WNDPROC = { handle, message, wParam, lParam in
 /// `.cpu` rasterizes into the window with StretchDIBits (`Win32Surface`).
 public enum Win32Presentation: Sendable {
     case d3d12
+    /// Like `.d3d12`, but the frame is a premultiplied-alpha swap chain in a DirectComposition tree. Native visuals
+    /// attached with `attachNativeVisual(_:id:)` sit beneath it and show through a `NativeWidget`'s hole. Run the app
+    /// with a transparent background.
+    case d3d12Layered
     case cpu
 }
 
@@ -1073,6 +1087,67 @@ extension Win32Host {
     /// Sets the handler for the first window (see `PlatformHost.setLiveSizeHandler`).
     public func setLiveSizeHandler(_ handler: @escaping @MainActor @Sendable (Int, Int, Double) -> Void) {
         primary.setLiveSizeHandler(handler)
+    }
+}
+
+extension Win32Window {
+    /// The Direct3D surface, or nil with CPU presentation.
+    private var d3dSurface: Win32D3DSurface? { core.presentedSurface as? Win32D3DSurface }
+
+    /// The `IDCompositionDevice` to create native visuals with, or nil unless the window uses `.d3d12Layered`. A visual
+    /// belongs to the device that made it, so use this one. Not reference counted by the call.
+    public var compositionDevice: UnsafeMutableRawPointer? { d3dSurface?.compositionDevice }
+
+    /// Puts `visual` (an `IDCompositionVisual` made by `compositionDevice`) beneath the framework's pixels and keys it by
+    /// `id`. The `NativeWidget` with the same id then decides where it is. Returns false unless the window uses
+    /// `.d3d12Layered`. The visual's content (a swap chain, say) is the caller's: size it from `onNativeLayerPlaced`.
+    @discardableResult
+    public func attachNativeVisual(_ visual: UnsafeMutableRawPointer, id: String) -> Bool {
+        d3dSurface?.attachNativeVisual(visual, id: id) ?? false
+    }
+
+    /// Removes the visual attached under `id`, if any.
+    public func detachNativeVisual(id: String) {
+        d3dSurface?.detachNativeVisual(id: id)
+    }
+
+    /// Called with a native widget's rectangle in device pixels each time it is placed, so its content can resize.
+    public var onNativeLayerPlaced: (@MainActor (String, Rect) -> Void)? {
+        get { d3dSurface?.onNativeLayerPlaced }
+        set { d3dSurface?.onNativeLayerPlaced = newValue }
+    }
+
+    /// Places the native visuals. The framework calls it once per frame, before the frame is presented. The changes are
+    /// committed right after that present.
+    public func setNativeLayers(_ layers: [NativeLayerDescriptor]) {
+        d3dSurface?.setNativeLayers(layers, scale: core.scale)
+    }
+}
+
+extension Win32Host {
+    /// The first window's `IDCompositionDevice`. See `Win32Window.compositionDevice`.
+    public var compositionDevice: UnsafeMutableRawPointer? { primary.compositionDevice }
+
+    /// Attaches a native visual to the first window. See `Win32Window.attachNativeVisual`.
+    @discardableResult
+    public func attachNativeVisual(_ visual: UnsafeMutableRawPointer, id: String) -> Bool {
+        primary.attachNativeVisual(visual, id: id)
+    }
+
+    /// Removes a native visual from the first window.
+    public func detachNativeVisual(id: String) {
+        primary.detachNativeVisual(id: id)
+    }
+
+    /// The first window's placement callback. See `Win32Window.onNativeLayerPlaced`.
+    public var onNativeLayerPlaced: (@MainActor (String, Rect) -> Void)? {
+        get { primary.onNativeLayerPlaced }
+        set { primary.onNativeLayerPlaced = newValue }
+    }
+
+    /// Places the first window's native visuals. See `Win32Window.setNativeLayers`.
+    public func setNativeLayers(_ layers: [NativeLayerDescriptor]) {
+        primary.setNativeLayers(layers)
     }
 }
 

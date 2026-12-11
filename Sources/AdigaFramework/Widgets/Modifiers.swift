@@ -165,6 +165,22 @@ extension Widget {
 
     // MARK: Gestures and pointers
 
+    /// Runs `action` when `key` is pressed anywhere in the window, with or without keyboard focus. For example
+    /// `.keyboardShortcut(.enter) { save() }` or `.keyboardShortcut(.s, modifiers: [Shortcut.command]) { save() }`.
+    public func keyboardShortcut(
+        _ key: KeyboardKey, modifiers: Set<String> = [], action: @escaping @MainActor () -> Void
+    ) -> any Widget {
+        KeyboardShortcut(shortcutKey: key, modifiers: modifiers, action: action, child: self)
+    }
+
+    /// Runs `action` when `key` is pressed anywhere in the window, with or without keyboard focus, while this widget is
+    /// in the tree. `modifiers` use `Shortcut.command`, `Shortcut.shift`, `Shortcut.option` and `Shortcut.control`.
+    public func keyboardShortcut(
+        _ key: String, modifiers: Set<String> = [], action: @escaping @MainActor () -> Void
+    ) -> any Widget {
+        KeyboardShortcut(shortcutKey: key, modifiers: modifiers, action: action, child: self)
+    }
+
     /// Calls `action` once for a single tap on the child.
     public func onTap(_ action: @escaping @MainActor () -> Void) -> any Widget {
         GestureDetector(onTap: action, child: self)

@@ -323,7 +323,10 @@ public final class RenderFlex: RenderBox {
         }
 
         // The cross size: the bounded maximum when stretching into it, otherwise the largest child.
-        let crossSize = stretch && boundedCross ? maxCross : maxChildCross
+        // It is never smaller than the minimum the parent requires (a tight height, say), or the cross alignment would
+        // centre or end-align the children inside a box smaller than the one the parent gives this widget.
+        let minCross = horizontal ? constraints.minHeight : constraints.minWidth
+        let crossSize = Swift.max(stretch && boundedCross ? maxCross : maxChildCross, minCross)
         // Stretching into an unbounded cross axis: the size is only known now, so lay the children out again.
         if stretch && !boundedCross {
             for child in children {

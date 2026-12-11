@@ -39,9 +39,10 @@ enum Rasterizer {
         evenOdd: Bool = false,
         shader: Shader? = nil,
         shaderInverse: Matrix4? = nil,
+        blendMode: BlendMode = .srcOver,
         into fb: inout Framebuffer
     ) {
-        guard color.alpha > 0 || shader != nil else { return }
+        guard color.alpha > 0 || shader != nil || blendMode == .clear else { return }
         let valid = polygons.filter { $0.count >= 3 }
         guard !valid.isEmpty, let bounds = PolygonGeometry.bounds(valid) else { return }
 
@@ -102,7 +103,11 @@ enum Rasterizer {
                 let center = Offset(dx: Double(px) + 0.5, dy: Double(y) + 0.5)
                 if !clips.allSatisfy({ $0.contains(center) }) { continue }
                 let base = shader.map { $0.color(at: shaderInverse?.transformPoint(center) ?? center) } ?? color
-                blend(color: base, coverage: c, x: px, y: y, into: &fb)
+                if blendMode == .clear {
+                    erase(coverage: c, x: px, y: y, into: &fb)
+                } else {
+                    blend(color: base, coverage: c, x: px, y: y, into: &fb)
+                }
             }
         }
     }
@@ -132,6 +137,16 @@ enum Rasterizer {
                 coverage[px - xStart] += weight
             }
         }
+    }
+
+    /// Clears a pixel by `coverage`: its alpha drops to `(1 - coverage)` of what it was, so full coverage leaves it
+    /// transparent. The colour channels are kept, as they are straight alpha.
+    static func erase(coverage: Double, x: Int, y: Int, into fb: inout Framebuffer) {
+        let dst = fb.color(x: x, y: y)
+        let alpha = dst.opacity * (1 - Swift.min(1, coverage))
+        fb.write(
+            index: (y * fb.width + x) * 4, red: dst.red, green: dst.green, blue: dst.blue,
+            alpha: UInt8(Swift.min(255, Swift.max(0, (alpha * 255).rounded()))))
     }
 
     /// Source-over compositing of a straight-alpha color, scaled by `coverage`, onto straight-alpha RGBA8.

@@ -26,6 +26,7 @@ public final class WaylandConnection {
     private static let supported: [String: UInt32] = [
         "wl_compositor": 6,
         "wl_shm": 1,
+        "wl_subcompositor": 1,
         "xdg_wm_base": 6,
         "wl_seat": 8,
         "wl_data_device_manager": 3,
@@ -55,6 +56,8 @@ public final class WaylandConnection {
 
     public private(set) var compositor: OpaquePointer?
     public private(set) var shm: OpaquePointer?
+    /// Makes subsurfaces. Optional: without it, native surfaces cannot sit beneath the window's own.
+    public private(set) var subcompositor: OpaquePointer?
     public private(set) var xdgWmBase: OpaquePointer?
     public private(set) var seat: OpaquePointer?
     public private(set) var dataDeviceManager: OpaquePointer?
@@ -152,6 +155,8 @@ public final class WaylandConnection {
             compositor = bind(registry, name, adiga_iface_wl_compositor(), version)
         case "wl_shm":
             shm = bind(registry, name, adiga_iface_wl_shm(), version)
+        case "wl_subcompositor":
+            subcompositor = bind(registry, name, adiga_iface_wl_subcompositor(), version)
         case "xdg_wm_base":
             xdgWmBase = bind(registry, name, adiga_iface_xdg_wm_base(), version)
         case "wl_seat":

@@ -88,4 +88,21 @@ public struct ColorScheme: Hashable, Sendable {
     public static func baseline(isDark: Bool) -> ColorScheme {
         isDark ? .dark : .light
     }
+
+    /// The baseline scheme with a blue primary: blue primary and container roles, and the other roles unchanged.
+    public static func blue(isDark: Bool = false) -> ColorScheme {
+        var scheme = baseline(isDark: isDark)
+        if isDark {
+            scheme.primary = Color(value: 0xFF90_CAF9)
+            scheme.onPrimary = Color(value: 0xFF0D_47A1)
+            scheme.primaryContainer = Color(value: 0xFF1565C0)
+            scheme.onPrimaryContainer = Color(value: 0xFFE3_F2FD)
+        } else {
+            scheme.primary = Color(value: 0xFF15_65C0)
+            scheme.onPrimary = Color(value: 0xFFFF_FFFF)
+            scheme.primaryContainer = Color(value: 0xFFD6_E7FF)
+            scheme.onPrimaryContainer = Color(value: 0xFF00_2A5C)
+        }
+        return scheme
+    }
 }

@@ -139,6 +139,16 @@ import Testing
         #expect(center.boxOffset(of: center.children[1]).dy == 10)
     }
 
+    @Test func crossAxisCenterUsesTheTightHeightTheParentGives() {
+        // A row in a tight 64-point height: the child must be centred in 64, not in its own 20.
+        let child = fixed(10, 20)
+        let row = RenderFlex(direction: .horizontal, crossAxisAlignment: .center)
+        row.setChildren([child])
+        _ = layoutRoot(row, BoxConstraints(minWidth: 0, maxWidth: 100, minHeight: 64, maxHeight: 64))
+        #expect(row.size.height == 64)
+        #expect(row.boxOffset(of: child).dy == 22)
+    }
+
     @Test func stretchGivesChildrenTheFullBoundedCrossSize() {
         // A child-less ColoredBox under a column that stretches takes the column's full width.
         let box = RenderColoredBox(color: .black)

@@ -118,6 +118,9 @@ public final class RenderTransform: RenderProxyBox {
         Offset(dx: size.width * (pivot.x + 1) / 2, dy: size.height * (pivot.y + 1) / 2)
     }
 
+    /// The pivot in the box's coordinates, for code that maps points through the transform.
+    var pivotOffset: Offset { pivotPoint }
+
     public override func paint(into canvas: inout Canvas, offset: Offset) {
         let pivotPoint = pivotPoint
         canvas.save()

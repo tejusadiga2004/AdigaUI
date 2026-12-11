@@ -290,8 +290,9 @@ public enum ProjectTemplate {
             @State var count = 0
 
             func build(context: any BuildContext) -> any Widget {
-                // A Material app bar at the top, with the counter and the tap button in the body.
-                Scaffold(
+                // The Material theme, with a blue primary colour. Change `.blue()` to `.light` or `.dark`, or build your
+                // own ColorScheme, to restyle the app. A Material app bar is at the top, then the counter and the button.
+                MaterialTheme(colorScheme: .blue(), child: Scaffold(
                     appBar: AppBar("\(name)"),
                     body: Stack {
                         Text("Count: \\(count)").font(size: 32, weight: .bold)
@@ -301,7 +302,7 @@ public enum ProjectTemplate {
                             .onTap { [self] in count += 1 }
                             .positioned(right: 16, bottom: 16)
                     }
-                )
+                ))
             }
         }
 
